@@ -16,6 +16,14 @@ class Session:
         self.client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
         self.check("/api/session", {"loginName": user, "password": "ShopLab2026!"})
 
+    def delivery(self):
+        path = "/api/me/addresses"
+        addresses = self.check(path)
+        if not addresses:
+            self.check(path, {"recipient": "实验顾客", "phone": "13800000000", "location": "测试路 1 号"})
+            addresses = self.check(path)
+        return {k: addresses[0][k] for k in ("addressId", "revision")}
+
     def send(self, path, body=None, method=None):
         data = None if body is None else json.dumps(body).encode("utf-8")
         request = Request(self.base + path, data=data, method=method,
@@ -57,7 +65,7 @@ def verify(port):
     gate = Barrier(len(buyers))
 
     def buy(buyer):
-        payload = {"productId": product_id, "quantity": 1, "confirmedPrice": 1, "requestId": str(uuid4())}
+        payload = {**buyer.delivery(), "productId": product_id, "quantity": 1, "confirmedPrice": 1, "requestId": str(uuid4())}
         gate.wait(timeout=10)
         return buyer.send("/api/orders", payload)
 

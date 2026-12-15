@@ -4,7 +4,6 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
-import java.util.List;
 import java.util.Optional;
 
 import javax.crypto.SecretKeyFactory;
@@ -87,9 +86,5 @@ public class AccountService {
 
     public Optional<AccountMapper.Profile> profile(long userId) {
         return mapper.profile(userId);
-    }
-
-    public List<AccountMapper.Order> orders(long userId, Long orderId) {
-        return mapper.orders(userId, orderId);
     }
 }

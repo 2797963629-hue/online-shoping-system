@@ -2,7 +2,6 @@ package cn.edu.shoppinglab.trade;
 
 import java.math.BigDecimal;
 import cn.edu.shoppinglab.product.ProductImage;
-import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
 
@@ -11,18 +10,6 @@ public interface ManagementMapper {
     record Category(long categoryId, String categoryName) {}
     record Item(long productId, String productName, long categoryId, BigDecimal unitPrice, int stockQty, int isActive, int blocked,
                 long editVersion, boolean hasImage) {}
-    record Sale(long orderId, String loginName, LocalDateTime createdAt, String productName,
-                int quantity, BigDecimal orderAmount, String refundStatus) {}
-
-    @Select("""
-        SELECT d.order_id,u.login_name,d.created_at,d.product_name,d.quantity,d.order_amount,r.status AS refund_status
-        FROM v_order_detail d JOIN user_account u ON u.user_id=d.user_id
-        LEFT JOIN order_refund r ON r.order_id=d.order_id
-        WHERE d.shop_id=#{shopId} AND (#{orderId} IS NULL OR d.order_id=#{orderId})
-        ORDER BY d.created_at DESC,d.order_id DESC
-        """)
-    List<Sale> sales(long shopId, Long orderId);
-
     @Select("SELECT category_id, category_name FROM category ORDER BY category_id")
     List<Category> categories();
 

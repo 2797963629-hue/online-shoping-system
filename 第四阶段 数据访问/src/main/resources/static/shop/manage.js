@@ -184,6 +184,11 @@ function refundRow(refund) {
     const status = {PENDING:'待审核', APPROVED:'已退款', REJECTED:'已拒绝'};
     node.querySelector('.refund-status').textContent = status[refund.status] +
         (refund.rejectionReason ? ' · ' + refund.rejectionReason : '');
+    const details = document.createElement('a');
+    details.href = '#sales';
+    details.textContent = '查看本店订单明细';
+    details.onclick = () => { $('sales-filter').elements.orderId.value = refund.orderId; };
+    node.querySelector('.refund-order').append('　', details);
     const form = node.querySelector('form');
     form.hidden = refund.status !== 'PENDING';
     form.onsubmit = async event => {
@@ -245,7 +250,17 @@ async function loadSales() {
             meta.append('订单号 ' + sale.orderId + ' · ' + sale.loginName, time);
             const item = document.createElement('div');
             const state = {PENDING:'退款待审核', APPROVED:'已退款', REJECTED:'退款已拒绝'};
-            item.textContent = sale.productName + ' × ' + sale.quantity + ' · ' + (state[sale.refundStatus] || '已成交');
+            for (const line of sale.items) {
+                const detail = document.createElement('p');
+                detail.textContent = line.productName + ' × ' + line.quantity + ' · ¥' + Number(line.salePrice).toFixed(2);
+                item.append(detail);
+            }
+            item.append(state[sale.refundStatus] || '已成交');
+            if (sale.recipient) {
+                const address = document.createElement('p');
+                address.textContent = [sale.recipient, sale.phone, sale.location].join('　');
+                item.append(address);
+            }
             const total = document.createElement('strong');
             total.className = 'price';
             total.textContent = '¥' + Number(sale.orderAmount).toFixed(2);

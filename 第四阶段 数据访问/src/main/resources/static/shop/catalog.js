@@ -143,7 +143,32 @@ async function openDetail(id) {
         if (p.stockQty > 0) {
             const buy = element('a', '前往购买', 'submit');
             buy.href = '/checkout.html?productId=' + id;
-            body.append(buy);
+            const add = element('button', '加入购物车', 'action');
+            const cart = element('a', '查看购物车', 'cart-link');
+            cart.href = '/cart.html';
+            const status = element('p');
+            status.setAttribute('role', 'status');
+            add.onclick = async () => {
+                add.disabled = true;
+                try {
+                    const response = await fetch('/api/me/cart/' + id, {method:'POST',
+                        headers:{'Content-Type':'application/json'}, body:JSON.stringify({quantity:1})});
+                    if (response.status === 401) {
+                        location.href = '/profile.html?add=' + id;
+                        return;
+                    }
+                    if (!response.ok) {
+                        const problem = await response.json().catch(() => ({}));
+                        status.textContent = problem.detail || '请使用顾客账号加入购物车。';
+                        return;
+                    }
+                    status.textContent = '已加入购物车 1 件。';
+                } catch { status.textContent = '未收到结果，请先查看购物车。'; }
+                finally { add.disabled = false; }
+            };
+            const actions = element('div', undefined, 'buy-actions');
+            actions.append(buy, add, cart);
+            body.append(actions, status);
         }
     } catch (error) {
         if (!request.signal.aborted) title.textContent = error.message === '404' ? '此商品已下架或不存在' : '商品详情读取失败';
@@ -157,6 +182,8 @@ byId('search').onsubmit = event => {
     keyword = search.value.trim();
     load();
 };
+const resume = state.get('detail');
+if (/^\d+$/.test(resume || '')) openDetail(Number(resume));
 byId('in-stock').onchange = () => { saveFilters(); load(); };
 
 load();

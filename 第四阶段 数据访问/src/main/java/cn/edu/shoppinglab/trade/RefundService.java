@@ -41,8 +41,8 @@ public class RefundService {
         if (status.equals(decision.name())) return;
         if (!status.equals("PENDING")) throw new ShopInput(HttpStatus.CONFLICT, "这笔退款已有审核结果，请刷新查看。");
         if (decision == Decision.APPROVED) {
-            var line = refunds.line(orderId);
-            inventory.trade(shopId, line.productId(), reviewer, orderId, line.quantity());
+            for (var line : refunds.lines(orderId))
+                inventory.trade(shopId, line.productId(), reviewer, orderId, line.quantity());
         }
         refunds.decide(orderId, reviewer, decision.name(), note);
     }

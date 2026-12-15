@@ -155,3 +155,14 @@ dialog .photo[data-product="1003"], dialog .photo[data-product="1004"] { aspect-
     .shop-nav { gap: 12px; }
     .shop-nav a { font-size: .94rem; }
 }
+
+.buy-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:18px; }
+dialog .buy-actions .submit { margin-top:0; }
+.cart-link { color:var(--accent); }
+@media (max-width: 650px) {
+    .mast { flex-wrap:wrap; height:auto; padding:14px 0 0; gap:6px; }
+    .mast .brand { width:100%; font-size:1.45rem; border:0; }
+    .shop-nav { width:100%; justify-content:space-between; gap:4px; }
+    .shop-nav a { font-size:1rem; padding:10px 0 15px; }
+    .shop-nav a[aria-current="page"]::after { bottom:4px; }
+}

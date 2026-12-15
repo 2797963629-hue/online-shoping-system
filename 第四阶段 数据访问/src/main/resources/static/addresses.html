@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>地址簿 · 日用小铺</title>
+    <link rel="stylesheet" href="/shop/catalog.css?v=8">
+    <link rel="stylesheet" href="/shop/account.css">
+    <link rel="stylesheet" href="/shop/purchase.css">
+    <script type="module" src="/shop/addresses.js?v=3"></script>
+</head>
+<body>
+<header><div class="mast wrap">
+    <a class="brand" href="/shop.html">日用小铺</a>
+    <nav class="shop-nav" aria-label="主导航">
+        <a href="/shop.html">商品</a><a href="/cart.html">购物车</a>
+        <a href="/orders.html">我的订单</a><a href="/profile.html">个人信息</a>
+    </nav>
+</div></header>
+<main class="wrap">
+    <section class="hero"><h1>地址簿</h1><a class="back" href="/shop.html">继续选购</a></section>
+    <p id="message" role="status">正在读取…</p>
+    <a id="sign-in" class="back" href="/profile.html" hidden>前往登录</a>
+    <section id="book" hidden>
+        <div class="section-head"><h2>收货地址</h2><button class="action" id="new-address">新增地址</button></div>
+        <div id="address-list"></div>
+        <form id="address-form" class="login-form" hidden>
+            <h2 id="form-title">新增地址</h2>
+            <label>收货人<input name="recipient" maxlength="50" required autocomplete="name"></label>
+            <label>联系电话<input type="tel" name="phone" maxlength="21" placeholder="7 至 20 位号码，可带国际区号" required autocomplete="tel"></label>
+            <label>详细地址<textarea name="location" rows="2" placeholder="省市区、街道、楼栋及门牌号" maxlength="250" required autocomplete="street-address"></textarea></label>
+            <button class="submit">保存地址</button> <button type="button" class="action" id="cancel-address">取消</button>
+        </form>
+        <p id="address-status" class="feedback" role="status"></p>
+    </section>
+</main>
+</body></html>

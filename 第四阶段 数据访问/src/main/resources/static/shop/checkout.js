@@ -1,110 +1,158 @@
-const $ = id => document.getElementById(id);
-const id = new URLSearchParams(location.search).get('productId');
-const form = $('checkout');
-const qty = $('quantity');
-const button = form.querySelector('button');
-let price, storageKey, userId, pending, busy = false;
-const money = value => Number(value).toLocaleString('zh-CN', {style:'currency', currency:'CNY'});
+import {$, el, api, customer, feedback, money, cents, sum, unit, photo, groupByShop} from './purchase.js';
+import {addressBook} from './addresses.js';
 
-function total() {
-    const cents = BigInt(Math.round(Number(price) * 100));
-    const count = Number(qty.value);
-    if (!Number.isInteger(count) || count <= 0 || count > 2147483647) {
-        $('total').textContent = '—';
-        return;
+const params = new URLSearchParams(location.search);
+const cart = params.has('cart');
+const id = params.get('productId');
+let user, storageKey, pending, selectedAddress, items, busy = false;
+
+function render() {
+    const shops = groupByShop(items);
+    $('items').replaceChildren();
+    for (const products of shops.values()) {
+        const store = el('section', null, 'store');
+        store.append(el('h3', products[0].shopName));
+        for (const p of products) {
+            const row = el('article', null, 'confirm-row');
+            const detail = el('div',null,'item-text');
+            detail.append(el('h3',p.productName),el('span','单价 ' + unit(p) + '　库存 ' + p.stockQty + ' 件','muted'));
+            row.append(photo(p),detail);
+            if (cart) row.append(el('span','× ' + p.quantity));
+            else {
+                const input = el('input');
+                input.id = 'quantity';
+                input.type = 'number';
+                input.required = true;
+                input.min = 1;
+                input.max = p.stockQty;
+                input.value = p.quantity;
+                input.setAttribute('aria-label','购买数量');
+                input.oninput = () => {
+                    $('submit').disabled = !input.validity.valid;
+                    if (!input.validity.valid) {
+                        $('total').textContent = '—';
+                        row.querySelector('.line-total').textContent = '—';
+                        return;
+                    }
+                    p.quantity = Number(input.value);
+                    row.querySelector('.line-total').textContent = $('total').textContent = money(cents(p));
+                };
+                row.append(input);
+            }
+            row.append(el('strong',money(cents(p)),'line-total'));
+            store.append(row);
+        }
+        if (cart) store.append(el('p','店铺小计　' + money(sum(products)),'subtotal'));
+        $('items').append(store);
     }
-    const amount = cents * BigInt(count);
-    $('total').textContent = '¥' + (amount / 100n).toLocaleString('zh-CN') + '.' + String(amount % 100n).padStart(2, '0');
-}
-qty.oninput = total;
-
-function loginLink() {
-    form.hidden = true;
-    $('sign-in').href = '/profile.html?buy=' + encodeURIComponent(id);
-    $('sign-in').hidden = false;
-    $('message').textContent = '请先登录顾客账户。';
+    $('chosen').textContent = shops.size + ' 家店铺，生成 ' + shops.size + ' 笔订单';
+    $('total').textContent = money(sum(items));
+    $('confirm').hidden = false;
 }
 
-function showResubmit() {
-    qty.readOnly = true;
-    button.disabled = false;
-    button.textContent = '重新提交购买';
-    $('message').textContent = '暂未收到成交结果。重新提交后，若上次已成交，将显示原订单；若尚未成交，将按当前页面的数量和确认单价尝试下单。';
-}
-
-async function displayOffer(feedback = '') {
-    const response = await fetch('/products/' + id, {cache:'no-store'});
-    if (!response.ok && !(pending && response.status === 404)) {
-        form.hidden = true;
-        if (response.status !== 404) throw new Error();
-        $('message').textContent = '商品已下架或不存在。';
-        return;
-    }
-    const item = response.ok ? await response.json() : null;
-    price = pending ? pending.confirmedPrice : item.unitPrice;
-    $('product-name').textContent = item ? item.shopName + ' · ' + item.productName : '商品 ' + id;
-    $('offer').textContent = '确认单价 ' + money(price) + (item ? '　当前库存 ' + item.stockQty + ' 件' : '');
-    qty.value = pending?.quantity ?? qty.value;
-    qty.max = pending ? pending.quantity : item.stockQty;
-    if (pending) {
-        showResubmit();
+async function prepare() {
+    if (cart) {
+        const ids = new Set(params.get('cart').split(',').map(Number));
+        items = (await api('me/cart')).filter(p => ids.has(p.productId));
+        if (items.length !== ids.size || items.some(p => !p.available || p.stockQty < p.quantity))
+            throw new Error('购物车已变更或库存不足，请返回购物车重新选择。');
     } else {
-        qty.readOnly = false;
-        button.disabled = item.stockQty === 0;
-        button.textContent = '确认购买';
-        $('message').textContent = feedback || (item.stockQty ? '' : '此商品暂时缺货。');
+        const product = await api('/products/' + id);
+        if (!product.stockQty) throw new Error('此商品暂时缺货。');
+        items = [{...product, quantity:1}];
     }
-    form.hidden = false;
-    total();
+    selectedAddress = await addressBook(true);
+    render();
 }
 
-async function loadCheckout() {
-    try {
-        if (!/^\d+$/.test(id || '')) { $('message').textContent = '请从商品详情选择要购买的商品。'; return; }
-        const response = await fetch('/api/me', {cache:'no-store'});
-        if (response.status === 401) { loginLink(); return; }
-        if (!response.ok) throw new Error();
-        const user = await response.json();
-        if (user.roleCode !== 'customer') { $('message').textContent = '请使用顾客账户购买商品。'; return; }
-        userId = user.userId;
-        storageKey = 'shopping.pending.' + userId + '.' + id;
-        pending = JSON.parse(sessionStorage.getItem(storageKey));
-        await displayOffer();
-    } catch { $('message').textContent = '购买信息读取失败，请刷新重试。'; }
+function waiting(message) {
+    $('book').hidden = $('confirm').hidden = true;
+    $('pending').hidden = false;
+    $('message').textContent = message;
+    const lines = cart ? pending.items : [pending];
+    $('pending-info').textContent = '原请求 ' + lines.map(p => '商品 ' + p.productId + ' × ' + p.quantity +
+        '（单价 ¥' + Number(p.confirmedPrice).toFixed(2) + '）').join('，') +
+        '。查询不会下单。重新提交会沿用原请求号，若上次已成交，将返回原订单。';
 }
 
-form.onsubmit = async event => {
-    event.preventDefault();
+function complete(result) {
+    sessionStorage.removeItem(storageKey);
+    pending = null;
+    $('book').hidden = $('confirm').hidden = $('pending').hidden = true;
+    $('message').textContent = '';
+    const amount = result.totalAmount ?? result.orders[0].orderAmount;
+    $('receipt').replaceChildren(el('p','结算组 ' + result.groupId + '　共 ' + result.orders.length + ' 笔订单　合计 ' +
+        Number(amount).toLocaleString('zh-CN',{style:'currency',currency:'CNY'})));
+    for (const order of result.orders) {
+        const link = el('a',(order.shopName ? order.shopName + '　' : '') + '订单号 ' + order.orderId + '　' +
+            Number(order.orderAmount).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}), 'back');
+        link.href = '/orders.html?orderId=' + order.orderId;
+        const row = el('p');
+        row.append(link);
+        $('receipt').append(row);
+    }
+    $('success').hidden = false;
+}
+
+async function submit(lookup) {
     if (busy) return;
-    busy = button.disabled = true;
+    busy = true;
+    $('leave').hidden = true;
+    $('book').inert = $('confirm').inert = $('pending').inert = true;
     try {
         if (!pending) {
-            pending = {productId:Number(id), quantity:Number(qty.value), confirmedPrice:price,
-                requestId:crypto.randomUUID(), expectedUserId:userId};
-            sessionStorage.setItem(storageKey, JSON.stringify(pending));
+            const address = selectedAddress();
+            const lines = items.map(p => ({productId:p.productId,quantity:p.quantity,confirmedPrice:p.unitPrice}));
+            const payload = {requestId:crypto.randomUUID(),expectedUserId:user,addressId:address.addressId,
+                revision:address.revision,...(cart ? {items:lines} : lines[0])};
+            sessionStorage.setItem(storageKey, JSON.stringify(payload));
+            pending = payload;
         }
-        qty.readOnly = true;
-        const response = await fetch('/api/orders', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(pending)});
-        if (response.status === 401) { loginLink(); return; }
-        if (response.status === 403) { form.hidden = true; $('message').textContent = '当前账户无法提交这笔购买，请重新登录并打开购买页。'; return; }
-        if ([400,409].includes(response.status)) {
-            const error = await response.json();
-            pending = null;
+        const result = lookup ? await api('checkouts/' + pending.requestId)
+                              : await api(cart ? 'checkouts' : 'orders','POST',pending);
+        complete(result.orders ? result : {groupId:result.groupId,orders:[result]});
+    } catch (error) {
+        if (!pending) { feedback(error); return; }
+        if (!lookup && [400,409].includes(error.status)) {
             sessionStorage.removeItem(storageKey);
-            form.hidden = true;
-            await displayOffer(error.detail || '请核对商品后重新确认。');
-            return;
+            pending = null;
+            $('book').hidden = $('confirm').hidden = $('pending').hidden = true;
+            $('message').textContent = error.message;
+            const refresh = el('button','重新核对','plain');
+            refresh.onclick = () => {
+                if (params.get('cart') === 'pending') location.replace('/cart.html');
+                else location.reload();
+            };
+            $('message').append(refresh);
+        } else if (lookup && error.status === 404) {
+            waiting('暂未查到订单，可能仍在处理中。可稍后再查，或重新提交购买。');
+            $('leave').hidden = false;
+        } else {
+            waiting([401,403].includes(error.status) ? error.message : '未收到成交结果，请先查询，避免重复购买。');
         }
-        if (!response.ok) throw new Error();
-        const order = await response.json();
-        pending = null;
-        sessionStorage.removeItem(storageKey);
-        form.hidden = true;
-        $('message').textContent = '购买成功，订单号 ' + order.orderId + '，成交金额 ' + $('total').textContent + '。';
-        $('orders-link').hidden = false;
-    } catch {
-        if (pending) showResubmit();
-        else $('message').textContent = '最新商品信息读取失败，请刷新页面。';
-    } finally { busy = false; }
+    } finally {
+        busy = false;
+        $('book').inert = $('confirm').inert = $('pending').inert = false;
+        $('message').scrollIntoView({block:'nearest'});
+    }
+}
+
+async function load() {
+    $('return-cart').hidden = !cart;
+    if (!cart && !/^\d+$/.test(id || '')) throw new Error('请从商品详情选择要购买的商品。');
+    user = await customer(cart ? 'next=cart' : 'buy=' + id);
+    storageKey = 'shopping.pending.' + user + '.' + (cart ? 'cart' : id);
+    pending = JSON.parse(sessionStorage.getItem(storageKey));
+    if (pending) return waiting('上次购买尚未确认，请先查询订单。');
+    await prepare();
+}
+
+$('submit').onclick = () => submit(false);
+$('lookup').onclick = () => submit(true);
+$('retry').onclick = () => submit(false);
+$('leave').onclick = () => {
+    if (!confirm('这只会清除本页的重试记录，无法撤回已发出的请求。再次购买前请先到“我的订单”核对是否成交。')) return;
+    sessionStorage.removeItem(storageKey);
+    location.replace('/orders.html');
 };
-loadCheckout();
+load().catch(error => feedback(error.status === 404 ? new Error('此商品已下架或不存在。') : error));

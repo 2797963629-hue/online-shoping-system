@@ -1,6 +1,7 @@
 package cn.edu.shoppinglab.account;
 
 import java.util.List;
+import cn.edu.shoppinglab.trade.OrderQuery;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -16,7 +17,10 @@ public class AccountController {
 
     private final AccountService accounts;
 
-    public AccountController(AccountService accounts) {
+    private final OrderQuery orders;
+
+    public AccountController(AccountService accounts, OrderQuery orders) {
+        this.orders = orders;
         this.accounts = accounts;
     }
 
@@ -61,7 +65,9 @@ public class AccountController {
     }
 
     @GetMapping("/me/orders")
-    public List<AccountMapper.Order> orders(HttpServletRequest request, @RequestParam(required=false) Long orderId) {
-        return accounts.orders(SessionAccess.currentUser(request), orderId);
+    public List<OrderQuery.Order> orders(HttpServletRequest request,
+                                         @RequestParam(name="orderId", required=false) Long orderId,
+                                         @RequestParam(name="groupId", required=false) Long groupId) {
+        return orders.orders(SessionAccess.currentUser(request), null, orderId, groupId);
     }
 }

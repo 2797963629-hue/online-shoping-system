@@ -70,10 +70,10 @@ def verify(port):
     assert seller.send('/api/merchant/refunds/5001', {'decision': 'APPROVED'}, 'PUT')[0] == 404
     print('通过：伪造店铺编号、跨店修改、查单及退款均未越权')
 
-    def purchase():
-        return {'requestId': str(uuid4()), 'productId': product_id, 'quantity': 2, 'confirmedPrice': 6}
+    def purchase(session=customer):
+        return {**session.delivery(), 'requestId': str(uuid4()), 'productId': product_id, 'quantity': 2, 'confirmedPrice': 6}
 
-    assert seller.send('/api/orders', purchase())[0] == 409
+    assert seller.send('/api/orders', purchase(seller))[0] == 409
     original = purchase()
     receipts = parallel(lambda: customer.check('/api/orders', original),
                         lambda: customer.check('/api/orders', original))

@@ -89,7 +89,12 @@ async function signOut(button) {
 }
 
 function accountInfo(account) {
-    const buy = new URLSearchParams(location.search).get('buy');
+    const params = new URLSearchParams(location.search);
+    const buy = params.get('buy');
+    if (account.roleCode === 'customer') {
+        if (/^\d+$/.test(params.get('add') || '')) return location.replace('/shop.html?detail=' + params.get('add'));
+        if (['cart','addresses'].includes(params.get('next'))) return location.replace('/' + params.get('next') + '.html');
+    }
     if (account.roleCode === 'customer' && /^\d+$/.test(buy || '')) {
         location.replace('/checkout.html?productId=' + buy);
         return;
@@ -110,7 +115,13 @@ function accountInfo(account) {
     }
     const button = el('button', '退出登录', 'action');
     button.onclick = () => signOut(button);
-    actions.append(link, button);
+    actions.append(link);
+    if (account.roleCode === 'customer') {
+        const address = el('a', '收货地址');
+        address.href = '/addresses.html';
+        actions.append(address);
+    }
+    actions.append(button);
     panel.append(fields, actions);
     content.replaceChildren(panel);
     if (account.roleCode === 'customer') showShop(panel);
@@ -136,7 +147,7 @@ function refundPanel(order) {
     const submit = el('button', '提交退款申请', 'action');
     const feedback = el('p', '', 'feedback');
     feedback.setAttribute('role', 'status');
-    form.append(el('p', '申请整单退款 ' + money.format(order.orderAmount) + '，由店铺审核。'), label, submit, feedback);
+    form.append(el('p', '申请本店订单全额退款 ' + money.format(order.orderAmount) + '，由店铺审核。'), label, submit, feedback);
     form.onsubmit = async event => {
         event.preventDefault();
         if (submit.disabled) return;
@@ -174,7 +185,14 @@ function showOrders(orders) {
         const meta = el('div', undefined, 'order-meta');
         meta.append(el('strong', order.shopName), el('span', '订单号 ' + order.orderId), el('time', order.createdAt.replace('T', ' ').slice(0, 19)));
         const item = el('div');
-        item.append(el('h2', order.productName), el('p', '成交单价 ' + money.format(order.salePrice) + ' × ' + order.quantity + ' 件'));
+        const group = el('a', '结算组 ' + order.groupId + (order.source === 'LEGACY' ? ' · 历史成交' : ' · 查看同组订单'));
+        group.href = '/orders.html?groupId=' + order.groupId;
+        meta.append(group);
+        for (const line of order.items) {
+            item.append(el('h2', line.productName), el('p', '成交单价 ' + money.format(line.salePrice) + ' × ' +
+                line.quantity + ' 件' + (line.nameSource === 'BACKFILL' ? ' · 名称由迁移时补录' : '')));
+        }
+        if (order.recipient) item.append(el('p', '收货人 ' + order.recipient + '　' + order.phone + '　' + order.location));
         const amount = el('div', undefined, 'order-amount');
         amount.append(el('span', '订单金额'), el('strong', money.format(order.orderAmount), 'price'));
         row.append(meta, item, amount, refundPanel(order));
@@ -187,8 +205,10 @@ async function load() {
     const request = ++generation;
     content.replaceChildren(el('p', '正在读取…'));
     try {
-        const orderId = new URLSearchParams(location.search).get('orderId');
-        const filter = orderId ? '?orderId=' + encodeURIComponent(orderId) : '';
+        const params = new URLSearchParams(location.search);
+        const orderId = params.get('orderId'), groupId = params.get('groupId');
+        const filter = orderId ? '?orderId=' + encodeURIComponent(orderId) :
+            groupId ? '?groupId=' + encodeURIComponent(groupId) : '';
         const response = await fetch(viewingOrders ? '/api/me/orders' + filter : '/api/me', {cache:'no-store'});
         if (request !== generation) return;
         if (response.status === 401) { showAuthForm(); return; }
@@ -200,6 +220,8 @@ async function load() {
             const search = document.getElementById('order-filter').content.cloneNode(true);
             search.querySelector('input').value = orderId || '';
             if (orderId && !data.length) content.querySelector('p').textContent = '没有找到这笔订单。';
+            if (groupId && !orderId) content.querySelector('p').textContent =
+                '结算组 ' + groupId + '，共 ' + data.length + ' 笔订单';
             content.prepend(search);
         } else accountInfo(data);
     } catch (error) {

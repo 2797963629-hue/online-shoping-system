@@ -28,7 +28,7 @@ public class RefundController {
 
     @PutMapping(value="/me/orders/{id}/refund", consumes="application/json")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void apply(@PathVariable long id, @RequestBody Request body, HttpServletRequest request) {
+    public void apply(@PathVariable("id") long id, @RequestBody Request body, HttpServletRequest request) {
         service.apply(access.requireRole(request, "customer"), id, body.reason());
     }
 
@@ -40,7 +40,7 @@ public class RefundController {
 
     @PutMapping(value="/merchant/refunds/{id}", consumes="application/json")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void review(@PathVariable long id, @RequestBody Review body, HttpServletRequest request) {
+    public void review(@PathVariable("id") long id, @RequestBody Review body, HttpServletRequest request) {
         var shop = merchant.store(request);
         service.review(shop.shopId(), shop.ownerId(), id, body.decision(), body.rejectionReason());
     }

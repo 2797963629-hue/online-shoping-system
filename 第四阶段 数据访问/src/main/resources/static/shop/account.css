@@ -51,3 +51,7 @@ main .work-tabs a[aria-current="page"] { color: var(--accent); border-color: var
 #editor select { font: inherit; padding: .6rem; }
 .order-row, .profile-fields dd, .manage-row, .refund-review, #store-name { overflow-wrap: anywhere; }
 .shop-progress a.action { display: inline-block; }
+
+.order-meta a { color:var(--accent); }
+.order-row p + h2 { margin-top:1rem; }
+.profile-actions { flex-wrap:wrap; }

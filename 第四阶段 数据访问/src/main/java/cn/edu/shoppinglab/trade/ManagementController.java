@@ -19,9 +19,11 @@ public class ManagementController {
 
     private final InventoryService inventory;
     private final InventoryMapper ledger;
+    private final OrderQuery orders;
 
     public ManagementController(MerchantAccess access, ManagementMapper catalog,
-                                InventoryService inventory, InventoryMapper ledger) {
+                                InventoryService inventory, InventoryMapper ledger, OrderQuery orders) {
+        this.orders = orders;
         this.inventory = inventory;
         this.ledger = ledger;
         this.access = access;
@@ -60,9 +62,9 @@ public class ManagementController {
     }
 
     @GetMapping("/orders")
-    public List<ManagementMapper.Sale> sales(@ModelAttribute(value="store", binding=false) ShopMapper.Store store,
+    public List<OrderQuery.Order> sales(@ModelAttribute(value="store", binding=false) ShopMapper.Store store,
                                              @RequestParam(name="orderId", required=false) Long orderId) {
-        return catalog.sales(store.shopId(), orderId);
+        return orders.orders(null, store.shopId(), orderId, null);
     }
 
     @PostMapping(value="/products", consumes="application/json")

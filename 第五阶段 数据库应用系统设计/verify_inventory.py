@@ -54,7 +54,7 @@ def verify(port):
     assert item()['stockQty'] == 5 and len(owner.check(logs)) == 1
     print('通过：并发补货与响应丢失后重试只入账一次，篡改请求与库存越界被拒绝')
 
-    order = dict(requestId=str(uuid4()), productId=pid, quantity=2, confirmedPrice=11)
+    order = dict(**buyer.delivery(), requestId=str(uuid4()), productId=pid, quantity=2, confirmedPrice=11)
     receipt = buyer.check('/api/orders', order)
     assert buyer.check('/api/orders', order) == receipt
     assert item()['stockQty'] == 3

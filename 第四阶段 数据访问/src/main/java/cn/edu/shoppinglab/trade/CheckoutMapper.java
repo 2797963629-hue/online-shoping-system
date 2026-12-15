@@ -5,38 +5,51 @@ import org.apache.ibatis.annotations.*;
 
 @Mapper
 public interface CheckoutMapper {
-    record Offer(BigDecimal unitPrice, int stockQty, int isActive, int blocked, int enabled, long ownerId) {}
-    record Receipt(long orderId, long productId, int quantity, BigDecimal salePrice, BigDecimal orderAmount) {}
+    record Offer(long productId, String productName, BigDecimal unitPrice, int stockQty, int isActive,
+                 int blocked, int enabled, long ownerId, long shopId, String shopName) {}
+    record Group(long groupId, String source, Long addressId, Long revision) {}
 
+    // 并发重试在唯一键处等待。首笔事务失败则等待者可以重新创建结算组。
     @Insert("""
-        INSERT INTO sales_order(user_id, request_id, shop_id) VALUES(#{userId}, UUID_TO_BIN(#{token}), #{shopId})
-        ON DUPLICATE KEY UPDATE order_id = LAST_INSERT_ID(order_id)
+        INSERT INTO checkout_group(user_id,request_id,source,address_id,revision)
+        VALUES(#{user},UUID_TO_BIN(#{token}),#{source},#{address},#{revision})
+        ON DUPLICATE KEY UPDATE group_id=group_id
         """)
-    void reserve(long userId, String token, long shopId);
-
-    @Select("SELECT shop_id FROM product WHERE product_id=#{id}")
-    Long shopId(long id);
-
-    @Select("SELECT LAST_INSERT_ID()")
-    long reservedId();
+    void reserve(long user, String token, String source, Long address, Long revision);
 
     @Select("""
-        SELECT order_id, product_id, quantity, sale_price, quantity * sale_price AS order_amount
-        FROM order_item WHERE order_id = #{id}
+        SELECT group_id,source,address_id,revision FROM checkout_group
+        WHERE user_id=#{user} AND request_id=UUID_TO_BIN(#{token})
         """)
-    Receipt receipt(long id);
+    Group find(long user, String token);
 
-    // The new order already holds a shared foreign-key lock on its shop.
+    @Update("""
+        UPDATE checkout_group SET recipient=#{address.recipient},phone=#{address.phone},location=#{address.location}
+        WHERE group_id=#{group}
+        """)
+    void shipTo(long group, BasketMapper.Address address);
+
     @Select("""
-        SELECT p.unit_price,p.stock_qty,p.is_active,p.blocked,s.enabled,s.owner_id
+        SELECT p.product_id,p.product_name,p.unit_price,p.stock_qty,p.is_active,p.blocked,
+               s.enabled,s.owner_id,s.shop_id,s.shop_name
         FROM product p JOIN shop s ON s.shop_id=p.shop_id
         WHERE p.product_id=#{id} FOR UPDATE OF p FOR SHARE OF s
         """)
     Offer lockProduct(long id);
 
     @Insert("""
-        INSERT INTO order_item(order_id, product_id, quantity, sale_price)
-        VALUES(#{orderId}, #{productId}, #{quantity}, #{price})
+        INSERT INTO sales_order(user_id,request_id,group_id,shop_id,shop_name,created_at)
+        SELECT user_id,request_id,group_id,#{shop},#{name},created_at
+        FROM checkout_group WHERE group_id=#{group}
         """)
-    void addItem(long orderId, long productId, int quantity, BigDecimal price);
+    void addOrder(long group, long shop, String name);
+
+    @Select("SELECT LAST_INSERT_ID()")
+    long orderId();
+
+    @Insert("""
+        INSERT INTO order_item(order_id,product_id,quantity,sale_price,product_name)
+        VALUES(#{orderId},#{item.productId},#{quantity},#{item.unitPrice},#{item.productName})
+        """)
+    void addItem(long orderId, Offer item, int quantity);
 }

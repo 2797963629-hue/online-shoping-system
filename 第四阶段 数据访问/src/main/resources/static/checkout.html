@@ -3,24 +3,54 @@
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>确认购买 · 日用小铺</title>
-    <link rel="stylesheet" href="/shop/catalog.css?v=4"><link rel="stylesheet" href="/shop/account.css">
-    <link rel="stylesheet" href="/shop/trade.css"><script src="/shop/checkout.js" defer></script>
+    <link rel="stylesheet" href="/shop/catalog.css?v=8">
+    <link rel="stylesheet" href="/shop/account.css">
+    <link rel="stylesheet" href="/shop/purchase.css">
+    <script type="module" src="/shop/checkout.js?v=3"></script>
 </head>
 <body>
 <header><div class="mast wrap">
     <a class="brand" href="/shop.html">日用小铺</a>
-    <nav class="shop-nav" aria-label="主导航"><a href="/shop.html">商品</a><a href="/orders.html">我的订单</a><a href="/profile.html">个人信息</a></nav>
+    <nav class="shop-nav" aria-label="主导航">
+        <a href="/shop.html">商品</a><a href="/cart.html">购物车</a>
+        <a href="/orders.html">我的订单</a><a href="/profile.html">个人信息</a>
+    </nav>
 </div></header>
-<main class="wrap"><section class="hero"><h1>确认购买</h1></section>
-<p id="message" role="status">正在读取…</p>
-<a id="sign-in" hidden>登录后继续购买</a>
-<form id="checkout" class="login-form" hidden>
-    <h2 id="product-name"></h2>
-    <p id="offer"></p>
-    <label>购买数量<input id="quantity" type="number" min="1" max="2147483647" step="1" value="1" required></label>
-    <p>合计 <strong class="price" id="total"></strong></p>
-    <button class="submit">确认购买</button>
-</form>
-<a id="orders-link" href="/orders.html" hidden>查看我的订单</a>
-<p><a href="/shop.html">返回商品目录</a></p>
-</main></body></html>
+<main class="wrap">
+    <section class="hero"><h1>确认购买</h1><a class="back" href="/shop.html">继续选购</a></section>
+    <p id="message" role="status">正在读取…</p>
+    <a id="sign-in" class="back" href="/profile.html" hidden>前往登录</a>
+    <section id="book" hidden>
+        <div class="section-head"><h2>收货地址</h2><button class="action" id="new-address">新增地址</button></div>
+        <div id="address-list"></div>
+        <form id="address-form" class="login-form" hidden>
+            <h2 id="form-title">新增地址</h2>
+            <label>收货人<input name="recipient" maxlength="50" required autocomplete="name"></label>
+            <label>联系电话<input type="tel" name="phone" maxlength="21" placeholder="7 至 20 位号码，可带国际区号" required autocomplete="tel"></label>
+            <label>详细地址<textarea name="location" rows="2" placeholder="省市区、街道、楼栋及门牌号" maxlength="250" required autocomplete="street-address"></textarea></label>
+            <button class="submit">保存地址</button> <button type="button" class="action" id="cancel-address">取消</button>
+        </form>
+        <p id="address-status" class="feedback" role="status"></p>
+    </section>
+    <section id="confirm" hidden>
+        <h2>商品清单</h2>
+        <div id="items"></div>
+        <div class="summary-bar">
+            <span id="chosen"></span><span>合计 <strong class="price" id="total"></strong></span>
+            <button class="submit" id="submit">确认购买</button>
+        </div>
+    </section>
+    <section id="pending" hidden>
+        <p id="pending-info"></p>
+        <button class="action" id="lookup">只查询结果</button>
+        <button class="submit" id="retry">重新提交购买</button>
+        <button class="plain" id="leave" hidden>暂不购买</button>
+    </section>
+    <section id="success" hidden>
+        <h2>购买成功</h2>
+        <div id="receipt"></div>
+        <a class="back" href="/orders.html">查看我的订单</a>
+    </section>
+    <p><a class="back" id="return-cart" href="/cart.html" hidden>返回购物车</a></p>
+</main>
+</body></html>
