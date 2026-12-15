@@ -1,0 +1,32 @@
+.after-panel { grid-column:1 / -1; min-width:0; overflow-wrap:anywhere; line-height:1.6; }
+.after-panel h3 { margin:0; font-size:1.18rem; }
+.after-panel p { margin:6px 0; color:var(--soft-ink); white-space:pre-wrap; }
+.after-panel summary { cursor:pointer; color:var(--accent); width:fit-content; }
+.after-panel details + details, .after-panel form + details, .after-decision { margin-top:14px; }
+.after-title { display:block; margin:12px 0 4px; color:var(--accent); }
+.after-case { padding:22px 0; border-bottom:1px solid var(--rule); }
+.after-heading { display:flex; align-items:center; flex-wrap:wrap; gap:16px; border-bottom:1px solid var(--rule); }
+.after-heading h2 { margin:16px 0; font-size:1.45rem; }
+.after-heading input { margin-right:.5em; }
+.after-form { display:flex; align-items:flex-end; flex-wrap:wrap; gap:12px; margin-top:12px; }
+.after-form label { display:grid; gap:6px; font-weight:600; flex:1 1 240px; max-width:520px; min-width:0; }
+.after-form :is(input,textarea) { min-width:0; width:100%; font:inherit; font-weight:400; padding:9px 12px; border:1px solid #999; border-radius:4px; }
+.after-form textarea { min-height:74px; resize:vertical; }
+.after-form button { min-height:44px; white-space:normal; }
+.after-form button:disabled { opacity:.55; cursor:wait; }
+.after-feedback { color:var(--accent); align-self:center; }
+.after-feedback:empty { display:none; }
+.after-decision { border-left:3px solid var(--accent); padding:4px 14px; background:#faf8f7; }
+.after-stats { font-variant-numeric:tabular-nums; margin-top:24px; }
+.after-stat { display:grid; grid-template-columns:1.4fr repeat(5,1fr); gap:16px; padding:22px 16px; border-bottom:1px solid var(--rule); overflow-wrap:anywhere; }
+.after-stat span { color:var(--soft-ink); font-size:.9rem; }
+.after-stat b { display:block; font-size:1.12rem; color:var(--ink); margin-top:8px; }
+.after-stat span:last-child b { color:var(--accent); }
+.after-total { background:#faf8f7; border-top:2px solid var(--ink); }
+@media(max-width:800px) {
+    .after-stat { grid-template-columns:repeat(2,minmax(0,1fr)); padding:16px 10px; }
+    .after-stat strong { grid-column:1 / -1; }
+    .after-form label { flex-basis:100%; }
+    .after-heading { gap:0 16px; padding-bottom:12px; }
+    main .work-tabs { flex-wrap:wrap; gap:0 18px; }
+}

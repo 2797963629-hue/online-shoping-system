@@ -4,6 +4,8 @@ import cn.edu.shoppinglab.common.exception.BusinessException;
 import cn.edu.shoppinglab.order.mapper.OrderStatusMapper;
 import cn.edu.shoppinglab.order.service.OrderStatusService;
 import cn.edu.shoppinglab.refund.RefundMapper;
+import cn.edu.shoppinglab.refund.DisputeMapper;
+import cn.edu.shoppinglab.refund.ReturnMapper;
 import cn.edu.shoppinglab.shop.ShopMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,8 +18,13 @@ public class ShipmentService {
     private final OrderStatusMapper flow;
     private final OrderStatusService status;
     private final RefundMapper refunds;
+    private final ReturnMapper returns;
+    private final DisputeMapper disputes;
 
-    public ShipmentService(ShipmentMapper shipments, OrderStatusMapper flow, OrderStatusService status, RefundMapper refunds) {
+    public ShipmentService(ShipmentMapper shipments, OrderStatusMapper flow, OrderStatusService status,
+                           RefundMapper refunds, ReturnMapper returns, DisputeMapper disputes) {
+        this.returns = returns;
+        this.disputes = disputes;
         this.shipments = shipments;
         this.flow = flow;
         this.status = status;
@@ -33,17 +40,20 @@ public class ShipmentService {
         if (state == null) throw missing();
         if (tracking.equals(shipments.tracking(id))) return;
         if (!state.equals("TO_SHIP")) throw conflict("仅待发货订单可以发货，已发货的物流单号不能覆盖。");
-        if ("PENDING".equals(refunds.status(id))) throw conflict("退款审核中，暂不能发货。");
+        if ("PENDING".equals(refunds.status(id)) || disputes.pending(id)) throw conflict("退款审核中，暂不能发货。");
         shipments.ship(id, tracking);
         status.transition(id, store.ownerId(), state, "SHIPPED");
     }
 
-    @Transactional
+    @Transactional(isolation=Isolation.READ_COMMITTED)
     public void receive(long user, long id) {
         String state = flow.lockOrder(id, user, null);
         if (state == null) throw missing();
         if (state.equals("COMPLETED")) return;
         if (!state.equals("SHIPPED")) throw conflict("仅待收货订单可以确认收货。");
+        String active = returns.active(id);
+        if ((active != null && !"REJECTED".equals(active) && !"INSPECTION_FAILED".equals(active)) || disputes.pending(id))
+            throw conflict("正在处理退货或争议，暂不能确认收货。");
         status.transition(id, user, state, "COMPLETED");
     }
 

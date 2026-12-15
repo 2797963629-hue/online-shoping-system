@@ -1,12 +1,13 @@
--- MySQL 8.4。适用于已升级至 10 的 shopping_lab，整文件只读，不依赖固定样例行数。
+-- MySQL 8.4。适用于已升级至 11 的 shopping_lab，整文件只读，不依赖固定样例行数。
 USE shopping_lab;
 
--- 先看结构。预期分别为 18、2、3。若缺失，先确认数据源及已执行的迁移。
+-- 先看结构。预期分别为 20、3、3。若缺失，先确认数据源及已执行的迁移。
 SELECT COUNT(CASE WHEN table_type='BASE TABLE' AND engine='InnoDB' AND table_name IN
            ('user_account','role','user_role','shop','shop_application','category','product',
             'user_address','cart_item','checkout_group','sales_order','order_item','stock_log',
-            'order_refund','payment_record','shipment','order_status_log','admin_action_log') THEN 1 END) AS required_tables,
-       COUNT(CASE WHEN table_type='VIEW' AND table_name IN ('v_active_product','v_order_detail')
+            'order_refund','payment_record','shipment','order_status_log','admin_action_log',
+            'order_return','after_sale_dispute') THEN 1 END) AS required_tables,
+       COUNT(CASE WHEN table_type='VIEW' AND table_name IN ('v_active_product','v_order_detail','v_refund_settlement')
            THEN 1 END) AS required_views,
        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
          AND ((table_name='checkout_group' AND column_name IN ('pay_status','expires_at'))
@@ -21,6 +22,9 @@ WITH order_totals AS (
     GROUP BY o.order_id, o.group_id
 ), group_totals AS (
     SELECT group_id, SUM(amount) AS amount FROM order_totals GROUP BY group_id
+), settlement AS (
+    SELECT order_id, COUNT(*) AS settlements, SUM(refund_amount) AS amount, MAX(refund_type) AS refund_type
+    FROM v_refund_settlement GROUP BY order_id
 )
 SELECT
     (SELECT COUNT(*) FROM product p LEFT JOIN
@@ -36,18 +40,38 @@ SELECT
            OR (p.group_id IS NOT NULL AND NOT (p.paid_amount <=> t.amount))) AS invalid_payments,
     (SELECT COUNT(*) FROM sales_order o JOIN order_totals t ON t.order_id=o.order_id
         JOIN checkout_group g ON g.group_id=o.group_id
+        LEFT JOIN settlement f ON f.order_id=o.order_id
         WHERE t.item_count=0 OR g.user_id<>o.user_id OR g.request_id<>o.request_id
            OR (g.pay_status IN ('UNPAID','CANCELLED','EXPIRED') AND o.order_status<>g.pay_status)
            OR (g.pay_status='PAID' AND o.order_status NOT IN ('TO_SHIP','SHIPPED','COMPLETED','REFUNDED'))
            OR (g.pay_status='LEGACY' AND o.order_status NOT IN ('LEGACY','REFUNDED'))
-           OR (o.order_status IN ('SHIPPED','COMPLETED'))<>
+           OR (o.order_status IN ('SHIPPED','COMPLETED') OR COALESCE(f.refund_type IN ('RETURN','DISPUTE_INSPECTION'),0))<>
                 EXISTS (SELECT 1 FROM shipment s WHERE s.order_id=o.order_id)
            OR NOT (o.order_status <=> (SELECT l.to_status FROM order_status_log l
                WHERE l.order_id=o.order_id ORDER BY l.event_id DESC LIMIT 1))) AS invalid_orders,
     (SELECT COUNT(*) FROM sales_order o JOIN order_totals t ON t.order_id=o.order_id
-        LEFT JOIN order_refund r ON r.order_id=o.order_id
-        WHERE (o.order_status='REFUNDED')<>COALESCE(r.status='APPROVED',0)
-           OR (r.order_id IS NOT NULL AND NOT (r.refund_amount <=> t.amount))) AS invalid_refunds;
+        LEFT JOIN order_refund r ON r.active_order=o.order_id
+        LEFT JOIN settlement f ON f.order_id=o.order_id
+        WHERE (o.order_status='REFUNDED')<>COALESCE(f.settlements,0)
+           OR (f.order_id IS NOT NULL AND NOT (f.amount <=> t.amount))
+           OR (r.order_id IS NOT NULL AND NOT (r.refund_amount <=> t.amount))) AS invalid_refunds,
+    (SELECT COUNT(*) FROM order_return a JOIN order_totals t ON t.order_id=a.order_id
+        JOIN sales_order o ON o.order_id=a.order_id
+        WHERE NOT (a.refund_amount <=> t.amount) OR o.order_status NOT IN ('SHIPPED','COMPLETED','REFUNDED')
+           OR (a.status='REFUNDED' AND o.order_status<>'REFUNDED')) AS invalid_returns,
+    (SELECT COUNT(*) FROM order_item i
+        LEFT JOIN settlement f ON f.order_id=i.order_id
+        LEFT JOIN stock_log l ON l.order_id=i.order_id AND l.product_id=i.product_id AND l.change_type='REFUND'
+        WHERE (COALESCE(f.refund_type IN ('RETURN','DISPUTE_DIRECT'),0) AND NOT (l.delta <=> i.quantity))
+           OR (l.order_id IS NOT NULL AND (f.order_id IS NULL OR f.refund_type='DISPUTE_INSPECTION'
+               OR l.delta<>i.quantity))) AS invalid_restock,
+    (SELECT COUNT(*) FROM after_sale_dispute d
+        LEFT JOIN order_return t ON t.return_id=d.return_id AND t.order_id=d.order_id
+        LEFT JOIN order_refund r ON r.refund_id=d.refund_id AND r.order_id=d.order_id
+        WHERE (d.kind='DIRECT' AND NOT (r.status <=> 'REJECTED'))
+           OR (d.kind='INSPECTION' AND NOT (t.status <=> 'INSPECTION_FAILED'))
+           OR (d.kind='RETURN' AND (t.return_id IS NULL OR (d.status='APPROVED')<>(t.return_address IS NOT NULL))))
+        AS invalid_disputes;
 
 -- 只在刚完成整库初始化时比对 8、7、3、123.30、106。日常运行后按实际业务核对。
 SELECT (SELECT COUNT(*) FROM product) AS products,

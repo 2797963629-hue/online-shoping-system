@@ -133,6 +133,7 @@ function refundPanel(order) {
         const status = {PENDING:'退款待审核', APPROVED:'已退款', REJECTED:'退款已拒绝'};
         panel.append(el('strong', status[order.refundStatus] + ' · ' + money.format(order.refundAmount)),
             el('p', '申请原因：' + order.refundReason));
+        if (order.refundStatus === 'PENDING') afterSale.withdrawRefund(panel,order,load);
         if (order.rejectionReason) panel.append(el('p', '拒绝原因：' + order.rejectionReason));
         return panel;
     }
@@ -144,6 +145,7 @@ function refundPanel(order) {
     reason.required = true;
     reason.maxLength = 200;
     label.append(reason);
+    const requestId = crypto.randomUUID();
     const submit = el('button', '提交退款申请', 'action');
     const feedback = el('p', '', 'feedback');
     feedback.setAttribute('role', 'status');
@@ -154,7 +156,7 @@ function refundPanel(order) {
         submit.disabled = true;
         try {
             const response = await fetch('/api/me/orders/' + order.orderId + '/refund', {
-                method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reason:reason.value.trim()})
+                method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({requestId,reason:reason.value.trim()})
             });
             if (response.status === 401) { await load(); return; }
             if (!response.ok) {
@@ -208,7 +210,11 @@ function showOrders(orders, singleOrder, clockOffset) {
         amount.append(el('span', '订单金额'), el('strong', money.format(order.orderAmount), 'price'));
         amount.append(el('strong', orderFlow.labels[order.orderStatus], 'order-state'));
         row.append(meta, item, amount, orderFlow.details(order, false, load));
-        if (order.refundStatus || ['LEGACY','TO_SHIP'].includes(order.orderStatus)) row.append(refundPanel(order));
+        const shipped = order.returnRequest || ['SHIPPED','COMPLETED'].includes(order.orderStatus);
+        if (!shipped && (order.refundStatus || ['LEGACY','TO_SHIP'].includes(order.orderStatus)))
+            row.append(refundPanel(order));
+        if (shipped || order.refundStatus === 'REJECTED' || order.dispute)
+            row.append(afterSale.customer(order, load));
         list.append(row);
     }
     content.replaceChildren(el('p', '共 ' + orders.length + ' 笔订单'), list);

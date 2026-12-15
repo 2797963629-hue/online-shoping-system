@@ -6,9 +6,11 @@
     <link rel="stylesheet" href="/assets/css/common.css">
 <link rel="stylesheet" href="/assets/css/product.css"><link rel="stylesheet" href="/assets/css/account.css">
     <link rel="stylesheet" href="/assets/css/merchant.css"><link rel="stylesheet" href="/assets/css/fulfillment.css">
-    <script src="/assets/js/common/fulfillment.js" defer></script>
+    <link rel="stylesheet" href="/assets/css/after-sale.css">
+    <script src="/assets/js/common/after-sale.js" defer></script>
+    <script src="/assets/js/common/fulfillment.js?v=11" defer></script>
     <script src="/assets/js/common/product-status.js" defer></script>
-    <script src="/assets/js/merchant/merchant-dashboard.js?v=10" defer></script>
+    <script src="/assets/js/merchant/merchant-dashboard.js?v=11" defer></script>
 </head>
 <body>
 <header><div class="mast wrap">
@@ -23,6 +25,7 @@
 <p id="pause-reason" class="moderation-note" hidden></p>
 <nav class="work-tabs" aria-label="商家功能">
     <a href="#products">本店商品</a><a href="#inventory">库存流水</a><a href="#sales">本店订单</a><a href="#refunds">退款审核</a>
+    <a href="#returns">退货验收</a><a href="#statistics">销售统计</a>
 </nav>
 <section id="products" data-tab>
 <details id="editor"><summary>新增或编辑商品</summary>
@@ -56,6 +59,14 @@
         <button class="action">查询订单</button><button type="reset" class="action">全部订单</button>
     </form>
     <div id="sale-list"></div>
+</section>
+<section data-tab hidden id="returns">
+    <button type="button" class="action" id="refresh-returns">刷新退货</button>
+    <div id="return-list" aria-live="polite"></div>
+</section>
+<section data-tab hidden id="statistics">
+    <button type="button" class="action" id="refresh-statistics">刷新统计</button>
+    <div id="stat-list" aria-live="polite"></div>
 </section>
 <section data-tab hidden id="refunds" aria-labelledby="refunds-title">
     <h2 id="refunds-title">退款审核</h2>

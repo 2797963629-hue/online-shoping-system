@@ -8,8 +8,10 @@
     <link rel="stylesheet" href="/assets/css/product.css">
     <link rel="stylesheet" href="/assets/css/account.css">
     <link rel="stylesheet" href="/assets/css/admin.css">
+    <link rel="stylesheet" href="/assets/css/after-sale.css">
+    <script src="/assets/js/common/after-sale.js" defer></script>
     <script src="/assets/js/common/product-status.js" defer></script>
-    <script src="/assets/js/admin/admin-dashboard.js?v=10" defer></script>
+    <script src="/assets/js/admin/admin-dashboard.js?v=11" defer></script>
 </head>
 <body>
 <header><div class="mast wrap">
@@ -33,7 +35,7 @@
     <div id="platform" hidden>
         <nav class="work-tabs" aria-label="平台功能">
             <a href="#applications">入驻审核</a><a href="#shops">店铺管理</a>
-            <a href="#products">商品监管</a><a href="#categories">商品分类</a><a href="#logs">操作日志</a>
+            <a href="#products">商品监管</a><a href="#categories">商品分类</a><a href="#disputes">售后争议</a><a href="#statistics">销售统计</a><a href="#logs">操作日志</a>
         </nav>
         <section id="applications" data-tab hidden></section>
         <section id="shops" data-tab hidden>
@@ -63,6 +65,8 @@
             </form>
             <div id="category-list"></div>
         </section>
+        <section id="disputes" data-tab hidden></section>
+        <section id="statistics" data-tab hidden></section>
         <section id="logs" data-tab hidden>
             <form id="log-filter" class="filters">
                 <select name="action" aria-label="操作类型"></select>

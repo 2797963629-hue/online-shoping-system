@@ -1,68 +1,66 @@
 package cn.edu.shoppinglab.refund;
 
-import cn.edu.shoppinglab.common.exception.BusinessException;
-import cn.edu.shoppinglab.inventory.InventoryService;
-import cn.edu.shoppinglab.order.mapper.OrderStatusMapper;
-import cn.edu.shoppinglab.order.service.OrderStatusService;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import static cn.edu.shoppinglab.refund.AfterSaleService.*;
 
 @Service
+@Transactional(isolation=Isolation.READ_COMMITTED)
 public class RefundService {
     public enum Decision { APPROVED, REJECTED }
     private final RefundMapper refunds;
-    private final InventoryService inventory;
+    private final AfterSaleService sales;
 
-    private final OrderStatusMapper flow;
-    private final OrderStatusService orderStatus;
-
-    public RefundService(RefundMapper refunds, InventoryService inventory,
-                         OrderStatusMapper flow, OrderStatusService orderStatus) {
-        this.flow = flow;
-        this.orderStatus = orderStatus;
+    public RefundService(RefundMapper refunds, AfterSaleService sales) {
         this.refunds = refunds;
-        this.inventory = inventory;
+        this.sales = sales;
     }
 
-    private String reason(String input) {
-        String text = input == null ? "" : input.strip();
-        if (text.isEmpty() || text.codePointCount(0, text.length()) > 200)
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "请填写 1 至 200 字的原因。");
-        return text;
-    }
-
-    @Transactional(isolation=Isolation.READ_COMMITTED)
-    public void apply(long user, long orderId, String input) {
-        String text = reason(input);
-        String state = flow.lockOrder(orderId, user, null);
-        if (state == null)
-            throw new BusinessException(HttpStatus.NOT_FOUND, "找不到这笔订单。");
-        if (refunds.status(orderId) != null) return;
-        if (!state.equals("LEGACY") && !state.equals("TO_SHIP"))
-            throw new BusinessException(HttpStatus.CONFLICT, "仅历史成交和已付款未发货的订单可以申请整单退款。");
-        if (refunds.apply(orderId, text) != 1)
-            throw new BusinessException(HttpStatus.CONFLICT, "订单缺少成交明细，无法退款。");
-    }
-
-    @Transactional(isolation=Isolation.READ_COMMITTED)
-    public void review(long shopId, long reviewer, long orderId, Decision decision, String rejectionReason) {
-        if (decision == null) throw new BusinessException(HttpStatus.BAD_REQUEST, "请选择审核结果。");
-        String note = decision == Decision.REJECTED ? reason(rejectionReason) : null;
-        String state = flow.lockOrder(orderId, null, shopId);
-        if (state == null) throw new BusinessException(HttpStatus.NOT_FOUND, "找不到退款申请。");
-        String status = refunds.lockRefund(shopId, orderId);
-        if (status == null) throw new BusinessException(HttpStatus.NOT_FOUND, "找不到退款申请。");
-        if (status.equals(decision.name())) return;
-        if (!status.equals("PENDING")) throw new BusinessException(HttpStatus.CONFLICT, "这笔退款已有审核结果，请刷新查看。");
-        if (decision == Decision.APPROVED) {
-            if (!state.equals("TO_SHIP") && !state.equals("LEGACY"))
-                throw new BusinessException(HttpStatus.CONFLICT, "该订单不支持直接退款入库。");
-            orderStatus.transition(orderId, reviewer, state, "REFUNDED");
-            for (var line : refunds.lines(orderId))
-                inventory.trade(shopId, line.productId(), reviewer, orderId, line.quantity());
+    public void apply(long user, long order, String key, String reason) {
+        String state = sales.lock(order, user, null);
+        String text = required(reason, 200, "退款原因");
+        // 兼容旧客户端的首次申请。撤销后必须带新请求号，避免重放旧请求。
+        if (key != null) {
+            requireKey(key);
+            String previous = refunds.previous(order, key);
+            if (previous != null) {
+                if (previous.equals(text)) return;
+                throw conflict("该请求号已用于其他退款申请。");
+            }
+        } else if (refunds.resubmitted(order)) throw conflict("请刷新订单后重新提交。");
+        if (!state.equals("LEGACY") && !state.equals("TO_SHIP")) {
+            if (key == null && "APPROVED".equals(refunds.status(order))) return;
+            throw conflict("仅历史成交和已付款未发货的订单可以申请直接退款。");
         }
-        refunds.decide(orderId, reviewer, decision.name(), note);
+        if (refunds.status(order) != null) {
+            if (key == null) return;
+            throw conflict("订单已有退款记录，请刷新进度。");
+        }
+        changed(refunds.apply(order, key, text));
+    }
+
+    public void withdraw(long user, long order, long id) {
+        sales.lock(order, user, null);
+        String previous = refunds.attempt(order, id);
+        if (previous == null) throw missing();
+        if ("WITHDRAWN".equals(previous)) return;
+        changed(refunds.withdraw(id));
+    }
+
+    public void review(long shop, long reviewer, long order, Long id, Decision decision, String rejectionReason) {
+        if (decision == null) throw invalid("请选择审核结果。");
+        String note = decision == Decision.REJECTED ? required(rejectionReason, 200, "拒绝原因") : null;
+        String state = sales.lock(order, null, shop);
+        var row = refunds.lockRefund(order);
+        if (row == null) throw missing();
+        if (id == null ? refunds.resubmitted(order) : id != row.refundId())
+            throw conflict("该订单已重新申请退款，请刷新申请。");
+        if (row.status().equals(decision.name())) return;
+        if (!row.status().equals("PENDING")) throw conflict("这笔退款已有审核结果，请刷新查看。");
+        if (!state.equals("TO_SHIP") && !state.equals("LEGACY")) throw conflict("该订单不支持直接退款。");
+        changed(refunds.decide(row.refundId(), reviewer, decision.name(), note));
+        if (decision == Decision.APPROVED)
+            sales.settle(shop, order, reviewer, state, row.refundAmount(), true);
     }
 }

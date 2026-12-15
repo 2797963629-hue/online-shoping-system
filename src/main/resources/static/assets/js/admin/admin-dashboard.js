@@ -299,7 +299,7 @@ async function render(refresh=false, message='') {
     const current = ++sequence;
     const [tab, params] = route();
     const page = Math.max(1,parseInt(params.get('page'),10) || 1);
-    const holder = {shops:'shop-list',products:'product-list',logs:'log-list',applications:'applications',categories:'category-list'}[tab];
+    const holder = {shops:'shop-list',products:'product-list',logs:'log-list',applications:'applications',categories:'category-list',disputes:'disputes',statistics:'statistics'}[tab];
     $('message').textContent = '';
     $('detail').close();
     $('decision').close();
@@ -324,6 +324,12 @@ async function render(refresh=false, message='') {
         if (tab === 'applications') {
             const cards = dashboard.applications.map(applicationRow);
             $(holder).replaceChildren(...(cards.length ? cards : [el('p','暂无入驻申请。','empty')]));
+        }
+        if (tab === 'disputes' || tab === 'statistics') {
+            const rows = await request(tab);
+            if (sequence !== current) return;
+            if (tab === 'statistics') afterSale.statistics($(holder),rows,true);
+            else afterSale.queue($(holder),rows,true,() => render(true,'已记录裁定。'));
         }
         if (tab === 'products' || tab === 'logs') {
             const query = new URLSearchParams(params);

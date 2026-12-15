@@ -19,6 +19,10 @@
 3. `PaymentService` 处理整组付款或关闭。超时扫描由 `PaymentTimeoutScheduler` 触发。发货和退款按店铺订单处理。
 4. 支付、发货和退款的状态切换统一调用 `OrderStatusService.transition`，要求已有事务，状态与日志一同提交。查询由 `OrderQueryMapper` 读取明细，`OrderQueryService` 聚合并按角色处理收货信息。
 
+## 跟踪一次售后
+
+`refund` 包中的 `RefundService` 负责直接退款，`ReturnService` 负责寄回和验收，`DisputeService` 负责申诉与平台裁定。三者共用 `AfterSaleService` 的店铺订单锁、金额复核和退款结算。`StatisticsMapper` 按店聚合原成交行与已完成退款。三个页面共享 `assets/js/common/after-sale.js` 和 `assets/css/after-sale.css`。
+
 ## 前端和资源
 
 页面入口保留在 `src/main/resources/static`，页面 URL 不变。`assets/js` 下按 `customer`、`merchant`、`admin` 区分角色，`common` 存放共享请求、金额、商品图片和履约逻辑。样式在 `assets/css`，默认配图在 `assets/images/products`。商家上传的图片仍通过商品接口读取。

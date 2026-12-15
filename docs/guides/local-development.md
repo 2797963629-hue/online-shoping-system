@@ -77,7 +77,7 @@ ORDER BY product_id;
 
 1. 对历史成交或已付款未发货的订单，顾客进入「我的订单」，展开「申请退款」，核对该店铺订单的合计金额、填写原因，再点击「提交退款申请」。状态变为「退款待审核」，此时库存保持原值。
 2. 所属店主登录后，在「个人信息 → 进入商家工作台 → 退款审核」查看申请。页面提供「刷新申请」。同意后，系统按成交单价和数量记录全额模拟退款，并将购买数量加回库存；拒绝时须填写原因。
-3. 顾客刷新「我的订单」，可以看到已退款金额或拒绝原因。旧订单同样可以申请；已下架商品恢复库存后仍保持下架。每笔订单可发起一次整单申请，审核结果为最终状态。
+3. 顾客刷新「我的订单」，可以看到已退款金额或拒绝原因。旧订单同样可以申请；已下架商品恢复库存后仍保持下架。待审核可以撤销再申请。商家拒绝后可申诉，已发货或已完成的订单按[整单退货与平台介入](../development/after-sales.md)操作。
 
 在 DataGrip 中核对成交金额、退款状态和最终库存，可将下面的订单号替换为演示订单号。提交前后对比库存；同意后应增加原购买数量，拒绝时应保持原值。
 
@@ -87,6 +87,6 @@ SELECT d.order_id, d.quantity, d.sale_price, d.order_amount,
        p.stock_qty
 FROM shopping_lab.v_order_detail AS d
 JOIN shopping_lab.product AS p ON p.product_id = d.product_id
-LEFT JOIN shopping_lab.order_refund AS r ON r.order_id = d.order_id
+LEFT JOIN shopping_lab.order_refund AS r ON r.active_order = d.order_id
 WHERE d.order_id = 5001;
 ```

@@ -113,7 +113,7 @@ const orderFlow = (() => {
         if (order.paidAt) panel.append(node('span','模拟支付于 ' + stamp(order.paidAt)));
         if (order.trackingNo) panel.append(node('strong','物流单号 ' + order.trackingNo + '　' + stamp(order.shippedAt) + ' 发货'));
         if (merchant && order.orderStatus === 'TO_SHIP') {
-            if (order.refundStatus === 'PENDING') {
+            if (order.refundStatus === 'PENDING' || order.dispute?.status === 'PENDING') {
                 panel.append(node('span','退款审核中，暂停发货。'));
             } else {
                 const form = node('form',null,'shipping-form');
@@ -131,10 +131,12 @@ const orderFlow = (() => {
                 panel.append(form);
             }
         }
-        if (!merchant && order.orderStatus === 'SHIPPED') {
-            const receive = node('button','确认收货','submit');
+        const returned = order.returnRequest?.status === 'INSPECTION_FAILED';
+        const canReceive = returned || !order.returnRequest || ['REJECTED','WITHDRAWN'].includes(order.returnRequest.status);
+        if (!merchant && order.orderStatus === 'SHIPPED' && canReceive && order.dispute?.status !== 'PENDING') {
+            const receive = node('button',returned ? '确认已取回商品' : '确认收货','submit');
             receive.onclick = () => {
-                if (confirm('已收到本店订单中的全部商品？')) update(panel,path + '/receive',{},refresh);
+                if (confirm(returned ? '已取回验收未通过的全部商品？' : '已收到本店订单中的全部商品？')) update(panel,path + '/receive',{},refresh);
             };
             panel.append(receive);
         }

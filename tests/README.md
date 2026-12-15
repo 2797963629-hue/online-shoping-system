@@ -18,12 +18,14 @@ python tests/run_tests.py --port 8081
 | `fulfillment` | 整组支付与取消、分店发货、确认收货及退款互斥 |
 | `concurrent_purchase` | 两名顾客同时抢最后一件商品，预期一个 HTTP 200、一个 409，库存为 0 |
 | `admin` | 平台权限、组合筛选、分页、并发监管、原因可见性、旧页面冲突、入驻及分类日志 |
+| `returns` | 跨店整单退货、撤销重提、过期审核、重复验收、争议裁定和按店统计 |
 
-单独验证抢购或额外等待 15 分钟核对自然超时可运行以下命令。
+单独验证售后、抢购或额外等待 15 分钟核对自然超时可运行以下命令。
 
 ```powershell
+python tests/run_tests.py --port 8081 --suite returns
 python tests/run_tests.py --port 8081 --suite concurrent_purchase
 python tests/run_tests.py --port 8081 --suite fulfillment --wait-expiry
 ```
 
-默认依次执行六组，遇到失败退出并保留输出。默认不等待自然超时。运行后可用[只读对账脚本](../database/verification/verify_current_schema.sql)检查异常列。`integration/helpers.py` 封装会话、并发同步、顾客注册、开店与样例商品创建。
+默认依次执行七组，遇到失败退出并保留输出。默认不等待自然超时。运行后可用[只读对账脚本](../database/verification/verify_current_schema.sql)检查异常列。`integration/helpers.py` 封装会话、并发同步、顾客注册、开店与样例商品创建。

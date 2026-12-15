@@ -187,9 +187,14 @@ function refundRow(refund) {
     node.querySelector('.refund-order').textContent = refund.loginName + ' · ' + refund.quantity + ' 件 · 退款金额 ¥' +
         Number(refund.refundAmount).toFixed(2) + ' · ' + refund.requestedAt.replace('T', ' ').slice(0, 19);
     node.querySelector('.refund-reason').textContent = '申请原因：' + refund.reason;
-    const status = {PENDING:'待审核', APPROVED:'已退款', REJECTED:'已拒绝'};
+    const status = {PENDING:'待审核', APPROVED:'已退款', REJECTED:'已拒绝', WITHDRAWN:'顾客已撤销'};
     node.querySelector('.refund-status').textContent = status[refund.status] +
         (refund.rejectionReason ? ' · ' + refund.rejectionReason : '');
+    if (refund.disputeStatus) {
+        const outcomes = {PENDING:'待平台裁定', APPROVED:'平台已裁定整单退款', REJECTED:'平台维持商家决定'};
+        node.querySelector('.refund-status').append(' · ' + outcomes[refund.disputeStatus] +
+            (refund.decisionNote ? ' · ' + refund.decisionNote : ''));
+    }
     const details = document.createElement('a');
     details.href = '#sales';
     details.textContent = '查看本店订单明细';
@@ -212,7 +217,7 @@ function refundRow(refund) {
         const buttons = form.querySelectorAll('button');
         buttons.forEach(button => button.disabled = true);
         try {
-            await request('refunds/' + refund.orderId, 'PUT', {decision, rejectionReason:reason.value.trim()});
+            await request('refunds/' + refund.orderId, 'PUT', {decision, refundId:refund.refundId, rejectionReason:reason.value.trim()});
             await loadRefunds();
             await load();
         } catch (error) {
@@ -263,7 +268,12 @@ async function loadSales() {
                 item.append(detail);
             }
             item.append(orderFlow.labels[sale.orderStatus]);
-            if (sale.refundStatus && sale.refundStatus !== 'APPROVED') item.append(' · ' + state[sale.refundStatus]);
+            if (sale.returnRequest) {
+                const link = document.createElement('a');
+                link.href = '#returns';
+                link.textContent = afterSale.labels[sale.returnRequest.status];
+                item.append(' · ', link);
+            } else if (sale.refundStatus && sale.refundStatus !== 'APPROVED') item.append(' · ' + state[sale.refundStatus]);
             if (sale.recipient) {
                 const address = document.createElement('p');
                 address.textContent = [sale.recipient, sale.phone, sale.location].join('　');
@@ -273,6 +283,7 @@ async function loadSales() {
             total.className = 'price';
             total.textContent = '¥' + Number(sale.orderAmount).toFixed(2);
             row.append(meta, item, total, orderFlow.details(sale, true, loadSales));
+            if (sale.dispute) item.append(afterSale.dispute(sale));
             list.append(row);
         }
     } catch (error) {
@@ -282,14 +293,35 @@ async function loadSales() {
 $('sales-filter').onsubmit = event => { event.preventDefault(); loadSales(); };
 $('sales-filter').onreset = () => setTimeout(loadSales, 0);
 
+let afterGeneration = 0;
+async function loadAfterSale(tab) {
+    const current = ++afterGeneration;
+    const holder = $(tab === 'returns' ? 'return-list' : 'stat-list');
+    holder.textContent = '正在读取…';
+    try {
+        const rows = await request(tab);
+        if (current !== afterGeneration) return;
+        if (tab === 'statistics') afterSale.statistics(holder,rows,false);
+        else afterSale.queue(holder,rows,false,async () => {
+            await loadAfterSale('returns');
+            try { await load(); } catch (error) { $('message').textContent = error.message; }
+        });
+    } catch (error) {
+        if (current === afterGeneration) holder.textContent = error.message;
+    }
+}
+$('refresh-returns').onclick = () => loadAfterSale('returns');
+$('refresh-statistics').onclick = () => loadAfterSale('statistics');
+
 function showTab() {
     $('message').textContent = '';
-    const tab = ['#sales', '#refunds', '#inventory'].includes(location.hash) ? location.hash : '#products';
+    const tab = ['#sales', '#refunds', '#inventory', '#returns', '#statistics'].includes(location.hash) ? location.hash : '#products';
     for (const section of document.querySelectorAll('[data-tab]')) section.hidden = '#' + section.id !== tab;
     for (const link of document.querySelectorAll('.work-tabs a')) link.setAttribute('aria-current', link.hash === tab ? 'page' : 'false');
     if (tab === '#inventory') loadLogs();
     if (tab === '#sales') loadSales();
     if (tab === '#refunds') loadRefunds();
+    if (tab === '#returns' || tab === '#statistics') loadAfterSale(tab.slice(1));
 }
 window.addEventListener('hashchange', showTab);
 

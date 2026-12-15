@@ -1,4 +1,4 @@
--- MySQL 8.4。仅供新建空库使用，相当于依次执行 01、02、05 至 10。
+-- MySQL 8.4。仅供新建空库使用，相当于依次执行 01、02、05 至 11。
 -- 旧库请使用 migrations。整文件运行，已有表或视图时不会导入或覆盖数据。
 CREATE DATABASE IF NOT EXISTS shopping_lab CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE shopping_lab;
@@ -6,7 +6,7 @@ SET NAMES utf8mb4;
 SET SESSION time_zone = '+08:00';
 
 DELIMITER $$
-CREATE PROCEDURE lab_bootstrap_shopping_v10()
+CREATE PROCEDURE lab_bootstrap_shopping_v11()
 SQL SECURITY INVOKER
 bootstrap: BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE()) THEN
@@ -192,19 +192,30 @@ bootstrap: BEGIN
       `order_id` bigint unsigned NOT NULL,
       `reason` varchar(200) NOT NULL,
       `refund_amount` decimal(26,2) NOT NULL,
-      `status` enum('PENDING','APPROVED','REJECTED') NOT NULL DEFAULT 'PENDING',
+      `status` enum('PENDING','APPROVED','REJECTED','WITHDRAWN') NOT NULL DEFAULT 'PENDING',
       `requested_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
       `reviewed_by` int unsigned DEFAULT NULL,
       `reviewed_at` datetime(6) DEFAULT NULL,
       `rejection_reason` varchar(200) DEFAULT NULL,
+      request_id BINARY(16),
+      withdrawn_at DATETIME(6),
+      active_order BIGINT UNSIGNED GENERATED ALWAYS AS (IF(status='WITHDRAWN',NULL,order_id)) STORED,
       PRIMARY KEY (`refund_id`),
-      UNIQUE KEY `uq_refund_order` (`order_id`),
+      KEY ix_refund_history(order_id,refund_id),
+      UNIQUE KEY uq_refund_active(active_order),
+      UNIQUE KEY uq_refund_request(order_id,request_id),
       KEY `ix_refund_queue` (`status`,`requested_at`,`order_id`),
       KEY `fk_refund_reviewer` (`reviewed_by`),
       CONSTRAINT `fk_refund_reviewer` FOREIGN KEY (`reviewed_by`) REFERENCES `user_account` (`user_id`),
       CONSTRAINT `fk_refund_sale` FOREIGN KEY (`order_id`) REFERENCES `sales_order` (`order_id`),
       CONSTRAINT `ck_refund_amount` CHECK ((`refund_amount` >= 0)),
-      CONSTRAINT `ck_refund_decision` CHECK ((((`status` = _utf8mb4'PENDING') and (`reviewed_by` is null) and (`reviewed_at` is null) and (`rejection_reason` is null)) or ((`status` = _utf8mb4'APPROVED') and (`reviewed_by` is not null) and (`reviewed_at` is not null) and (`rejection_reason` is null)) or ((`status` = _utf8mb4'REJECTED') and (`reviewed_by` is not null) and (`reviewed_at` is not null) and (`rejection_reason` is not null) and (char_length(trim(`rejection_reason`)) > 0)))),
+      CONSTRAINT ck_refund_decision_v11 CHECK (
+          (status='WITHDRAWN')=(withdrawn_at IS NOT NULL)
+          AND (status IN ('PENDING','WITHDRAWN'))=(reviewed_at IS NULL)
+          AND (reviewed_at IS NULL)=(reviewed_by IS NULL)
+          AND (status='REJECTED')=(rejection_reason IS NOT NULL)
+          AND (rejection_reason IS NULL OR CHAR_LENGTH(TRIM(rejection_reason))>0)
+      ),
       CONSTRAINT `ck_refund_reason` CHECK ((char_length(trim(`reason`)) > 0))
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -304,6 +315,98 @@ bootstrap: BEGIN
         )
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+    CREATE TABLE order_return (
+        return_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        order_id BIGINT UNSIGNED NOT NULL,
+        request_id BINARY(16) NOT NULL,
+        reason VARCHAR(200) NOT NULL,
+        refund_amount DECIMAL(26,2) NOT NULL,
+        status ENUM('REQUESTED','AWAITING_RETURN','IN_TRANSIT','REFUNDED','REJECTED','INSPECTION_FAILED','WITHDRAWN')
+            NOT NULL DEFAULT 'REQUESTED',
+        requested_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        reviewed_by INT UNSIGNED,
+        reviewed_at DATETIME(6),
+        return_address VARCHAR(300),
+        rejection_reason VARCHAR(200),
+        carrier VARCHAR(40),
+        tracking_no VARCHAR(64),
+        sent_at DATETIME(6),
+        inspected_by INT UNSIGNED,
+        inspected_at DATETIME(6),
+        inspection_note VARCHAR(200),
+        withdrawn_at DATETIME(6),
+        active_order BIGINT UNSIGNED GENERATED ALWAYS AS (IF(status='WITHDRAWN',NULL,order_id)) STORED,
+        UNIQUE KEY uq_return_active(active_order),
+        UNIQUE KEY uq_return_request(order_id,request_id),
+        KEY ix_return_history(order_id,return_id),
+        KEY ix_return_status(status,return_id),
+        CONSTRAINT fk_return_shipment FOREIGN KEY (order_id) REFERENCES shipment(order_id),
+        FOREIGN KEY (reviewed_by) REFERENCES user_account(user_id),
+        FOREIGN KEY (inspected_by) REFERENCES user_account(user_id),
+        CONSTRAINT ck_return_request CHECK (refund_amount>=0 AND CHAR_LENGTH(TRIM(reason))>0),
+        CONSTRAINT ck_return_review CHECK (
+            (reviewed_by IS NULL)=(reviewed_at IS NULL)
+            AND (status='REJECTED')=(rejection_reason IS NOT NULL)
+            AND (rejection_reason IS NULL OR CHAR_LENGTH(TRIM(rejection_reason))>0)
+            AND (return_address IS NULL OR CHAR_LENGTH(TRIM(return_address))>0)
+            AND ((status IN ('REQUESTED','WITHDRAWN') AND reviewed_by IS NULL AND return_address IS NULL)
+              OR (status='REJECTED' AND reviewed_by IS NOT NULL AND return_address IS NULL)
+              OR (status NOT IN ('REQUESTED','REJECTED') AND reviewed_by IS NOT NULL AND return_address IS NOT NULL))
+        ),
+        CONSTRAINT ck_return_delivery CHECK (
+            (status='WITHDRAWN')=(withdrawn_at IS NOT NULL)
+            AND (status IN ('IN_TRANSIT','REFUNDED','INSPECTION_FAILED'))=(sent_at IS NOT NULL)
+            AND (sent_at IS NULL)=(carrier IS NULL) AND (sent_at IS NULL)=(tracking_no IS NULL)
+            AND (sent_at IS NULL OR (CHAR_LENGTH(TRIM(carrier))>0 AND CHAR_LENGTH(TRIM(tracking_no))>0))
+        ),
+        CONSTRAINT ck_return_inspection CHECK (
+            (status IN ('REFUNDED','INSPECTION_FAILED'))=(inspected_at IS NOT NULL)
+            AND (inspected_at IS NULL)=(inspected_by IS NULL)
+            AND (inspected_at IS NOT NULL OR inspection_note IS NULL)
+            AND (status<>'INSPECTION_FAILED' OR (inspection_note IS NOT NULL AND CHAR_LENGTH(TRIM(inspection_note))>0))
+        )
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+    CREATE TABLE after_sale_dispute (
+        dispute_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        order_id BIGINT UNSIGNED NOT NULL,
+        kind ENUM('DIRECT','RETURN','INSPECTION') NOT NULL,
+        refund_id BIGINT UNSIGNED,
+        return_id BIGINT UNSIGNED,
+        merchant_reason VARCHAR(200) NOT NULL,
+        evidence VARCHAR(500) NOT NULL,
+        requested_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        status ENUM('PENDING','APPROVED','REJECTED') NOT NULL DEFAULT 'PENDING',
+        admin_id INT UNSIGNED,
+        decision_note VARCHAR(300),
+        decided_at DATETIME(6),
+        UNIQUE KEY uq_dispute_direct(refund_id),
+        UNIQUE KEY uq_dispute_return(return_id,kind),
+        KEY ix_dispute_order(order_id,dispute_id),
+        KEY ix_dispute_queue(status,dispute_id),
+        FOREIGN KEY (order_id) REFERENCES sales_order(order_id),
+        FOREIGN KEY (refund_id) REFERENCES order_refund(refund_id),
+        FOREIGN KEY (return_id) REFERENCES order_return(return_id),
+        FOREIGN KEY (admin_id) REFERENCES user_account(user_id),
+        CONSTRAINT ck_dispute_source CHECK ((kind='DIRECT')=(refund_id IS NOT NULL)
+            AND (kind='DIRECT')=(return_id IS NULL) AND CHAR_LENGTH(TRIM(evidence))>0),
+        CONSTRAINT ck_dispute_decision CHECK ((status='PENDING')=(admin_id IS NULL)
+            AND (admin_id IS NULL)=(decided_at IS NULL) AND (admin_id IS NULL)=(decision_note IS NULL)
+            AND (decision_note IS NULL OR CHAR_LENGTH(TRIM(decision_note))>0))
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+    CREATE SQL SECURITY INVOKER VIEW v_refund_settlement AS
+    SELECT order_id,refund_amount,reviewed_at AS refunded_at,'DIRECT' AS refund_type
+    FROM order_refund WHERE status='APPROVED'
+    UNION ALL
+    SELECT order_id,refund_amount,inspected_at AS refunded_at,'RETURN' AS refund_type
+    FROM order_return WHERE status='REFUNDED'
+    UNION ALL
+    SELECT d.order_id,COALESCE(r.refund_amount,t.refund_amount),d.decided_at,CONCAT('DISPUTE_',d.kind)
+    FROM after_sale_dispute d LEFT JOIN order_refund r ON r.refund_id=d.refund_id AND r.order_id=d.order_id
+    LEFT JOIN order_return t ON t.return_id=d.return_id AND t.order_id=d.order_id
+    WHERE d.status='APPROVED' AND d.kind IN ('DIRECT','INSPECTION');
+
     CREATE SQL SECURITY INVOKER VIEW v_active_product AS
     SELECT p.product_id,p.product_name,p.category_id,c.category_name,p.unit_price,p.stock_qty,s.shop_id,s.shop_name,
            p.edit_version,p.image_data IS NOT NULL AS has_image
@@ -399,5 +502,5 @@ bootstrap: BEGIN
            (SELECT COUNT(*) FROM sales_order) AS orders_total;
 END$$
 DELIMITER ;
-CALL lab_bootstrap_shopping_v10();
-DROP PROCEDURE lab_bootstrap_shopping_v10;
+CALL lab_bootstrap_shopping_v11();
+DROP PROCEDURE lab_bootstrap_shopping_v11;
