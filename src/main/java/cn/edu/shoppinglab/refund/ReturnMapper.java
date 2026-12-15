@@ -8,13 +8,13 @@ import org.apache.ibatis.annotations.*;
 public interface ReturnMapper {
     record Request(long returnId, String status, String reason, BigDecimal refundAmount,
                    String returnAddress, String rejectionReason, String carrier, String trackingNo,
-                   String inspectionNote) {}
+                   String inspectionNote, java.time.LocalDateTime receivedAt) {}
 
     @Select("SELECT reason FROM order_return WHERE order_id=#{id} AND request_id=UUID_TO_BIN(#{key})")
     String previous(long id, String key);
 
     @Select("""
-        SELECT return_id,status,reason,refund_amount,return_address,rejection_reason,carrier,tracking_no,inspection_note
+        SELECT return_id,status,reason,refund_amount,return_address,rejection_reason,carrier,tracking_no,inspection_note,received_at
         FROM order_return WHERE order_id=#{order} AND return_id=#{id} FOR UPDATE
         """)
     Request lock(long order, long id);
@@ -33,32 +33,42 @@ public interface ReturnMapper {
 
     @Update("""
         UPDATE order_return SET status='WITHDRAWN',withdrawn_at=CURRENT_TIMESTAMP(6)
-        WHERE return_id=#{id} AND status IN ('REQUESTED','AWAITING_RETURN')
+        WHERE return_id=#{id} AND status IN ('REQUESTED','WAIT_ADDRESS','AWAITING_RETURN')
+          AND (deadline_at IS NULL OR deadline_at>NOW(6))
         """)
     int withdraw(long id);
 
     @Update("""
         UPDATE order_return SET status=#{status},reviewed_by=#{owner},reviewed_at=CURRENT_TIMESTAMP(6),
-            return_address=#{address},rejection_reason=#{rejection}
+            return_address=#{address},rejection_reason=#{rejection},
+            deadline_at=IF(#{address} IS NULL,NULL,NOW(6)+INTERVAL 7 DAY)
         WHERE return_id=#{id} AND status='REQUESTED'
         """)
     int review(long id, long owner, String status, String address, String rejection);
 
     @Update("""
-        UPDATE order_return SET status='AWAITING_RETURN',return_address=#{address},rejection_reason=NULL
+        UPDATE order_return SET status=IF(#{address} IS NULL,'WAIT_ADDRESS','AWAITING_RETURN'),
+            return_address=#{address},rejection_reason=NULL,
+            deadline_at=IF(#{address} IS NULL,NOW(6)+INTERVAL 24 HOUR,NOW(6)+INTERVAL 7 DAY)
         WHERE return_id=#{id} AND status='REJECTED'
         """)
     int reopen(long id, String address);
 
     @Update("""
-        UPDATE order_return SET status='IN_TRANSIT',carrier=#{carrier},tracking_no=#{number},sent_at=CURRENT_TIMESTAMP(6)
-        WHERE return_id=#{id} AND status='AWAITING_RETURN'
+        UPDATE order_return SET status='IN_TRANSIT',carrier=#{carrier},tracking_no=#{number},sent_at=CURRENT_TIMESTAMP(6),deadline_at=NULL
+        WHERE return_id=#{id} AND status='AWAITING_RETURN' AND deadline_at>NOW(6)
         """)
     int send(long id, String carrier, String number);
 
     @Update("""
+        UPDATE order_return SET status='RECEIVED',received_at=NOW(6),deadline_at=NOW(6)+INTERVAL 48 HOUR
+        WHERE return_id=#{id} AND status='IN_TRANSIT'
+        """)
+    int receive(long id);
+
+    @Update("""
         UPDATE order_return SET status=#{status},inspected_by=#{owner},inspected_at=CURRENT_TIMESTAMP(6),
-            inspection_note=#{note} WHERE return_id=#{id} AND status='IN_TRANSIT'
+            inspection_note=#{note} WHERE return_id=#{id} AND status='RECEIVED' AND deadline_at>NOW(6)
         """)
     int inspect(long id, long owner, String status, String note);
 

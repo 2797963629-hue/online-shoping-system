@@ -1,12 +1,12 @@
--- MySQL 8.4。适用于已升级至 11 的 shopping_lab，整文件只读，不依赖固定样例行数。
+-- MySQL 8.4。适用于已升级至 12 的 shopping_lab，整文件只读，不依赖固定样例行数。
 USE shopping_lab;
 
--- 先看结构。预期分别为 20、3、3。若缺失，先确认数据源及已执行的迁移。
+-- 先看结构。预期分别为 21、3、3。若缺失，先确认数据源及已执行的迁移。
 SELECT COUNT(CASE WHEN table_type='BASE TABLE' AND engine='InnoDB' AND table_name IN
            ('user_account','role','user_role','shop','shop_application','category','product',
             'user_address','cart_item','checkout_group','sales_order','order_item','stock_log',
             'order_refund','payment_record','shipment','order_status_log','admin_action_log',
-            'order_return','after_sale_dispute') THEN 1 END) AS required_tables,
+            'order_return','after_sale_dispute','shop_return_address') THEN 1 END) AS required_tables,
        COUNT(CASE WHEN table_type='VIEW' AND table_name IN ('v_active_product','v_order_detail','v_refund_settlement')
            THEN 1 END) AS required_views,
        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
@@ -45,7 +45,7 @@ SELECT
            OR (g.pay_status IN ('UNPAID','CANCELLED','EXPIRED') AND o.order_status<>g.pay_status)
            OR (g.pay_status='PAID' AND o.order_status NOT IN ('TO_SHIP','SHIPPED','COMPLETED','REFUNDED'))
            OR (g.pay_status='LEGACY' AND o.order_status NOT IN ('LEGACY','REFUNDED'))
-           OR (o.order_status IN ('SHIPPED','COMPLETED') OR COALESCE(f.refund_type IN ('RETURN','DISPUTE_INSPECTION'),0))<>
+           OR (o.order_status IN ('SHIPPED','COMPLETED') OR COALESCE(f.refund_type IN ('RETURN','DISPUTE_INSPECTION','TIMEOUT'),0))<>
                 EXISTS (SELECT 1 FROM shipment s WHERE s.order_id=o.order_id)
            OR NOT (o.order_status <=> (SELECT l.to_status FROM order_status_log l
                WHERE l.order_id=o.order_id ORDER BY l.event_id DESC LIMIT 1))) AS invalid_orders,
@@ -58,20 +58,28 @@ SELECT
     (SELECT COUNT(*) FROM order_return a JOIN order_totals t ON t.order_id=a.order_id
         JOIN sales_order o ON o.order_id=a.order_id
         WHERE NOT (a.refund_amount <=> t.amount) OR o.order_status NOT IN ('SHIPPED','COMPLETED','REFUNDED')
-           OR (a.status='REFUNDED' AND o.order_status<>'REFUNDED')) AS invalid_returns,
+           OR (a.status IN ('REFUNDED','AUTO_REFUNDED') AND o.order_status<>'REFUNDED')) AS invalid_returns,
     (SELECT COUNT(*) FROM order_item i
         LEFT JOIN settlement f ON f.order_id=i.order_id
         LEFT JOIN stock_log l ON l.order_id=i.order_id AND l.product_id=i.product_id AND l.change_type='REFUND'
         WHERE (COALESCE(f.refund_type IN ('RETURN','DISPUTE_DIRECT'),0) AND NOT (l.delta <=> i.quantity))
-           OR (l.order_id IS NOT NULL AND (f.order_id IS NULL OR f.refund_type='DISPUTE_INSPECTION'
+           OR (l.order_id IS NOT NULL AND (f.order_id IS NULL OR f.refund_type IN ('DISPUTE_INSPECTION','TIMEOUT')
                OR l.delta<>i.quantity))) AS invalid_restock,
     (SELECT COUNT(*) FROM after_sale_dispute d
         LEFT JOIN order_return t ON t.return_id=d.return_id AND t.order_id=d.order_id
         LEFT JOIN order_refund r ON r.refund_id=d.refund_id AND r.order_id=d.order_id
         WHERE (d.kind='DIRECT' AND NOT (r.status <=> 'REJECTED'))
            OR (d.kind='INSPECTION' AND NOT (t.status <=> 'INSPECTION_FAILED'))
-           OR (d.kind='RETURN' AND (t.return_id IS NULL OR (d.status='APPROVED')<>(t.return_address IS NOT NULL))))
-        AS invalid_disputes;
+           OR (d.kind='RETURN' AND (t.return_id IS NULL OR (d.status='APPROVED')<>(t.status<>'REJECTED')))
+           OR (d.status<>'PENDING' AND d.decided_at<d.proof_deadline
+               AND (d.buyer_proof IS NULL OR d.merchant_proof IS NULL)))
+        AS invalid_disputes,
+    (SELECT COUNT(*) FROM order_return t
+        WHERE (t.status IN ('AWAITING_RETURN','WAIT_ADDRESS','RECEIVED') AND t.deadline_at IS NULL)
+           OR (t.status='WAIT_ADDRESS' AND NOT EXISTS (
+               SELECT 1 FROM after_sale_dispute d WHERE d.return_id=t.return_id AND d.kind='RETURN' AND d.status='APPROVED'))
+           OR (t.status='AUTO_REFUNDED' AND (t.auto_refunded_at<t.deadline_at OR t.deadline_at IS NULL))
+           OR (t.status='EXPIRED' AND (t.deadline_at>NOW(6) OR t.deadline_at IS NULL))) AS invalid_deadlines;
 
 -- 只在刚完成整库初始化时比对 8、7、3、123.30、106。日常运行后按实际业务核对。
 SELECT (SELECT COUNT(*) FROM product) AS products,

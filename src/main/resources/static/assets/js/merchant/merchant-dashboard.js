@@ -82,7 +82,8 @@ function edit(item) {
 $('cancel').onclick = () => edit(null);
 
 async function load() {
-    const data = await request('catalog');
+    const [data, address] = await Promise.all([request('catalog'), request('return-address')]);
+    $('address-reminder').hidden = Boolean(address.recipient);
     $('store-name').textContent = data.shop.shopName + (data.shop.enabled ? '' : '（已暂停营业）');
     if (store && store.shopId !== data.shop.shopId) edit(null);
     store = data.shop;
@@ -283,7 +284,7 @@ async function loadSales() {
             total.className = 'price';
             total.textContent = '¥' + Number(sale.orderAmount).toFixed(2);
             row.append(meta, item, total, orderFlow.details(sale, true, loadSales));
-            if (sale.dispute) item.append(afterSale.dispute(sale));
+            if (sale.dispute) item.append(afterSale.dispute(sale,'merchant',loadSales));
             list.append(row);
         }
     } catch (error) {
@@ -299,13 +300,13 @@ async function loadAfterSale(tab) {
     const holder = $(tab === 'returns' ? 'return-list' : 'stat-list');
     holder.textContent = '正在读取…';
     try {
-        const rows = await request(tab);
+        const [rows, address] = await Promise.all([request(tab),tab === 'returns' ? request('return-address') : null]);
         if (current !== afterGeneration) return;
         if (tab === 'statistics') afterSale.statistics(holder,rows,false);
         else afterSale.queue(holder,rows,false,async () => {
             await loadAfterSale('returns');
             try { await load(); } catch (error) { $('message').textContent = error.message; }
-        });
+        },address);
     } catch (error) {
         if (current === afterGeneration) holder.textContent = error.message;
     }
@@ -313,11 +314,52 @@ async function loadAfterSale(tab) {
 $('refresh-returns').onclick = () => loadAfterSale('returns');
 $('refresh-statistics').onclick = () => loadAfterSale('statistics');
 
+const settings = $('return-settings');
+let settingsGeneration = 0;
+
+async function readSettings() {
+    const current = ++settingsGeneration;
+    settings.reset();
+    settings.inert = true;
+    settings.querySelector('button').disabled = true;
+    $('settings-feedback').textContent = '正在读取…';
+    try {
+        const address = await request('return-address');
+        if (current !== settingsGeneration) return;
+        for (const key of ['recipient','phone','location']) settings.elements.namedItem(key).value = address[key];
+        $('settings-feedback').textContent = address.recipient ? '' : '还没有设置退货地址。';
+        settings.inert = false;
+        settings.querySelector('button').disabled = false;
+    } catch (error) {
+        if (current === settingsGeneration) $('settings-feedback').textContent = error.message;
+    }
+}
+
+settings.onsubmit = async event => {
+    event.preventDefault();
+    const button = settings.querySelector('button');
+    if (button.disabled) return;
+    const data = Object.fromEntries(new FormData(settings));
+    if (!confirm('确认保存？等待本店提供地址的退货单会自动收到此收件信息。')) return;
+    const current = ++settingsGeneration;
+    button.disabled = true;
+    try {
+        await request('return-address','PUT',data);
+        $('address-reminder').hidden = true;
+        if (current === settingsGeneration) $('settings-feedback').textContent = '已保存默认退货地址。';
+    } catch (error) {
+        if (current === settingsGeneration) $('settings-feedback').textContent = error.message;
+    } finally {
+        if (current === settingsGeneration) button.disabled = false;
+    }
+};
+
 function showTab() {
     $('message').textContent = '';
-    const tab = ['#sales', '#refunds', '#inventory', '#returns', '#statistics'].includes(location.hash) ? location.hash : '#products';
+    const tab = ['#sales', '#refunds', '#inventory', '#returns', '#statistics', '#settings'].includes(location.hash) ? location.hash : '#products';
     for (const section of document.querySelectorAll('[data-tab]')) section.hidden = '#' + section.id !== tab;
     for (const link of document.querySelectorAll('.work-tabs a')) link.setAttribute('aria-current', link.hash === tab ? 'page' : 'false');
+    if (tab === '#settings') readSettings();
     if (tab === '#inventory') loadLogs();
     if (tab === '#sales') loadSales();
     if (tab === '#refunds') loadRefunds();

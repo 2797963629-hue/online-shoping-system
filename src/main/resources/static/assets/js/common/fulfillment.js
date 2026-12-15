@@ -132,7 +132,7 @@ const orderFlow = (() => {
             }
         }
         const returned = order.returnRequest?.status === 'INSPECTION_FAILED';
-        const canReceive = returned || !order.returnRequest || ['REJECTED','WITHDRAWN'].includes(order.returnRequest.status);
+        const canReceive = returned || !order.returnRequest || ['REJECTED','WITHDRAWN','EXPIRED'].includes(order.returnRequest.status);
         if (!merchant && order.orderStatus === 'SHIPPED' && canReceive && order.dispute?.status !== 'PENDING') {
             const receive = node('button',returned ? '确认已取回商品' : '确认收货','submit');
             receive.onclick = () => {

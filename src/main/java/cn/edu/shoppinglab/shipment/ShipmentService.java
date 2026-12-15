@@ -52,7 +52,7 @@ public class ShipmentService {
         if (state.equals("COMPLETED")) return;
         if (!state.equals("SHIPPED")) throw conflict("仅待收货订单可以确认收货。");
         String active = returns.active(id);
-        if ((active != null && !"REJECTED".equals(active) && !"INSPECTION_FAILED".equals(active)) || disputes.pending(id))
+        if ((active != null && !"REJECTED".equals(active) && !"EXPIRED".equals(active) && !"INSPECTION_FAILED".equals(active)) || disputes.pending(id))
             throw conflict("正在处理退货或争议，暂不能确认收货。");
         status.transition(id, user, state, "COMPLETED");
     }

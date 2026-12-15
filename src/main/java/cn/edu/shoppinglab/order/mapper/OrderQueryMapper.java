@@ -17,9 +17,11 @@ public interface OrderQueryMapper {
                Long returnId, String returnStatus, String returnReason, BigDecimal returnAmount,
                LocalDateTime requestedAt, String returnAddress, String returnRejection, LocalDateTime reviewedAt,
                String carrier, String returnTrackingNo, LocalDateTime sentAt, String inspectionNote,
-               LocalDateTime inspectedAt, LocalDateTime withdrawnAt,
+               LocalDateTime inspectedAt, LocalDateTime withdrawnAt, LocalDateTime returnDeadline,
+               LocalDateTime receivedAt, LocalDateTime autoRefundedAt,
                Long disputeId, String disputeKind, String disputeStatus, String evidence, String decisionNote,
-               LocalDateTime decidedAt) {}
+               LocalDateTime decidedAt, String openedByRole, String proofRequest, LocalDateTime proofDeadline,
+               boolean proofOpen, String buyerProof, String merchantProof) {}
 
     // 仅允许本人或本店查询。一次读取所有明细，按子订单聚合，避免金额和退款重复。
     @Select("""
@@ -34,7 +36,10 @@ public interface OrderQueryMapper {
                t.return_id,t.status AS return_status,t.reason AS return_reason,t.refund_amount AS return_amount,
                t.requested_at,t.return_address,t.rejection_reason AS return_rejection,t.reviewed_at,t.carrier,
                t.tracking_no AS return_tracking_no,t.sent_at,t.inspection_note,t.inspected_at,t.withdrawn_at,
-               a.dispute_id,a.kind AS dispute_kind,a.status AS dispute_status,a.evidence,a.decision_note,a.decided_at
+               t.deadline_at AS return_deadline,t.received_at,t.auto_refunded_at,
+               a.dispute_id,a.kind AS dispute_kind,a.status AS dispute_status,a.evidence,a.decision_note,a.decided_at,
+               a.opened_by_role,a.proof_request,a.proof_deadline,IFNULL(a.proof_deadline>NOW(6),0) AS proof_open,
+               a.buyer_proof,a.merchant_proof
         FROM v_order_detail d JOIN user_account u ON u.user_id=d.user_id
         JOIN sales_order o ON o.order_id=d.order_id JOIN checkout_group g ON g.group_id=d.group_id
         LEFT JOIN payment_record p ON p.group_id=d.group_id LEFT JOIN shipment s ON s.order_id=d.order_id

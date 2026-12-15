@@ -21,7 +21,7 @@
 
 ## 跟踪一次售后
 
-`refund` 包中的 `RefundService` 负责直接退款，`ReturnService` 负责寄回和验收，`DisputeService` 负责申诉与平台裁定。三者共用 `AfterSaleService` 的店铺订单锁、金额复核和退款结算。`StatisticsMapper` 按店聚合原成交行与已完成退款。三个页面共享 `assets/js/common/after-sale.js` 和 `assets/css/after-sale.css`。
+`refund` 包中的 `RefundService` 负责直接退款，`ReturnService` 负责寄回和验收，`DisputeService` 负责申诉与平台裁定。三者共用 `AfterSaleService` 的店铺订单锁、金额复核和退款结算。`StatisticsMapper` 按店聚合原成交行与已完成退款。`ReturnAddressMapper` 按当前店铺获取退货地址，`ReturnDeadlineScheduler` 扫描到期及待提供地址的记录，由 `ReturnService.advance` 逐单锁定并复核。三个页面共享 `assets/js/common/after-sale.js` 和 `assets/css/after-sale.css`。
 
 ## 前端和资源
 

@@ -329,7 +329,7 @@ async function render(refresh=false, message='') {
             const rows = await request(tab);
             if (sequence !== current) return;
             if (tab === 'statistics') afterSale.statistics($(holder),rows,true);
-            else afterSale.queue($(holder),rows,true,() => render(true,'已记录裁定。'));
+            else afterSale.queue($(holder),rows,true,() => render(true,'已更新争议记录。'));
         }
         if (tab === 'products' || tab === 'logs') {
             const query = new URLSearchParams(params);

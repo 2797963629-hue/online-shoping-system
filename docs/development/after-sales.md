@@ -6,26 +6,38 @@
 
 分别用三个浏览器配置文件登录顾客、店主、平台管理员，避免共享会话。在单独的测试库演示。每次换角色后刷新对应页面，按店铺订单号核对记录。
 
-1. 顾客登录 [我的订单](http://127.0.0.1:8080/orders.html)，新建一笔订单并模拟付款。店主在 [本店订单](http://127.0.0.1:8080/merchant.html#sales) 填写发货单号。
+1. 店主在 [店铺设置](http://127.0.0.1:8080/merchant.html#settings) 保存本店退货收件人、联系电话和详细地址。顾客在 [商品目录](http://127.0.0.1:8080/shop.html) 下单后到 [我的订单](http://127.0.0.1:8080/orders.html) 模拟付款。店主在 [本店订单](http://127.0.0.1:8080/merchant.html#sales) 填写发货单号。
 2. 顾客在待收货或已完成的订单下展开「申请整单退货退款」，核对件数与金额，填写原因。商家同意前请等待，提交寄回物流前可撤销并重新申请。
-3. 店主在 [退货验收](http://127.0.0.1:8080/merchant.html#returns) 核对商品、数量和退货原因，填写完整收件信息并同意寄回。此时尚未退款，库存不变。
+3. 店主在 [退货验收](http://127.0.0.1:8080/merchant.html#returns) 核对商品、数量和退货原因，确认店铺默认地址并同意寄回。系统保存该次寄回的地址快照，后续修改默认地址不会修改这笔售后。此时尚未退款，库存不变。
 4. 顾客刷新订单，按退货地址寄回全部商品，填写快递公司和单号。提交后不能撤销或更改单号。
-5. 店主刷新退货列表，核对包裹内全部商品可再次销售后点「验收通过并退款」。订单变为已退款，原发货单号和寄回单号均保留。验收不合格需写明原因，库存和退款额保持不变。
+5. 店主收到包裹后点击「确认签收退货」，核对全部商品可再次销售后点「验收通过并退款」。订单变为已退款，原发货单号和寄回单号均保留。如发现损坏，在「验收异常，申请平台介入」填写说明及凭证，系统新建验收争议，等待平台复核，库存和退款额保持不变。
 6. 分别核对 [商家销售统计](http://127.0.0.1:8080/merchant.html#statistics) 与 [平台销售统计](http://127.0.0.1:8080/admin.html#statistics)。前者只显示本店，后者按店铺列出并汇总。库存变化可在 [库存流水](http://127.0.0.1:8080/merchant.html#inventory) 查询。
 
 ## 未发货订单与争议
 
 未发货的已付款订单、迁入的历史成交使用「申请退款」和 [退款审核](http://127.0.0.1:8080/merchant.html#refunds)。审核前可撤销，撤销后允许重新提交。商家对旧申请的审核不能影响新申请。退款待审及直接退款争议待裁定期间暂停发货。
 
-商家拒绝后，顾客可在订单下展开「申请平台介入」，补充文字说明和凭据信息。每次申请的每个争议环节只允许提交一次。管理员在 [售后争议](http://127.0.0.1:8080/admin.html#disputes) 核对双方说明并填写裁定依据。若维持商家决定，记录驳回原因，不产生退款。若支持顾客，处理取决于争议环节。
+商家拒绝后，顾客可在订单下展开「申请平台介入」，补充文字说明和凭据信息。每次申请的每个争议环节只允许提交一次。管理员在 [售后争议](http://127.0.0.1:8080/admin.html#disputes) 查看商品、成交单价、数量、交易与物流记录及双方说明，填写裁定依据后点「支持顾客」或「支持商家」。裁决接口只接受结果与依据。支持商家时，记录依据并关闭争议，不产生退款。若支持顾客，处理取决于争议环节。
 
 | 争议环节 | 支持顾客后的结果 | 可售库存 |
 | --- | --- | --- |
 | 直接退款被拒，仍未发货或属于历史成交 | 按原成交金额整单退款 | 逐行回补 |
-| 退货申请被拒 | 平台填写已核实的退货地址，顾客继续寄回 | 等验收通过再回补 |
+| 退货申请被拒 | 系统自动提供店铺默认地址，商家无权再次拒绝寄回 | 等验收通过再回补 |
 | 退货验收未通过 | 整单退款，保留原验收失败记录 | 不回补，避免不合格商品重新出售 |
 
 如果直接退款被拒后店主已经发货，顾客改走退货流程。待审核、待寄回、寄回途中或争议处理中暂停确认收货。验收未通过时，顾客实际取回全部商品后再确认取回。系统没有接入快递公司查询或第三方支付渠道。
+
+## 补充举证和时限
+
+管理员遇到信息不足时可点「要求补充举证」，写明需要核实的事项。顾客在「我的订单」、店主在「本店订单」查看并提交文字凭证。退货类争议也可以在「退货验收」操作。双方可以查看彼此的文字说明，避免填写无关个人信息。每笔争议可要求一轮补证，双方各提交一次。双方都已提交或满 48 小时后，管理员刷新页面再裁定。申请补证不会自动作出裁定。
+
+| 起点 | 期限 | 到期处理 |
+| --- | --- | --- |
+| 平台支持寄回，商家未设置地址 | 24 小时 | 若仍未提供地址，系统全额模拟退款，顾客无需寄回 |
+| 系统向顾客提供地址 | 7 天 | 顾客未提交寄回单号时关闭本次售后，原订单继续履约 |
+| 商家手动确认签收退货 | 48 小时 | 未验收且未报告异常时全额模拟退款，库存待核实 |
+
+系统每 10 秒扫描一次，停机期间逾期的记录在重启后处理。商家在期限内补齐地址后，系统自动推进等待地址的退货单。快递运输和签收没有接入第三方服务，顾客填单后到商家确认签收前不计入验收时限。两类超时退款都不自动增加可售库存。
 
 ## 统计口径和复核
 
@@ -33,7 +45,7 @@
 
 例如，甲店两本笔记本和三支笔合计 35.50 元，乙店数据线 9.00 元。全部付款后甲店整单退货验收通过，甲店销售额 35.50 元、退款额 35.50 元、净销售额 0 元，乙店仍为 9.00 元。平台净销售额增加 9.00 元。
 
-在 DataGrip 中将示例编号换成本次店铺订单号，另外执行 [当前库核验](../../database/verification/verify_current_schema.sql)。九项异常数应全部为 0。
+在 DataGrip 中将示例编号换成本次店铺订单号，另外执行 [当前库核验](../../database/verification/verify_current_schema.sql)。十项异常数应全部为 0。
 
 ```sql
 USE shopping_lab;
@@ -41,9 +53,10 @@ SET @oid = 5001;
 SELECT order_id, order_status, shop_id FROM sales_order WHERE order_id=@oid;
 SELECT refund_id, status, requested_at, withdrawn_at, reviewed_at FROM order_refund
 WHERE order_id=@oid ORDER BY refund_id;
-SELECT return_id, status, requested_at, reviewed_at, sent_at, inspected_at, withdrawn_at
+SELECT return_id, status, requested_at, reviewed_at, sent_at, received_at, inspected_at, withdrawn_at, deadline_at, auto_refunded_at
 FROM order_return WHERE order_id=@oid ORDER BY return_id;
-SELECT kind, merchant_reason, status, admin_id, decision_note, decided_at
+SELECT kind, opened_by_role, merchant_reason, proof_request, proof_deadline, buyer_proof, merchant_proof,
+       status, admin_id, decision_note, decided_at
 FROM after_sale_dispute WHERE order_id=@oid ORDER BY dispute_id;
 SELECT * FROM v_refund_settlement WHERE order_id=@oid;
 SELECT product_id, change_type, delta, reason FROM stock_log WHERE order_id=@oid ORDER BY log_id;
@@ -54,6 +67,6 @@ SELECT product_id, change_type, delta, reason FROM stock_log WHERE order_id=@oid
 - 顾客按登录账号校验订单，店主按所属店铺校验订单，裁定和全平台统计校验管理员角色。暂停营业的店铺仍能处理已有售后。
 - 先锁定店铺订单，再校验售后申请编号和进度。申请使用 UUID 去重，撤销后保留历史。唯一索引限制同一订单同时有效的申请。重复验收或裁定不能再次增加库存。
 - 结算时按商品编号锁定成交行，核对本店订单金额及整组实付。退款进度、订单状态、订单状态日志和需要回补的库存流水在一个事务中提交。库存更新失败时整体回滚。
-- 平台裁定独立记录在 `after_sale_dispute`。统一退款视图 `v_refund_settlement` 区分商家直接退款、退货验收退款及平台直接或验收争议退款。仅允许寄回的裁定不计入退款。
+- 平台裁定独立记录在 `after_sale_dispute`。统一退款视图 `v_refund_settlement` 区分商家直接退款、退货验收退款、平台裁定退款及超时退款。仅允许寄回的裁定不计入退款。
 
 [版本迁移](../../database/README.md) · [测试入口](../../tests/README.md) · [回退方法](../guides/rollback.md)

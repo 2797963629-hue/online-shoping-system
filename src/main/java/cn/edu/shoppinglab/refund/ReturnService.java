@@ -14,7 +14,15 @@ public class ReturnService {
     private final ReturnMapper returns;
     private final RefundMapper refunds;
 
-    public ReturnService(AfterSaleService sales, ReturnMapper returns, RefundMapper refunds) {
+    private final ReturnAddressMapper addresses;
+    private final ReturnDeadlineMapper deadlines;
+    private final DisputeMapper disputes;
+
+    public ReturnService(AfterSaleService sales, ReturnMapper returns, RefundMapper refunds,
+                         ReturnAddressMapper addresses, ReturnDeadlineMapper deadlines, DisputeMapper disputes) {
+        this.addresses = addresses;
+        this.deadlines = deadlines;
+        this.disputes = disputes;
         this.sales = sales;
         this.returns = returns;
         this.refunds = refunds;
@@ -49,15 +57,18 @@ public class ReturnService {
         changed(returns.withdraw(id));
     }
 
-    public void review(Store shop, long order, long id, RefundService.Decision decision, String address, String reason) {
+    public void review(Store shop, long order, long id, RefundService.Decision decision, String reason) {
         sales.lock(order, null, shop.shopId());
         var row = request(order, id);
         if (decision == null) throw invalid("请选择审核结果。");
         boolean agreed = decision == RefundService.Decision.APPROVED;
         String target = agreed ? "AWAITING_RETURN" : "REJECTED";
-        String destination = agreed ? required(address, 300, "退货地址及收件信息") : null;
+        if (agreed && row.returnAddress() != null) return;
+        var saved = agreed ? addresses.snapshot(shop.shopId()) : null;
+        if (agreed && saved == null) throw conflict("请在店铺设置中保存退货地址后再同意寄回。");
+        String destination = agreed ? saved.snapshot() : null;
         String rejection = agreed ? null : required(reason, 200, "拒绝原因");
-        if (agreed ? destination.equals(row.returnAddress()) : rejection.equals(row.rejectionReason())) return;
+        if (!agreed && rejection.equals(row.rejectionReason())) return;
         changed(returns.review(id, shop.ownerId(), target, destination, rejection));
     }
 
@@ -72,6 +83,12 @@ public class ReturnService {
         changed(returns.send(id, company, number));
     }
 
+    public void receive(Store shop, long order, long id) {
+        sales.lock(order, null, shop.shopId());
+        if (request(order, id).receivedAt() != null) return;
+        changed(returns.receive(id));
+    }
+
     public void inspect(Store shop, long order, long id, RefundService.Decision decision, String note) {
         String state = sales.lock(order, null, shop.shopId());
         var row = request(order, id);
@@ -82,6 +99,33 @@ public class ReturnService {
         if (target.equals(row.status()) && Objects.equals(result, row.inspectionNote())) return;
         if (!state.equals("SHIPPED") && !state.equals("COMPLETED")) throw conflict("当前订单无法验收。");
         changed(returns.inspect(id, shop.ownerId(), target, result));
-        if (passed) sales.settle(shop.shopId(), order, shop.ownerId(), state, row.refundAmount(), true);
+        if (passed) {
+            sales.settle(shop.shopId(), order, shop.ownerId(), state, row.refundAmount(), true);
+        } else {
+            // 收到破损等异常只触发复核。店主不能自行推翻平台已生效的寄回裁定。
+            changed(disputes.reportDamage(order, id, result));
+        }
+    }
+
+    public void advance(ReturnDeadlineMapper.Task task) {
+        var order = deadlines.lockOrder(task.orderId());
+        if (order == null || !("SHIPPED".equals(order.orderStatus()) || "COMPLETED".equals(order.orderStatus()))) return;
+        var row = deadlines.lock(task);
+        if (row == null) return;
+        if ("AWAITING_RETURN".equals(row.status())) {
+            deadlines.close(task.returnId());
+            return;
+        }
+        if ("WAIT_ADDRESS".equals(row.status())) {
+            var saved = addresses.snapshot(order.shopId());
+            if (saved != null && !saved.updatedAt().isAfter(row.deadlineAt())) {
+                changed(deadlines.provide(task.returnId(), saved.snapshot()));
+                return;
+            }
+        }
+        if (deadlines.timeout(task.returnId()) == 1) {
+            // 逾期退款没有可售验收依据，保留待核实提示，不自动增加库存。
+            sales.settle(order.shopId(), task.orderId(), null, order.orderStatus(), row.refundAmount(), false);
+        }
     }
 }

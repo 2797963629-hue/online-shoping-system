@@ -34,7 +34,7 @@ public class AfterSaleService {
         return state;
     }
 
-    public void settle(long shop, long order, long actor, String state, BigDecimal expected, boolean restock) {
+    public void settle(long shop, long order, Long actor, String state, BigDecimal expected, boolean restock) {
         var lines = returns.lockItems(order);
         BigDecimal total = lines.stream().map(i -> i.salePrice().multiply(BigDecimal.valueOf(i.quantity())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);

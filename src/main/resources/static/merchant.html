@@ -6,11 +6,11 @@
     <link rel="stylesheet" href="/assets/css/common.css">
 <link rel="stylesheet" href="/assets/css/product.css"><link rel="stylesheet" href="/assets/css/account.css">
     <link rel="stylesheet" href="/assets/css/merchant.css"><link rel="stylesheet" href="/assets/css/fulfillment.css">
-    <link rel="stylesheet" href="/assets/css/after-sale.css">
-    <script src="/assets/js/common/after-sale.js" defer></script>
-    <script src="/assets/js/common/fulfillment.js?v=11" defer></script>
+    <link rel="stylesheet" href="/assets/css/after-sale.css?v=12">
+    <script src="/assets/js/common/after-sale.js?v=12" defer></script>
+    <script src="/assets/js/common/fulfillment.js?v=12" defer></script>
     <script src="/assets/js/common/product-status.js" defer></script>
-    <script src="/assets/js/merchant/merchant-dashboard.js?v=11" defer></script>
+    <script src="/assets/js/merchant/merchant-dashboard.js?v=12" defer></script>
 </head>
 <body>
 <header><div class="mast wrap">
@@ -22,11 +22,23 @@
 <a href="/profile.html" id="login" hidden>前往个人信息登录</a>
 <div id="manage" hidden>
 <h2 id="store-name"></h2>
+<p id="address-reminder" hidden>尚未设置默认退货地址。平台支持退货后，请在 24 小时内补齐。 <a href="#settings">设置退货地址</a></p>
 <p id="pause-reason" class="moderation-note" hidden></p>
 <nav class="work-tabs" aria-label="商家功能">
     <a href="#products">本店商品</a><a href="#inventory">库存流水</a><a href="#sales">本店订单</a><a href="#refunds">退款审核</a>
-    <a href="#returns">退货验收</a><a href="#statistics">销售统计</a>
+    <a href="#returns">退货验收</a><a href="#statistics">销售统计</a><a href="#settings">店铺设置</a>
 </nav>
+<section data-tab hidden id="settings">
+    <h2>默认退货地址</h2>
+    <p>同意退货或平台支持顾客寄回时，系统会将此地址提供给顾客。已通知顾客的地址保持不变。</p>
+    <form id="return-settings" class="address-settings">
+        <label>收件人<input name="recipient" required maxlength="40" autocomplete="off"></label>
+        <label>联系电话<input name="phone" required maxlength="24" type="tel" autocomplete="off"></label>
+        <label>详细退货地址<textarea name="location" required maxlength="220" rows="3" placeholder="省、市、区、街道及门牌号"></textarea></label>
+        <div><button class="submit" disabled>保存退货地址</button> <a class="action" href="#returns">查看退货申请</a></div>
+    </form>
+    <p id="settings-feedback" role="status"></p>
+</section>
 <section id="products" data-tab>
 <details id="editor"><summary>新增或编辑商品</summary>
 <form id="product" class="login-form">

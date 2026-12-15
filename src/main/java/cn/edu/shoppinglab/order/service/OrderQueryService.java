@@ -42,9 +42,12 @@ public class OrderQueryService {
                     first.returnId(), first.returnStatus(), first.returnReason(), first.returnAmount(),
                     first.requestedAt(), first.returnAddress(), first.returnRejection(), first.reviewedAt(),
                     first.carrier(), first.returnTrackingNo(), first.sentAt(), first.inspectionNote(),
-                    first.inspectedAt(), first.withdrawnAt());
+                    first.inspectedAt(), first.withdrawnAt(), first.returnDeadline(), first.receivedAt(),
+                    first.autoRefundedAt());
             var dispute = first.disputeId() == null ? null : new OrderDetail.Dispute(first.disputeId(),
-                    first.disputeKind(), first.disputeStatus(), first.evidence(), first.decisionNote(), first.decidedAt());
+                    first.disputeKind(), first.disputeStatus(), first.evidence(), first.decisionNote(), first.decidedAt(),
+                    first.openedByRole(), first.proofRequest(), first.proofDeadline(), first.proofOpen(),
+                    first.buyerProof(), first.merchantProof());
             return new OrderDetail(first.groupId(), first.source(), first.orderId(), first.createdAt(), first.loginName(),
                     first.shopId(), first.shopName(), showAddress ? first.recipient() : null,
                     showAddress ? first.phone() : null, showAddress ? first.location() : null,
