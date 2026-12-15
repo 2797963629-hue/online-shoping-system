@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff"><title>商品目录 · 日用小铺</title>
+<link rel="stylesheet" href="/shop/catalog.css?v=5"><script src="/shop/catalog.js?v=5" defer></script>
+</head>
+<body>
+<header>
+    <div class="mast wrap">
+        <a class="brand" href="/shop.html">日用小铺</a>
+        <nav class="shop-nav" aria-label="主导航">
+            <a href="/shop.html" aria-current="page">商品</a>
+            <a href="/orders.html">我的订单</a>
+            <a href="/profile.html">个人信息</a>
+        </nav>
+    </div>
+</header>
+<main class="wrap">
+<section class="hero" aria-labelledby="title"><h1 id="title">商品目录</h1>
+<form id="search" role="search"><label class="field"><input id="keyword" name="keyword" type="search" placeholder="搜索商品名称" aria-label="搜索商品名称"></label><button class="submit">搜索</button></form></section>
+<nav class="categories" aria-label="商品分类" id="categories"></nav>
+<div class="summary"><p id="summary" role="status" aria-live="polite">正在读取商品…</p><label class="only"><input id="in-stock" type="checkbox">仅看有货</label></div>
+<div id="results"></div>
+<template id="row"><article class="row"><div class="photo" aria-hidden="true"></div><div class="identity"><small class="category"></small><h2></h2></div><div class="numbers"><strong class="price"></strong><span class="stock"></span></div><button type="button" class="detail">查看详情</button></article></template>
+<dialog id="dialog" aria-labelledby="detail-title"><div class="dialog-head"><b>商品详情</b><button type="button" id="close" aria-label="关闭商品详情">×</button></div><div id="detail-body"><h2 id="detail-title">正在读取…</h2></div></dialog>
+<noscript>请启用 JavaScript 以查看商品目录。</noscript></main>
+</body></html>

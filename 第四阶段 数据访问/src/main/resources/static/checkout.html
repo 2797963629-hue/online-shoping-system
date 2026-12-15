@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>确认购买 · 日用小铺</title>
+    <link rel="stylesheet" href="/shop/catalog.css?v=4"><link rel="stylesheet" href="/shop/account.css">
+    <link rel="stylesheet" href="/shop/trade.css"><script src="/shop/checkout.js" defer></script>
+</head>
+<body>
+<header><div class="mast wrap">
+    <a class="brand" href="/shop.html">日用小铺</a>
+    <nav class="shop-nav" aria-label="主导航"><a href="/shop.html">商品</a><a href="/orders.html">我的订单</a><a href="/profile.html">个人信息</a></nav>
+</div></header>
+<main class="wrap"><section class="hero"><h1>确认购买</h1></section>
+<p id="message" role="status">正在读取…</p>
+<a id="sign-in" hidden>登录后继续购买</a>
+<form id="checkout" class="login-form" hidden>
+    <h2 id="product-name"></h2>
+    <p id="offer"></p>
+    <label>购买数量<input id="quantity" type="number" min="1" max="2147483647" step="1" value="1" required></label>
+    <p>合计 <strong class="price" id="total"></strong></p>
+    <button class="submit">确认购买</button>
+</form>
+<a id="orders-link" href="/orders.html" hidden>查看我的订单</a>
+<p><a href="/shop.html">返回商品目录</a></p>
+</main></body></html>

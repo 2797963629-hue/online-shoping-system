@@ -1,0 +1,37 @@
+.login-form, .profile-panel {
+    max-width: 520px;
+    border-top: 2px solid var(--ink);
+    padding: 24px 0;
+}
+.login-form h2, .profile-panel h2, .order-row h2 { font-size: 1.4rem; margin: 0; }
+.login-form label { display: grid; gap: 8px; margin: 18px 0; font-weight: 600; }
+.login-form input { padding: 11px 12px; border: 1px solid #888; border-radius: 3px; width: 100%; }
+.login-form .submit { min-height: 44px; }
+.auth-switch { margin-left: 1rem; border: 0; background: transparent; color: var(--accent); text-decoration: underline; }
+.feedback { color: var(--accent); }
+.profile-fields { display: grid; grid-template-columns: 7em 1fr; margin: 18px 0; }
+.profile-fields dt, .profile-fields dd { padding: 14px 0; margin: 0; border-bottom: 1px solid var(--rule); }
+.profile-fields dt, .order-meta, .order-row p, .order-amount span { color: var(--soft-ink); }
+.profile-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.profile-actions a { color: var(--accent); text-decoration: underline; }
+.order-row {
+    border-top: 1px solid var(--rule); padding: 22px 0;
+    display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr) auto;
+    align-items: center; gap: 22px;
+}
+.order-row:last-child { border-bottom: 1px solid var(--rule); }
+.order-meta, .order-amount { display: grid; gap: 8px; }
+.order-amount { text-align: right; }
+.order-row p { margin: 8px 0 0; }
+.order-row .price { font-size: 1.5rem; }
+.order-refund { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.order-refund summary { color: var(--accent); cursor: pointer; width: fit-content; }
+.refund-form { display: grid; gap: .75rem; max-width: 34rem; margin-top: .7rem; }
+.refund-form label { display: grid; gap: .4rem; }
+.refund-form textarea { resize: vertical; min-height: 3rem; font: inherit; padding: .5rem; }
+.refund-form button { width: fit-content; }
+.refund-form .feedback:empty { display: none; }
+@media (max-width:600px) {
+    .order-row { grid-template-columns: 1fr auto; gap: 12px; }
+    .order-meta { grid-column: 1 / -1; display: flex; gap: 12px; font-size: .87rem; flex-wrap: wrap; }
+}

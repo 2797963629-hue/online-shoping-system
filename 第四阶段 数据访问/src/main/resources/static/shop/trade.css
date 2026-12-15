@@ -1,0 +1,18 @@
+[hidden] { display: none !important; }
+main a:not(.brand) { color: var(--accent); text-underline-offset: .2em; }
+.admin-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+.admin-tools form { max-width: none; }
+.admin-tools select, .adjust input { font: inherit; border: 1px solid #888; padding: .65rem; border-radius: 3px; }
+.manage-row { display: grid; grid-template-columns: minmax(14rem,1fr) auto auto; align-items: center; gap: 1rem; border-top: 1px solid var(--rule); padding: 18px 0; }
+.manage-row h3 { margin: 0; }
+.metadata { color: var(--soft-ink); margin: .5rem 0; }
+.manage-actions,.adjust { display:flex; align-items:end; gap:.5rem; flex-wrap:wrap; }
+.adjust label { display:grid; gap:.25rem; font-size:.9rem; }
+.adjust input { width:8rem; }
+#message { min-height:1.3em; }
+.refund-review { border-top: 1px solid var(--rule); padding: 14px 0; overflow-wrap: anywhere; }
+.refund-review h3 { margin: 0; }
+#refunds { margin: 2.5rem 0; }
+button:disabled { opacity: .58; cursor: wait; }
+@media (max-width:850px) { .manage-row { grid-template-columns: 1fr; } }
+@media (max-width:650px) { .admin-tools { grid-template-columns: 1fr; gap:.5rem; } }

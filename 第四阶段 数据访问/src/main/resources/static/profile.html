@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>个人信息 · 日用小铺</title>
+    <link rel="stylesheet" href="/shop/catalog.css?v=4">
+    <link rel="stylesheet" href="/shop/account.css">
+    <script src="/shop/account.js" defer></script>
+</head>
+<body data-page="profile">
+<header>
+    <div class="mast wrap">
+        <a class="brand" href="/shop.html">日用小铺</a>
+        <nav class="shop-nav" aria-label="主导航">
+            <a href="/shop.html">商品</a>
+            <a href="/orders.html">我的订单</a>
+            <a href="/profile.html" aria-current="page">个人信息</a>
+        </nav>
+    </div>
+</header>
+<main class="wrap">
+    <section class="hero"><h1>个人信息</h1></section>
+    <section id="account-content" aria-live="polite"><p>正在读取…</p></section>
+    <noscript>请启用 JavaScript 以访问此页面。</noscript>
+</main>
+<template id="login-template">
+    <form class="login-form">
+        <h2>登录后查看个人信息</h2>
+        <label>登录名<input name="loginName" autocomplete="username" maxlength="64" required></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+        <p class="feedback" role="alert" hidden></p>
+        <button class="submit" type="submit">登录</button>
+    </form>
+</template>
+</body></html>
