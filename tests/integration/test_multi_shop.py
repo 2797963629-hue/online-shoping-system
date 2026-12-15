@@ -1,21 +1,11 @@
 """第一轮验收。在独立测试库新增账号、店铺和订单，运行前检查应用端口。"""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
 from uuid import uuid4
 
-from verify_last_item import Session
-
-
-def parallel(first, second):
-    gate = Barrier(2)
-
-    def submit(action):
-        gate.wait(timeout=10)
-        return action()
-
-    with ThreadPoolExecutor(2) as pool:
-        return list(pool.map(submit, [first, second]))
+if __package__:
+    from .helpers import Session, parallel
+else:
+    from helpers import Session, parallel
 
 
 def verify(port):

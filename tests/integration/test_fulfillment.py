@@ -3,9 +3,10 @@ import argparse
 from time import sleep, time
 from uuid import uuid4
 
-from verify_checkout import new_user, store, product, CART, CHECKOUT, ORDERS
-from verify_last_item import Session
-from verify_multi_shop import parallel
+if __package__:
+    from .helpers import CART, CHECKOUT, ORDERS, Session, new_user, parallel, product, store
+else:
+    from helpers import CART, CHECKOUT, ORDERS, Session, new_user, parallel, product, store
 
 
 def verify(port, wait_expiry):

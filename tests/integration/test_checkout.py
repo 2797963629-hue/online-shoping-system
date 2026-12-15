@@ -1,41 +1,11 @@
 """第三轮验收。仅在独立实验库运行，会新建店铺、顾客、商品、订单、地址和退款。"""
 import argparse
 from uuid import uuid4
-from verify_last_item import Session
-from verify_multi_shop import parallel
 
-CART = '/api/me/cart'
-ADDRESS = '/api/me/addresses'
-CHECKOUT = '/api/checkouts'
-ORDERS = '/api/me/orders'
-GOODS = '/api/merchant/products'
-
-
-def new_user(port):
-    session = Session(port, 'buyer_lin')
-    session.check('/api/accounts', dict(loginName='test_' + uuid4().hex[:12], password='ShopLab2026!'))
-    return session
-
-
-def store(port):
-    shop = new_user(port)
-    shop.check('/api/me/shop-applications', dict(shopName='乙店' + uuid4().hex[:8],
-               introduction='跨店结算验收', requestId=str(uuid4())))
-    application = shop.check('/api/me/shop')['application']
-    Session(port, 'shop_admin').check('/api/admin/applications/' + str(application['applicationId']),
-                                       dict(decision='APPROVED'), 'PUT')
-    return shop
-
-
-def product(seller, name, price, quantity):
-    name += uuid4().hex[:6]
-    seller.check(GOODS, dict(productName=name, unitPrice=price, categoryId=20))
-    items = seller.check('/api/merchant/catalog')['products']
-    pid = next(p['productId'] for p in items if p['productName'] == name)
-    path = GOODS + '/' + str(pid)
-    seller.check(path + '/stock', dict(requestId=str(uuid4()), delta=quantity))
-    seller.check(path + '/visibility', dict(active=True), 'PUT')
-    return pid
+if __package__:
+    from .helpers import ADDRESS, CART, CHECKOUT, GOODS, ORDERS, Session, new_user, parallel, product, store
+else:
+    from helpers import ADDRESS, CART, CHECKOUT, GOODS, ORDERS, Session, new_user, parallel, product, store
 
 
 def verify(port):

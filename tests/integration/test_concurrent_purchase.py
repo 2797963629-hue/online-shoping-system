@@ -1,49 +1,12 @@
 """通过本机 Spring Boot 接口验证两个不同顾客并发购买最后一件商品。"""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from http.cookiejar import CookieJar
-import json
-from threading import Barrier
-from urllib.error import HTTPError, URLError
-from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
+from urllib.error import URLError
 from uuid import uuid4
 
-
-class Session:
-    def __init__(self, port, user):
-        self.base = f"http://127.0.0.1:{port}"
-        self.user = user
-        self.client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
-        self.check("/api/session", {"loginName": user, "password": "ShopLab2026!"})
-
-    def pay(self, group_id):
-        self.check(f"/api/me/groups/{group_id}/pay", {}, "PUT")
-
-    def delivery(self):
-        path = "/api/me/addresses"
-        addresses = self.check(path)
-        if not addresses:
-            self.check(path, {"recipient": "实验顾客", "phone": "13800000000", "location": "测试路 1 号"})
-            addresses = self.check(path)
-        return {k: addresses[0][k] for k in ("addressId", "revision")}
-
-    def send(self, path, body=None, method=None):
-        data = None if body is None else json.dumps(body).encode("utf-8")
-        request = Request(self.base + path, data=data, method=method,
-                          headers={"Content-Type": "application/json", "Accept": "application/json, application/problem+json"})
-        try:
-            response = self.client.open(request, timeout=30)
-        except HTTPError as error:
-            response = error
-        with response:
-            raw = response.read()
-            return response.status, json.loads(raw) if raw else {}
-
-    def check(self, path, body=None, method=None):
-        status, result = self.send(path, body, method)
-        if not 200 <= status < 300:
-            raise RuntimeError(f"{self.user} 访问 {path} 返回 HTTP {status}。{result.get('detail', '')}")
-        return result
+if __package__:
+    from .helpers import Session, parallel
+else:
+    from helpers import Session, parallel
 
 
 def verify(port):
@@ -65,15 +28,12 @@ def verify(port):
     if stock != 1:
         raise RuntimeError("开始库存应为 1，请重新运行。")
 
-    gate = Barrier(len(buyers))
+    def prepare(buyer):
+        payload = {**buyer.delivery(), "productId": product_id, "quantity": 1,
+                   "confirmedPrice": 1, "requestId": str(uuid4())}
+        return lambda: buyer.send("/api/orders", payload)
 
-    def buy(buyer):
-        payload = {**buyer.delivery(), "productId": product_id, "quantity": 1, "confirmedPrice": 1, "requestId": str(uuid4())}
-        gate.wait(timeout=10)
-        return buyer.send("/api/orders", payload)
-
-    with ThreadPoolExecutor(max_workers=len(buyers)) as pool:
-        results = list(pool.map(buy, buyers))
+    results = parallel(*(prepare(buyer) for buyer in buyers))
 
     stock = merchant.check(product_path)["stockQty"]
     correct = True
@@ -102,7 +62,7 @@ GROUP BY p.product_id, p.stock_qty;""")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8080, help="本机 Spring Boot 端口，默认 8080")
+    parser.add_argument("--port", type=int, required=True, help="独立测试实例的 Spring Boot 端口")
     try:
         verify(parser.parse_args().port)
     except (RuntimeError, URLError, TimeoutError, ValueError) as error:

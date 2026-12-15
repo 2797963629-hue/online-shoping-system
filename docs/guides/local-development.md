@@ -65,7 +65,7 @@ ORDER BY product_id;
 
 在“个人信息”退出顾客账号后，以 shop_admin 登录可进入平台后台新增分类和审核开店。以 shop_owner 登录后点击“进入商家工作台”，可维护商品资料、增减库存和切换上下架状态。样例口令同上。新增商品初始为下架、零库存。库存调整框填写变化量，如 5 表示增加 5 件，-2 表示减少 2 件。
 
-应用账号需要能读取业务表和视图。购物车与地址簿需要增删改权限，checkout_group 和 sales_order 需要新增和更新权限。payment_record、shipment、order_status_log 需要读取和新增权限。完整权限见仓库根目录 README。新订单的地址编号和版本都必填，旧版单品购买脚本应改用本仓库更新后的验收脚本。
+应用账号需要能读取业务表和视图。购物车与地址簿需要增删改权限，checkout_group 和 sales_order 需要新增和更新权限。payment_record、shipment、order_status_log 需要读取和新增权限。完整权限见[数据库说明](../../database/README.md)。新订单的地址编号和版本都必填，旧版单品购买脚本应改用本仓库更新后的验收脚本。
 
 ## 模拟付款与履约
 

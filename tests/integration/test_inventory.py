@@ -4,8 +4,10 @@ import base64
 from pathlib import Path
 from uuid import uuid4
 
-from verify_last_item import Session
-from verify_multi_shop import parallel
+if __package__:
+    from .helpers import Session, parallel
+else:
+    from helpers import Session, parallel
 
 
 def verify(port):
@@ -14,7 +16,7 @@ def verify(port):
     buyer = Session(port, 'buyer_lin')
     catalog = '/api/merchant/catalog'
     goods = '/api/merchant/products'
-    sample = Path(__file__).resolve().parents[1] / 'src/main/resources/static/assets/images/products/product-pen.jpg'
+    sample = Path(__file__).resolve().parents[2] / 'src/main/resources/static/assets/images/products/product-pen.jpg'
     picture = 'data:image/jpeg;base64,' + base64.b64encode(sample.read_bytes()).decode()
     data = dict(productName='库存验收-' + uuid4().hex[:10], unitPrice=7,
                 categoryId=owner.check(catalog)['categories'][0]['categoryId'])
