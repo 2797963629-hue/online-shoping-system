@@ -11,3 +11,7 @@ __pycache__/
 *.pyc
 *.sql.gz
 *.dump
+target/
+.idea/
+*.iml
+/实验材料/

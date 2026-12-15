@@ -1,16 +1,12 @@
-# 网上购物实验 · 第四阶段数据访问
+# 本机运行与功能验证
 
-本阶段使用 Java 21、Spring Boot、Spring MVC、MyBatis 和 MySQL，实现从浏览器到数据库的商品查询。浏览器返回 JSON，可直接与 DataGrip 的视图结果对照。
-
-## 第一轮升级后的启动顺序
-
-新库在 DataGrip 中依次执行 01、02、05、06、07、08、09。03 和 04 可在 02 后验收原始样例。已完成第三轮的库先停服、备份，只需完整执行 09_fulfillment.sql。检查对账结果及账号权限后再启动服务。详见[升级说明](../README.md)。
+先按[项目说明](../../README.md)准备 MySQL 数据库和运行账号。所有命令从项目根目录执行。
 
 ## 本机启动
 
 1. 确认第三阶段的 `shopping_lab` 已建好。在 DataGrip 中执行 `SELECT COUNT(*) FROM shopping_lab.v_active_product;`，原始样例应为 7。
-2. 在本目录打开 PowerShell，执行以下命令。脚本会提示输入连接 MySQL 的用户名和密码，密码输入时不回显。请使用具备当前升级说明中读写权限的实验账号。样例顾客账号 buyer_lin 用于应用层。
-   
+2. 在项目根目录打开 PowerShell，执行以下命令。脚本会提示输入连接 MySQL 的用户名和密码，密码输入时不回显。请使用具备当前升级说明中读写权限的实验账号。样例顾客账号 buyer_lin 用于应用层。
+
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
    ```
@@ -19,7 +15,7 @@
 
 脚本通过 Maven 启动，需安装 JDK 21、Maven，并允许首次下载依赖。默认数据库地址为本机 3306 端口。如使用其他端口，可先设置 `$env:SHOP_DB_URL = 'jdbc:mysql://127.0.0.1:3307/shopping_lab'`。应用端口可通过 `$env:SERVER_PORT = '8081'` 修改。
 
-使用 IntelliJ IDEA 时以 Maven 项目打开本目录，选择 JDK 21。在 ShoppingLabApplication 的运行配置里设置环境变量 SHOP_DB_USER 和 SHOP_DB_PASSWORD，然后运行 main 方法。数据库口令仅在本机配置。
+使用 IntelliJ IDEA 时以 Maven 项目打开根目录，选择 JDK 21。在 ShoppingLabApplication 的运行配置里设置环境变量 SHOP_DB_USER 和 SHOP_DB_PASSWORD，然后运行 main 方法。数据库口令仅在本机配置。
 
 ## 查询怎样到达数据库
 
@@ -63,7 +59,7 @@ ORDER BY product_id;
 
 使用第三阶段样例应用账户 buyer_lin 和测试口令 ShopLab2026! 登录，可看到 5003 和 5001 两笔订单；退出后以 buyer_zhou 登录，可看到 5002。数据库查询账号需要 SELECT 权限来读取 user_account、v_order_detail 及该视图引用的底层表。若服务在此次更新前已启动，请重新运行 start.ps1 或在 IDEA 中重新运行 ShoppingLabApplication。
 
-## 第五阶段 · 购买与商品管理
+## 购买与商品管理
 
 重启同一 Maven 项目。打开 <http://127.0.0.1:8080/shop.html>，选择有库存商品，进入详情，点击“前往购买”。顾客选择或新增收货地址，核对单价、数量和合计后确认，在“我的订单”按结算组模拟付款或取消。15 分钟内未付款会关闭并释放库存。如果没有收到下单结果，可先点“只查询结果”，再按需点击“重新提交购买”。刷新原标签页也会保留这笔请求，点击后才重新提交。已提交时返回原订单，尚未提交时按原数量和确认单价尝试下单。
 
@@ -77,7 +73,7 @@ ORDER BY product_id;
 
 ## 整单退款
 
-05 创建退款表，08 将退款关联到店铺订单，每笔店铺订单可以包含多条明细。请按文首顺序完成迁移。应用连接账号需要 order_refund 的 SELECT、INSERT、UPDATE 权限。
+05 创建退款表，08 将退款关联到店铺订单，每笔店铺订单可以包含多条明细。请按项目说明完成迁移。应用连接账号需要 order_refund 的 SELECT、INSERT、UPDATE 权限。
 
 1. 对历史成交或已付款未发货的订单，顾客进入「我的订单」，展开「申请退款」，核对该店铺订单的合计金额、填写原因，再点击「提交退款申请」。状态变为「退款待审核」，此时库存保持原值。
 2. 所属店主登录后，在「个人信息 → 进入商家工作台 → 退款审核」查看申请。页面提供「刷新申请」。同意后，系统按成交单价和数量记录全额模拟退款，并将购买数量加回库存；拒绝时须填写原因。
