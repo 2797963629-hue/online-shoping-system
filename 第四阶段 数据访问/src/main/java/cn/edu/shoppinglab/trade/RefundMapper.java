@@ -24,8 +24,8 @@ public interface RefundMapper {
         """)
     int apply(long id, String reason);
 
-    @Select("SELECT status FROM order_refund WHERE order_id=#{id} FOR UPDATE")
-    String lockRefund(long id);
+    @Select("SELECT r.status FROM order_refund r JOIN sales_order o ON o.order_id=r.order_id WHERE r.order_id=#{id} AND o.shop_id=#{shopId} FOR UPDATE")
+    String lockRefund(long shopId, long id);
 
     @Select("SELECT product_id, quantity FROM order_item WHERE order_id=#{id}")
     Line line(long id);
@@ -42,7 +42,8 @@ public interface RefundMapper {
                r.reason, r.status, r.requested_at, r.rejection_reason
         FROM order_refund r JOIN v_order_detail d ON d.order_id=r.order_id
         JOIN user_account u ON u.user_id=d.user_id
+        WHERE d.shop_id=#{shopId}
         ORDER BY (r.status='PENDING') DESC, r.requested_at DESC, r.order_id DESC
         """)
-    List<Application> applications();
+    List<Application> applications(long shopId);
 }

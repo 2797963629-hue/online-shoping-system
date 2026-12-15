@@ -33,18 +33,18 @@ public class RefundService {
     }
 
     @Transactional
-    public void review(long admin, long orderId, Decision decision, String rejectionReason) {
+    public void review(long shopId, long reviewer, long orderId, Decision decision, String rejectionReason) {
         if (decision == null) throw new ShopInput(HttpStatus.BAD_REQUEST, "请选择审核结果。");
         String note = decision == Decision.REJECTED ? reason(rejectionReason) : null;
-        String status = refunds.lockRefund(orderId);
+        String status = refunds.lockRefund(shopId, orderId);
         if (status == null) throw new ShopInput(HttpStatus.NOT_FOUND, "找不到退款申请。");
         if (status.equals(decision.name())) return;
         if (!status.equals("PENDING")) throw new ShopInput(HttpStatus.CONFLICT, "这笔退款已有审核结果，请刷新查看。");
         if (decision == Decision.APPROVED) {
             var line = refunds.line(orderId);
-            if (products.adjustStock(line.productId(), line.quantity()) != 1)
+            if (products.adjustStock(shopId, line.productId(), line.quantity()) != 1)
                 throw new ShopInput(HttpStatus.CONFLICT, "库存已达上限，退款仍待审核。");
         }
-        refunds.decide(orderId, admin, decision.name(), note);
+        refunds.decide(orderId, reviewer, decision.name(), note);
     }
 }

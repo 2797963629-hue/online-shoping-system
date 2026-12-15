@@ -14,8 +14,10 @@ public class RefundController {
     private final SessionAccess access;
     private final RefundService service;
     private final RefundMapper refunds;
+    private final MerchantAccess merchant;
 
-    public RefundController(SessionAccess access, RefundService service, RefundMapper refunds) {
+    public RefundController(SessionAccess access, RefundService service, RefundMapper refunds, MerchantAccess merchant) {
+        this.merchant = merchant;
         this.access = access;
         this.service = service;
         this.refunds = refunds;
@@ -30,15 +32,16 @@ public class RefundController {
         service.apply(access.requireRole(request, "customer"), id, body.reason());
     }
 
-    @GetMapping("/admin/refunds")
+    @GetMapping("/merchant/refunds")
     public ResponseEntity<List<RefundMapper.Application>> applications(HttpServletRequest request) {
-        access.requireRole(request, "admin");
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(refunds.applications());
+        var shop = merchant.store(request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(refunds.applications(shop.shopId()));
     }
 
-    @PutMapping(value="/admin/refunds/{id}", consumes="application/json")
+    @PutMapping(value="/merchant/refunds/{id}", consumes="application/json")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void review(@PathVariable long id, @RequestBody Review body, HttpServletRequest request) {
-        service.review(access.requireRole(request, "admin"), id, body.decision(), body.rejectionReason());
+        var shop = merchant.store(request);
+        service.review(shop.shopId(), shop.ownerId(), id, body.decision(), body.rejectionReason());
     }
 }

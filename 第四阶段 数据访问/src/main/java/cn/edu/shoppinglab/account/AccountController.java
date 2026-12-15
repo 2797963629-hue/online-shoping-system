@@ -61,7 +61,7 @@ public class AccountController {
     }
 
     @GetMapping("/me/orders")
-    public List<AccountMapper.Order> orders(HttpServletRequest request) {
-        return accounts.orders(SessionAccess.currentUser(request));
+    public List<AccountMapper.Order> orders(HttpServletRequest request, @RequestParam(required=false) Long orderId) {
+        return accounts.orders(SessionAccess.currentUser(request), orderId);
     }
 }

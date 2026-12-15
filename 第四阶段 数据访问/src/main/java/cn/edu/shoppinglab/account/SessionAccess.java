@@ -23,7 +23,7 @@ public class SessionAccess {
     public long requireRole(HttpServletRequest request, String role) {
         var profile = accounts.profile(currentUser(request))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        if (!role.equals(profile.roleCode())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!accounts.hasRole(profile.userId(), role)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return profile.userId();
     }
 }

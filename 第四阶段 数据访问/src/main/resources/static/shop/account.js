@@ -105,17 +105,15 @@ function accountInfo(account) {
     const link = el('a', '查看我的订单');
     link.href = '/orders.html';
     if (account.roleCode === 'admin') {
-        link.textContent = '进入商品管理';
+        link.textContent = '进入平台后台';
         link.href = '/admin.html';
-        const refunds = el('a', '退款审核');
-        refunds.href = '/admin.html#refunds';
-        actions.append(refunds);
     }
     const button = el('button', '退出登录', 'action');
     button.onclick = () => signOut(button);
     actions.append(link, button);
     panel.append(fields, actions);
     content.replaceChildren(panel);
+    if (account.roleCode === 'customer') showShop(panel);
 }
 
 function refundPanel(order) {
@@ -138,7 +136,7 @@ function refundPanel(order) {
     const submit = el('button', '提交退款申请', 'action');
     const feedback = el('p', '', 'feedback');
     feedback.setAttribute('role', 'status');
-    form.append(el('p', '申请整单退款 ' + money.format(order.orderAmount) + '，由管理员审核。'), label, submit, feedback);
+    form.append(el('p', '申请整单退款 ' + money.format(order.orderAmount) + '，由店铺审核。'), label, submit, feedback);
     form.onsubmit = async event => {
         event.preventDefault();
         if (submit.disabled) return;
@@ -174,7 +172,7 @@ function showOrders(orders) {
     for (const order of orders) {
         const row = el('article', undefined, 'order-row');
         const meta = el('div', undefined, 'order-meta');
-        meta.append(el('span', '订单号 ' + order.orderId), el('time', order.createdAt.replace('T', ' ').slice(0, 19)));
+        meta.append(el('strong', order.shopName), el('span', '订单号 ' + order.orderId), el('time', order.createdAt.replace('T', ' ').slice(0, 19)));
         const item = el('div');
         item.append(el('h2', order.productName), el('p', '成交单价 ' + money.format(order.salePrice) + ' × ' + order.quantity + ' 件'));
         const amount = el('div', undefined, 'order-amount');
@@ -189,13 +187,21 @@ async function load() {
     const request = ++generation;
     content.replaceChildren(el('p', '正在读取…'));
     try {
-        const response = await fetch(viewingOrders ? '/api/me/orders' : '/api/me', {cache:'no-store'});
+        const orderId = new URLSearchParams(location.search).get('orderId');
+        const filter = orderId ? '?orderId=' + encodeURIComponent(orderId) : '';
+        const response = await fetch(viewingOrders ? '/api/me/orders' + filter : '/api/me', {cache:'no-store'});
         if (request !== generation) return;
         if (response.status === 401) { showAuthForm(); return; }
         if (!response.ok) throw new Error(errorMessage(response.status));
         const data = await response.json();
         if (request !== generation) return;
-        if (viewingOrders) showOrders(data); else accountInfo(data);
+        if (viewingOrders) {
+            showOrders(data);
+            const search = document.getElementById('order-filter').content.cloneNode(true);
+            search.querySelector('input').value = orderId || '';
+            if (orderId && !data.length) content.querySelector('p').textContent = '没有找到这笔订单。';
+            content.prepend(search);
+        } else accountInfo(data);
     } catch (error) {
         if (request !== generation) return;
         const retry = el('button', '重试', 'action');
@@ -205,3 +211,59 @@ async function load() {
 }
 window.addEventListener('pageshow', load);
 window.addEventListener('pagehide', () => { generation++; content.replaceChildren(); });
+
+async function showShop(panel) {
+    const area = el('section', undefined, 'shop-progress');
+    panel.append(area);
+    try {
+        const response = await fetch('/api/me/shop', {cache:'no-store'});
+        if (!response.ok) throw new Error();
+        const {shop, application} = await response.json();
+        if (shop) {
+            panel.querySelector('.profile-fields dd:last-child').textContent = '顾客、商家';
+            const link = el('a', '进入商家工作台', 'action');
+            link.href = '/merchant.html';
+            area.append(el('h2', shop.shopName), el('p', shop.enabled ? '商家身份已开通' : '店铺已暂停营业'), link);
+            return;
+        }
+        if (application?.status === 'PENDING') {
+            const refresh = el('button', '刷新进度', 'action');
+            refresh.onclick = load;
+            area.append(el('h2', '入驻待审核'), el('p', application.shopName), refresh);
+            return;
+        }
+        const details = el('details');
+        details.append(el('summary', application ? '修改资料并重新申请' : '申请开店'));
+        const form = document.getElementById('application-form').content.firstElementChild.cloneNode(true);
+        if (application) {
+            area.append(el('p', '申请已拒绝，原因：' + application.rejectionReason));
+            form.elements.shopName.value = application.shopName;
+            form.elements.introduction.value = application.introduction;
+        }
+        const requestId = crypto.randomUUID();
+        form.onsubmit = async event => {
+            event.preventDefault();
+            const button = form.querySelector('button');
+            if (button.disabled) return;
+            button.disabled = true;
+            try {
+                const result = await fetch('/api/me/shop-applications', {
+                    method:'POST', headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({...Object.fromEntries(new FormData(form)), requestId})
+                });
+                if (result.status === 401) { await load(); return; }
+                if (!result.ok) {
+                    const error = await result.json().catch(() => ({}));
+                    throw new Error(error.detail || '提交失败，请刷新查看进度。');
+                }
+                await load();
+            } catch (error) {
+                form.querySelector('.feedback').textContent = error instanceof TypeError ? '未收到结果，请刷新查看进度。' : error.message;
+            } finally { button.disabled = false; }
+        };
+        details.append(form);
+        area.append(details);
+    } catch {
+        area.textContent = '暂时无法读取开店进度，请刷新重试。';
+    }
+}

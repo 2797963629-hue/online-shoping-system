@@ -55,7 +55,9 @@ public class AccountService {
         } catch (DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "登录名已被使用。");
         }
-        return mapper.createdProfile();
+        var profile = mapper.createdProfile();
+        mapper.grantCustomer(profile.userId());
+        return profile;
     }
 
     private byte[] derive(String password, byte[] salt, int iterations) {
@@ -87,7 +89,7 @@ public class AccountService {
         return mapper.profile(userId);
     }
 
-    public List<AccountMapper.Order> orders(long userId) {
-        return mapper.orders(userId);
+    public List<AccountMapper.Order> orders(long userId, Long orderId) {
+        return mapper.orders(userId, orderId);
     }
 }

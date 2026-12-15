@@ -35,3 +35,19 @@
     .order-row { grid-template-columns: 1fr auto; gap: 12px; }
     .order-meta { grid-column: 1 / -1; display: flex; gap: 12px; font-size: .87rem; flex-wrap: wrap; }
 }
+
+.shop-progress { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.shop-progress summary, #editor summary { cursor: pointer; font-weight: 650; color: var(--accent); }
+.shop-progress form { margin-top: 16px; }
+.login-form textarea { font: inherit; border: 1px solid #888; padding: .6rem; resize: vertical; }
+.order-search, .work-tabs { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 24px; }
+.order-search input { min-width: 0; padding: 10px; border: 1px solid #888; border-radius: 3px; }
+.order-search a { color: var(--accent); }
+.work-tabs { border-bottom: 1px solid var(--rule); gap: 24px; }
+main .work-tabs a:not(.brand) { color: var(--ink); font-weight: 650; padding: 12px 0; border-bottom: 3px solid transparent; }
+main .work-tabs a[aria-current="page"] { color: var(--accent); border-color: var(--accent); }
+#editor { margin-bottom: 20px; }
+#editor form { margin-top: 12px; }
+#editor select { font: inherit; padding: .6rem; }
+.order-row, .profile-fields dd, .manage-row, .refund-review, #store-name { overflow-wrap: anywhere; }
+.shop-progress a.action { display: inline-block; }

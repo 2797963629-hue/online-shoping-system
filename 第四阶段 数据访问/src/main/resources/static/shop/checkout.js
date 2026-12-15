@@ -42,7 +42,7 @@ async function displayOffer(feedback = '') {
     }
     const item = response.ok ? await response.json() : null;
     price = pending ? pending.confirmedPrice : item.unitPrice;
-    $('product-name').textContent = item?.productName ?? '商品 ' + id;
+    $('product-name').textContent = item ? item.shopName + ' · ' + item.productName : '商品 ' + id;
     $('offer').textContent = '确认单价 ' + money(price) + (item ? '　当前库存 ' + item.stockQty + ' 件' : '');
     qty.value = pending?.quantity ?? qty.value;
     qty.max = pending ? pending.quantity : item.stockQty;

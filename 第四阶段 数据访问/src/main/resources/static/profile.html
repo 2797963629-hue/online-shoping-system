@@ -24,6 +24,15 @@
     <section id="account-content" aria-live="polite"><p>正在读取…</p></section>
     <noscript>请启用 JavaScript 以访问此页面。</noscript>
 </main>
+<template id="application-form">
+    <form class="login-form">
+        <h2>申请开店</h2>
+        <label>店铺名称<input name="shopName" required maxlength="64"></label>
+        <label>店铺简介<textarea name="introduction" rows="3" required maxlength="300"></textarea></label>
+        <p class="feedback" role="status"></p>
+        <button class="submit">提交开店申请</button>
+    </form>
+</template>
 <template id="login-template">
     <form class="login-form">
         <h2>登录后查看个人信息</h2>

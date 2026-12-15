@@ -64,7 +64,7 @@ function draw() {
     for (const p of rows) {
         const row = byId('row').content.firstElementChild.cloneNode(true);
         photo(row.querySelector('.photo'), p.productId);
-        row.querySelector('.category').textContent = p.categoryName;
+        row.querySelector('.category').textContent = p.shopName + ' · ' + p.categoryName;
         row.querySelector('h2').textContent = p.productName;
         row.querySelector('.price').textContent = formatPrice.format(p.unitPrice);
         setStock(row.querySelector('.stock'), p.stockQty);
@@ -130,7 +130,7 @@ async function openDetail(id) {
         const stock = element('span');
         setStock(stock, p.stockQty);
         numbers.append(element('strong', formatPrice.format(p.unitPrice), 'price'), stock);
-        body.replaceChildren(thumb, element('small', p.categoryName, 'category'), title, numbers);
+        body.replaceChildren(thumb, element('small', p.shopName + ' · ' + p.categoryName, 'category'), title, numbers);
         if (p.stockQty > 0) {
             const buy = element('a', '前往购买', 'submit');
             buy.href = '/checkout.html?productId=' + id;

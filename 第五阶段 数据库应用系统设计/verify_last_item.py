@@ -36,20 +36,20 @@ class Session:
 
 
 def verify(port):
-    admin = Session(port, "shop_admin")
+    merchant = Session(port, "shop_owner")
     buyers = [Session(port, name) for name in ("buyer_lin", "buyer_zhou")]
-    categories = admin.check("/api/admin/catalog")["categories"]
+    categories = merchant.check("/api/merchant/catalog")["categories"]
     if not categories:
         raise RuntimeError("请在商品管理中先新增一个分类。")
     name = "并发验收-" + uuid4().hex
-    admin.check("/api/admin/products", {"productName": name, "categoryId": categories[0]["categoryId"], "unitPrice": 1})
-    catalog = admin.check("/api/admin/catalog")
+    merchant.check("/api/merchant/products", {"productName": name, "categoryId": categories[0]["categoryId"], "unitPrice": 1})
+    catalog = merchant.check("/api/merchant/catalog")
     product_id = next(p["productId"] for p in catalog["products"] if p["productName"] == name)
-    path = f"/api/admin/products/{product_id}"
-    admin.check(path + "/stock", {"delta": 1})
-    admin.check(path + "/visibility", {"active": True}, "PUT")
+    path = f"/api/merchant/products/{product_id}"
+    merchant.check(path + "/stock", {"delta": 1})
+    merchant.check(path + "/visibility", {"active": True}, "PUT")
     product_path = f"/products/{product_id}"
-    stock = admin.check(product_path)["stockQty"]
+    stock = merchant.check(product_path)["stockQty"]
     print(f"测试商品编号 {product_id}，开始库存 {stock} 件，单价 1.00 元。")
     if stock != 1:
         raise RuntimeError("开始库存应为 1，请重新运行。")
@@ -64,7 +64,7 @@ def verify(port):
     with ThreadPoolExecutor(max_workers=len(buyers)) as pool:
         results = list(pool.map(buy, buyers))
 
-    stock = admin.check(product_path)["stockQty"]
+    stock = merchant.check(product_path)["stockQty"]
     correct = True
     for buyer, (status, body) in zip(buyers, results):
         orders = [o for o in buyer.check("/api/me/orders") if o["productName"] == name]

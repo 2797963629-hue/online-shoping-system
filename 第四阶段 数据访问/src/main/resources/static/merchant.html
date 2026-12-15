@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>商家工作台 · 日用小铺</title>
+    <link rel="stylesheet" href="/shop/catalog.css?v=4"><link rel="stylesheet" href="/shop/account.css">
+    <link rel="stylesheet" href="/shop/trade.css"><script src="/shop/manage.js" defer></script>
+</head>
+<body>
+<header><div class="mast wrap">
+    <a class="brand" href="/shop.html">日用小铺</a>
+    <nav class="shop-nav" aria-label="主导航"><a href="/shop.html">切换到顾客端</a><a href="/orders.html">我的订单</a><a href="/profile.html">个人信息</a></nav>
+</div></header>
+<main class="wrap"><section class="hero"><h1>商家工作台</h1></section>
+<p id="message" role="status">正在读取…</p>
+<a href="/profile.html" id="login" hidden>前往个人信息登录</a>
+<div id="manage" hidden>
+<h2 id="store-name"></h2>
+<nav class="work-tabs" aria-label="商家功能">
+    <a href="#products">本店商品</a><a href="#sales">本店订单</a><a href="#refunds">退款审核</a>
+</nav>
+<section id="products" data-tab>
+<details id="editor"><summary>新增或编辑商品</summary>
+<form id="product" class="login-form">
+    <h2 id="editor-title">新增商品</h2>
+    <label>商品名称<input name="productName" maxlength="120" required></label>
+    <label>所属分类<select name="categoryId" required></select></label>
+    <label>单价（元）<input name="unitPrice" type="number" min="0" max="9999999999.99" step="0.01" required></label>
+    <button class="submit">保存商品</button> <button id="cancel" type="button" class="action" hidden>取消编辑</button>
+</form>
+</details>
+<div id="items"></div>
+</section>
+<section id="sales" data-tab hidden>
+    <form class="order-search" id="sales-filter">
+        <input name="orderId" aria-label="订单号" placeholder="输入订单号" pattern="[0-9]{1,18}" inputmode="numeric">
+        <button class="action">查询订单</button><button type="reset" class="action">全部订单</button>
+    </form>
+    <div id="sale-list"></div>
+</section>
+<section data-tab hidden id="refunds" aria-labelledby="refunds-title">
+    <h2 id="refunds-title">退款审核</h2>
+    <button type="button" class="action" id="refresh-refunds">刷新申请</button>
+    <p id="refund-message" role="status"></p>
+    <div id="refund-list"></div>
+</section>
+</div>
+<template id="refund-row"><article class="refund-review">
+    <h3></h3><p class="refund-order"></p><p class="refund-reason"></p><p class="refund-status"></p>
+    <form class="refund-form">
+        <label>拒绝原因（拒绝时必填）<textarea maxlength="200"></textarea></label>
+        <div><button type="submit" value="APPROVED" class="action">同意退款</button>
+        <button type="submit" value="REJECTED" class="action">拒绝退款</button></div>
+    </form>
+</article></template>
+<template id="item"><article class="manage-row">
+    <div><h3></h3><p class="metadata"></p></div>
+    <div class="manage-actions"><button type="button" class="action edit">编辑资料</button><button class="action visibility" type="button"></button></div>
+    <form class="adjust"><label>库存调整量<input type="number" name="delta" step="1" required placeholder="如 5 或 -2"></label><button class="action">调整</button></form>
+</article></template>
+</main></body></html>

@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -14,7 +15,8 @@ public class CheckoutService {
 
     public CheckoutService(CheckoutMapper orders) { this.orders = orders; }
 
-    @Transactional
+    // A retry waiting on the same request must see the first transaction’s committed receipt.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CheckoutMapper.Receipt purchase(long userId, Purchase input) {
         if (input.expectedUserId() != null && input.expectedUserId() != userId)
             throw new ShopInput(HttpStatus.FORBIDDEN, "登录账户已切换，请重新打开购买页。");
@@ -23,7 +25,9 @@ public class CheckoutService {
         int quantity = ShopInput.integer(input.quantity(), "购买数量必须为正整数。");
         if (quantity < 1) throw new ShopInput(HttpStatus.BAD_REQUEST, "购买数量必须为正整数。");
         BigDecimal price = ShopInput.price(input.confirmedPrice());
-        orders.reserve(userId, input.requestId().toString());
+        Long shopId = orders.shopId(input.productId());
+        if (shopId == null) throw new ShopInput(HttpStatus.CONFLICT, "商品不存在。");
+        orders.reserve(userId, input.requestId().toString(), shopId);
         long id = orders.reservedId();
         var existing = orders.receipt(id);
         if (existing != null) {
@@ -33,8 +37,10 @@ public class CheckoutService {
             return existing;
         }
         var offer = orders.lockProduct(input.productId());
-        if (offer == null || offer.isActive() == 0)
+        if (offer == null || offer.isActive() == 0 || offer.blocked() == 1 || offer.enabled() == 0)
             throw new ShopInput(HttpStatus.CONFLICT, "商品已下架或不存在。");
+        if (offer.ownerId() == userId)
+            throw new ShopInput(HttpStatus.CONFLICT, "不能购买自己店铺的商品。");
         if (offer.unitPrice().compareTo(price) != 0)
             throw new ShopInput(HttpStatus.CONFLICT, "售价已调整，请核对最新价格后重新确认。");
         if (offer.stockQty() < quantity)
