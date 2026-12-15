@@ -1,0 +1,104 @@
+package cn.edu.shoppinglab.product;
+
+import cn.edu.shoppinglab.category.CategoryMapper;
+import cn.edu.shoppinglab.common.exception.BusinessException;
+import cn.edu.shoppinglab.common.security.MerchantAccess;
+import cn.edu.shoppinglab.common.validation.InputValidator;
+import cn.edu.shoppinglab.shop.ShopMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.math.BigDecimal;
+import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/merchant")
+public class MerchantProductController {
+    private final MerchantAccess access;
+    private final MerchantProductMapper catalog;
+    private final CategoryMapper categories;
+
+    public MerchantProductController(MerchantAccess access,
+                                     MerchantProductMapper catalog,
+                                     CategoryMapper categories) {
+        this.access = access;
+        this.catalog = catalog;
+        this.categories = categories;
+    }
+
+    @ModelAttribute(value="store", binding=false)
+    public ShopMapper.Store currentShop(HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        return access.store(request);
+    }
+
+    public record Catalog(ShopMapper.Store shop, List<CategoryMapper.Category> categories,
+                          List<MerchantProductMapper.Item> products) {}
+
+    public record Product(String productName, Long categoryId, BigDecimal unitPrice, Long editVersion, String imageData) {}
+    public record Visibility(Boolean active) {}
+
+    @GetMapping("/catalog")
+    public Catalog catalog(@ModelAttribute(value="store", binding=false) ShopMapper.Store store) {
+        return new Catalog(store, categories.categories(), catalog.products(store.shopId()));
+    }
+
+    @GetMapping("/products/{id}/image")
+    public ResponseEntity<byte[]> image(@ModelAttribute(value="store", binding=false) ShopMapper.Store store,
+                                        @PathVariable("id") long id) {
+        return ProductImage.response(catalog.image(store.shopId(), id));
+    }
+
+    @PostMapping(value="/products", consumes="application/json")
+    @ResponseStatus(HttpStatus.CREATED)
+    public void create(@ModelAttribute(value="store", binding=false) ShopMapper.Store store, @RequestBody Product input) {
+        save(store.shopId(), null, input);
+    }
+
+    @PutMapping(value="/products/{id}", consumes="application/json")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void edit(@ModelAttribute(value="store", binding=false) ShopMapper.Store store,
+                           @PathVariable("id") long id, @RequestBody Product input) {
+        save(store.shopId(), id, input);
+    }
+
+    private void save(long shopId, Long id, Product input) {
+        String name = InputValidator.name(input.productName(), 120);
+        BigDecimal price = InputValidator.price(input.unitPrice());
+        if (input.categoryId() == null || input.categoryId() < 1 || input.categoryId() > 4294967295L)
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "请选择有效分类。");
+        if (id != null && (input.editVersion() == null || input.editVersion() < 0))
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "缺少有效的商品版本，请刷新。");
+        byte[] image;
+        try {
+            image = ProductImage.decode(input.imageData());
+        } catch (java.io.IOException | IllegalArgumentException ex) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "请上传有效的 JPG 或 PNG，限 2 MB、单边 4096 像素、总计 1200 万像素以内。");
+        }
+        try {
+            if (id == null) catalog.add(shopId, name, input.categoryId(), price, image);
+            else if (catalog.edit(shopId, id, name, input.categoryId(), price,
+                                  input.editVersion(), input.imageData() != null, image) == 0) {
+                checkProduct(shopId, id, 0);
+                throw new BusinessException(HttpStatus.CONFLICT, "商品已被其他页面修改。请重新读取最新资料，核对后再编辑。");
+            }
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "商品未保存，请检查分类是否有效。");
+        }
+    }
+
+    private void checkProduct(long shopId, long id, int changed) {
+        if (changed == 0 && !catalog.exists(shopId, id)) throw new BusinessException(HttpStatus.NOT_FOUND, "商品不存在。");
+    }
+
+    @PutMapping(value="/products/{id}/visibility", consumes="application/json")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void visibility(@ModelAttribute(value="store", binding=false) ShopMapper.Store store,
+                           @PathVariable("id") long id, @RequestBody Visibility input) {
+        if (input.active() == null) throw new BusinessException(HttpStatus.BAD_REQUEST, "请选择上下架状态。");
+        checkProduct(store.shopId(), id, catalog.publish(store.shopId(), id, input.active()));
+    }
+}

@@ -1,12 +1,9 @@
 package cn.edu.shoppinglab.account;
 
-import java.util.List;
-import cn.edu.shoppinglab.trade.OrderQuery;
-
+import cn.edu.shoppinglab.common.security.SessionAccess;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,10 +14,7 @@ public class AccountController {
 
     private final AccountService accounts;
 
-    private final OrderQuery orders;
-
-    public AccountController(AccountService accounts, OrderQuery orders) {
-        this.orders = orders;
+    public AccountController(AccountService accounts) {
         this.accounts = accounts;
     }
 
@@ -62,12 +56,5 @@ public class AccountController {
     public AccountMapper.Profile profile(HttpServletRequest request) {
         return accounts.profile(SessionAccess.currentUser(request))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-    }
-
-    @GetMapping("/me/orders")
-    public List<OrderQuery.Order> orders(HttpServletRequest request,
-                                         @RequestParam(name="orderId", required=false) Long orderId,
-                                         @RequestParam(name="groupId", required=false) Long groupId) {
-        return orders.orders(SessionAccess.currentUser(request), null, orderId, groupId);
     }
 }

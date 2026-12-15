@@ -14,7 +14,7 @@ def verify(port):
     buyer = Session(port, 'buyer_lin')
     catalog = '/api/merchant/catalog'
     goods = '/api/merchant/products'
-    sample = Path(__file__).resolve().parents[1] / 'src/main/resources/static/shop/pen.jpg'
+    sample = Path(__file__).resolve().parents[1] / 'src/main/resources/static/assets/images/products/product-pen.jpg'
     picture = 'data:image/jpeg;base64,' + base64.b64encode(sample.read_bytes()).decode()
     data = dict(productName='库存验收-' + uuid4().hex[:10], unitPrice=7,
                 categoryId=owner.check(catalog)['categories'][0]['categoryId'])
