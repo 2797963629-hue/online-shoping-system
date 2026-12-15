@@ -255,7 +255,8 @@ async function loadSales() {
                 detail.textContent = line.productName + ' × ' + line.quantity + ' · ¥' + Number(line.salePrice).toFixed(2);
                 item.append(detail);
             }
-            item.append(state[sale.refundStatus] || '已成交');
+            item.append(orderFlow.labels[sale.orderStatus]);
+            if (sale.refundStatus && sale.refundStatus !== 'APPROVED') item.append(' · ' + state[sale.refundStatus]);
             if (sale.recipient) {
                 const address = document.createElement('p');
                 address.textContent = [sale.recipient, sale.phone, sale.location].join('　');
@@ -264,7 +265,7 @@ async function loadSales() {
             const total = document.createElement('strong');
             total.className = 'price';
             total.textContent = '¥' + Number(sale.orderAmount).toFixed(2);
-            row.append(meta, item, total);
+            row.append(meta, item, total, orderFlow.details(sale, true, loadSales));
             list.append(row);
         }
     } catch (error) { list.textContent = error.message; }
@@ -364,7 +365,7 @@ async function loadLogs(before) {
     try {
         const rows = await request('stock-logs?' + params);
         if (generation !== logGeneration) return;
-        const sources = {OPENING:'期初', MANUAL:'手动调整', SALE:'销售', REFUND:'退款回补'};
+        const sources = {OPENING:'期初', MANUAL:'手动调整', SALE:'历史销售', REFUND:'退款回补', RESERVE:'下单预占', RELEASE:'释放预占'};
         for (const row of rows) {
             const article = document.createElement('article');
             const title = document.createElement('h3');

@@ -14,6 +14,12 @@ public interface InventoryMapper {
     @Select("SELECT stock_qty FROM product WHERE shop_id=#{shop} AND product_id=#{id} FOR UPDATE")
     Integer lock(long shop, long id);
 
+    @Select("""
+        SELECT COALESCE(SUM(i.quantity),0) FROM order_item i JOIN sales_order o ON o.order_id=i.order_id
+        WHERE i.product_id=#{id} AND o.order_status='UNPAID'
+        """)
+    long reserved(long id);
+
     @Select("SELECT product_id,delta,reason FROM stock_log WHERE shop_id=#{shop} AND request_id=UUID_TO_BIN(#{key})")
     Adjustment previous(long shop, String key);
 
@@ -24,7 +30,7 @@ public interface InventoryMapper {
         INSERT INTO stock_log(shop_id,product_id,actor_id,change_type,before_qty,delta,after_qty,reason,order_id,request_id)
         VALUES(#{shop},#{id},#{actor},#{type},#{before},#{delta},#{after},#{reason},#{orderId},UUID_TO_BIN(#{key}))
         """)
-    void append(long shop, long id, long actor, String type, int before, int delta, int after,
+    void append(long shop, long id, Long actor, String type, int before, int delta, int after,
                 String reason, Long orderId, String key);
 
     @Select("""

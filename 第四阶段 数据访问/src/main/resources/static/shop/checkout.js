@@ -72,7 +72,7 @@ function waiting(message) {
     const lines = cart ? pending.items : [pending];
     $('pending-info').textContent = '原请求 ' + lines.map(p => '商品 ' + p.productId + ' × ' + p.quantity +
         '（单价 ¥' + Number(p.confirmedPrice).toFixed(2) + '）').join('，') +
-        '。查询不会下单。重新提交会沿用原请求号，若上次已成交，将返回原订单。';
+        '。查询不会下单。重新提交会沿用原请求号，若上次已提交，将返回原订单。';
 }
 
 function complete(result) {
@@ -80,6 +80,12 @@ function complete(result) {
     pending = null;
     $('book').hidden = $('confirm').hidden = $('pending').hidden = true;
     $('message').textContent = '';
+    const first = result.orders[0];
+    const status = {UNPAID:'订单已提交，等待付款', PAID:'已付款', CANCELLED:'订单已取消',
+        EXPIRED:'订单已超时关闭', LEGACY:'历史订单'};
+    $('result-title').textContent = status[first.payStatus] ?? '订单已提交';
+    $('pay-group').hidden = first.payStatus !== 'UNPAID';
+    $('pay-group').href = '/orders.html?groupId=' + result.groupId;
     const amount = result.totalAmount ?? result.orders[0].orderAmount;
     $('receipt').replaceChildren(el('p','结算组 ' + result.groupId + '　共 ' + result.orders.length + ' 笔订单　合计 ' +
         Number(amount).toLocaleString('zh-CN',{style:'currency',currency:'CNY'})));
@@ -128,7 +134,7 @@ async function submit(lookup) {
             waiting('暂未查到订单，可能仍在处理中。可稍后再查，或重新提交购买。');
             $('leave').hidden = false;
         } else {
-            waiting([401,403].includes(error.status) ? error.message : '未收到成交结果，请先查询，避免重复购买。');
+            waiting([401,403].includes(error.status) ? error.message : '未收到下单结果，请先查询，避免重复购买。');
         }
     } finally {
         busy = false;
@@ -151,7 +157,7 @@ $('submit').onclick = () => submit(false);
 $('lookup').onclick = () => submit(true);
 $('retry').onclick = () => submit(false);
 $('leave').onclick = () => {
-    if (!confirm('这只会清除本页的重试记录，无法撤回已发出的请求。再次购买前请先到“我的订单”核对是否成交。')) return;
+    if (!confirm('这只会清除本页的重试记录，无法撤回已发出的请求。再次购买前请先到“我的订单”核对是否已下单。')) return;
     sessionStorage.removeItem(storageKey);
     location.replace('/orders.html');
 };

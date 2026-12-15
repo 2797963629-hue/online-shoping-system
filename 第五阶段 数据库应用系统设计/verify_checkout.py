@@ -93,6 +93,9 @@ def verify(port):
     assert user.send('/api/orders', dict(**addr, **line(book, 2, 12.5), requestId=token))[0] == 409
     assert user.send(CHECKOUT, dict(purchase, items=[line(book, 2, 12.5)]))[0] == 409
     assert user.check(CHECKOUT, dict(purchase, items=purchase['items'][::-1])) == result
+    user.pay(result['groupId'])
+    result = user.check(lookup)
+    assert all(o['orderStatus'] == 'TO_SHIP' for o in result['orders'])
     print('通过：两店 35.50 元结算拆为 25.00 和 10.50 元，并发重试只成交一次，未勾选商品保留')
 
     user.check(CART + '/' + str(book), dict(quantity=1))
@@ -100,6 +103,7 @@ def verify(port):
     same = user.check(CHECKOUT, second)
     assert len(same['orders']) == 1 and len(same['orders'][0]['items']) == 2
     assert user.check(CART) == [] and (stock(book), stock(bag)) == (9, 7)
+    user.pay(same['groupId'])
     order = str(same['orders'][0]['orderId'])
     user.check(ORDERS + '/' + order + '/refund', dict(reason='多商品退款'), 'PUT')
     refund = [r for r in a.check('/api/merchant/refunds') if str(r['orderId']) == order]
@@ -133,6 +137,7 @@ def verify(port):
     assert (stock(last), stock(bag)) == (0, 7)
     for buyer, payload, (code, response) in zip([user, outsider], payloads, results):
         if code == 200:
+            buyer.pay(response['groupId'])
             assert len(response['orders']) == 2 and buyer.check(CART) == []
         else:
             assert len(buyer.check(CART)) == 2 and buyer.send(CHECKOUT + '/' + payload['requestId'])[0] == 404

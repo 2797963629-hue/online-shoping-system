@@ -11,8 +11,8 @@ public interface CheckoutMapper {
 
     // 并发重试在唯一键处等待。首笔事务失败则等待者可以重新创建结算组。
     @Insert("""
-        INSERT INTO checkout_group(user_id,request_id,source,address_id,revision)
-        VALUES(#{user},UUID_TO_BIN(#{token}),#{source},#{address},#{revision})
+        INSERT INTO checkout_group(user_id,request_id,source,address_id,revision,pay_status,expires_at)
+        VALUES(#{user},UUID_TO_BIN(#{token}),#{source},#{address},#{revision},'UNPAID',CURRENT_TIMESTAMP(6)+INTERVAL 15 MINUTE)
         ON DUPLICATE KEY UPDATE group_id=group_id
         """)
     void reserve(long user, String token, String source, Long address, Long revision);
@@ -38,8 +38,8 @@ public interface CheckoutMapper {
     Offer lockProduct(long id);
 
     @Insert("""
-        INSERT INTO sales_order(user_id,request_id,group_id,shop_id,shop_name,created_at)
-        SELECT user_id,request_id,group_id,#{shop},#{name},created_at
+        INSERT INTO sales_order(user_id,request_id,group_id,shop_id,shop_name,created_at,order_status)
+        SELECT user_id,request_id,group_id,#{shop},#{name},created_at,'UNPAID'
         FROM checkout_group WHERE group_id=#{group}
         """)
     void addOrder(long group, long shop, String name);

@@ -17,9 +17,12 @@ public class CheckoutService {
     private final CheckoutMapper checkout;
     private final BasketMapper basket;
     private final OrderQuery query;
+    private final FulfillmentMapper flow;
     private final InventoryService inventory;
 
-    public CheckoutService(CheckoutMapper checkout, BasketMapper basket, OrderQuery query, InventoryService inventory) {
+    public CheckoutService(CheckoutMapper checkout, BasketMapper basket, OrderQuery query, InventoryService inventory,
+                           FulfillmentMapper flow) {
+        this.flow = flow;
         this.checkout = checkout;
         this.basket = basket;
         this.query = query;
@@ -104,6 +107,7 @@ public class CheckoutService {
             long shopId = shop.getFirst().shopId();
             checkout.addOrder(groupId, shopId, shop.getFirst().shopName());
             long orderId = checkout.orderId();
+            flow.log(orderId, user, null, "UNPAID");
             for (var item : shop) {
                 int qty = intents.get(item.productId()).quantity();
                 checkout.addItem(orderId, item, qty);

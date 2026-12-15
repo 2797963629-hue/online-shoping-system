@@ -1,15 +1,16 @@
 # 日用小铺多商家购物系统
 
-数据库系统综合实验，使用 Java 21、Spring Boot、Spring MVC、MyBatis、MySQL 8.4 和 DataGrip。当前版本支持商家入驻、商品图管理、库存流水、购物车、地址簿、按店拆单、整单退款和平台监管。
+数据库系统综合实验，使用 Java 21、Spring Boot、Spring MVC、MyBatis、MySQL 8.4 和 DataGrip。当前版本支持商家入驻、商品图管理、库存流水、购物车、地址簿、按店拆单、模拟付款、分店履约、整单退款和平台监管。
 
 ## 本机升级与启动
 
 1. 在 IDEA 停止旧服务。用 DataGrip 确认目标为 `shopping_lab`，备份表结构、数据及视图，记下商品数、订单数、库存和退款金额。首次演练可使用独立 MySQL 实例。脚本通过 `USE shopping_lab` 选库。
-2. 已完成第二轮的库只需整文件执行 [08_checkout.sql](<第三阶段 数据库实施/08_checkout.sql>)。若尚未完成第二轮，先补齐缺少的 [05 退款](<第三阶段 数据库实施/05_refunds.sql>)、[06 多店](<第三阶段 数据库实施/06_multi_shop.sql>)、[07 库存](<第三阶段 数据库实施/07_inventory.sql>)，再执行 08。空实例按 01、02、05、06、07、08 顺序执行。03、04 的原始验收放在 02 后、05 前。升级后不要用旧脚本覆盖新视图。
+2. 已完成第三轮的实验库只需整文件执行 [09_fulfillment.sql](<第三阶段 数据库实施/09_fulfillment.sql>)。尚未完成第三轮时，先按顺序补齐缺少的 [05 退款](<第三阶段 数据库实施/05_refunds.sql>)、[06 多店](<第三阶段 数据库实施/06_multi_shop.sql>)、[07 库存](<第三阶段 数据库实施/07_inventory.sql>)、[08 跨店结算](<第三阶段 数据库实施/08_checkout.sql>)，再执行 09。空实例按 01、02、05、06、07、08、09 顺序执行。03、04 的原始验收放在 02 后、05 前。升级后不要用旧脚本覆盖新视图。
+   - 09 的首尾结果中，订单数、订单明细总额、退款总额、库存合计应保持一致。`invalid_payments`、`invalid_orders`、`stock_mismatches` 均应为 0。旧单不进入待付款，不会重新扣减或回补库存。
    - 08 的首尾结果中，订单数、明细总额、退款总额应分别相等。最后一行的 `invalid_orders`、`orphan_groups`、`stock_mismatches` 均应为 0。对账异常时保持停写，参见文末回退说明。
 3. 如果执行了 06，检查其最后一行结果，`shop_mismatches` 应为 0。核对迁移前后账目，旧商品和订单归入“日用小铺”。06 会创建独立演示店主 `shop_owner`。如已存在同名普通顾客，脚本会中止，请在本地副本中将 06 里所有 `shop_owner` 替换为未占用的登录名再运行。
 4. 用 IDEA 以 Maven 工程打开 [第四阶段 数据访问](<第四阶段 数据访问/README.md>)，设置 `SHOP_DB_USER` 和 `SHOP_DB_PASSWORD`，运行 `ShoppingLabApplication`。也可在该目录用 PowerShell 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1`，按提示填写 MySQL 凭据。
-5. 应用账号需能读取业务表与两个视图。stock_log、user_account、user_role、category、shop、order_item、sales_order 需要 INSERT，product、shop_application、order_refund、checkout_group 需要 INSERT 和 UPDATE，shop 还需 UPDATE，cart_item 和 user_address 需要 INSERT、UPDATE 和 DELETE。若原账号已有库级增改权限，注意补齐新表的读取及两张表的删除权限。迁移请用具备建表、修改表、创建及删除例程、执行例程和重建视图权限的账号。
+5. 应用账号需能读取业务表与两个视图。stock_log、user_account、user_role、category、shop、order_item、payment_record、shipment、order_status_log 需要 INSERT，product、shop_application、order_refund、checkout_group、sales_order 需要 INSERT 和 UPDATE，shop 还需 UPDATE，cart_item 和 user_address 需要 INSERT、UPDATE 和 DELETE。若原账号已有库级增改权限，注意补齐新表的读取及两张表的删除权限。迁移请用具备建表、修改表、创建及删除例程、执行例程和重建视图权限的账号。
 
 ## 三个入口
 
@@ -21,14 +22,72 @@
 | 平台管理员 shop_admin | [平台后台](http://127.0.0.1:8080/admin.html) | 同意开店或填写拒绝原因，管理营业状态、监管下架及全站分类。 |
 | 演示店主 shop_owner 或新获批顾客 | [商家工作台](http://127.0.0.1:8080/merchant.html) | 维护本店商品、调整库存、查本店订单和审核退款，点“切换到顾客端”到其他店购物。 |
 
+## 第四轮付款与履约
+
+### 双店演示
+
+1. 顾客选中两家店的商品，在确认页提交。每张店铺订单进入“待付款”，此时已预占商品，尚未扣款。可在[我的订单](http://localhost:8080/orders.html)按结算组操作，按订单号查到单笔时点“查看整组并付款”。
+2. 点“模拟付款”并确认整组金额。系统只做本地模拟，不接入真实支付。付款金额由服务端汇总所有成交行计算，与商家之后调整的价格无关。付款成功后整组转为已付，各店订单分别进入“待发货”。
+3. 用另一浏览器登录甲店，在[商家工作台的本店订单](http://localhost:8080/merchant.html#sales)填写模拟物流单号，例如 `LAB-A-2026-01`，点击“确认发货”。仅甲店订单进入“待收货”。乙店仍能单独处理自己的订单。商家不能查看未付款、已取消、超时或已退款订单的收货地址。
+4. 顾客刷新“我的订单”，核对物流单号，点击“确认收货”。展开“订单记录”查看待付款、待发货、待收货、已完成的时间。店铺暂停营业不影响已有订单的履约。
+5. 另开一组订单测试“取消整组订单”。未付款时允许取消，两店库存一并释放，已选商品不会自动加回购物车。超过 15 分钟未付款自动关闭。服务运行时每 5 秒扫描一批，重启后补处理停机期间的超时组。判断是否准时以数据库时间为准，页面倒计时仅用于提示。
+6. 对已付款未发货的订单可申请本店整单退款。待审时暂停发货，审核拒绝后恢复发货入口，审核同意逐行回补并标为已退款。旧版历史成交仍支持原整单退款。已发货的订单不能直接退款入库，退货验收、部分退款和争议处理留到第五轮。
+
+### 关系模式、状态与事务
+
+```mermaid
+erDiagram
+    checkout_group ||--o| payment_record : pays
+    checkout_group ||--|{ sales_order : splits
+    sales_order ||--o| shipment : ships
+    sales_order ||--|{ order_status_log : records
+    sales_order ||--|{ order_item : contains
+    sales_order ||--o| order_refund : refunds
+    sales_order ||--o{ stock_log : changes
+```
+
+| 关系及新增字段 | 键和约束 |
+| --- | --- |
+| checkout_group 增加 pay_status、expires_at | 新组为 UNPAID，截止点为数据库创建时间加 15 分钟。按状态、截止时间、组号建联合索引，扫描最先到期的组。 |
+| sales_order 增加 order_status | 同组未付订单只可整体付款或关闭。付款后按本店订单号独立履约。旧记录按 LEGACY 或 REFUNDED 迁移。 |
+| payment_record(group_id, paid_amount, paid_at) | 组号既是主键又是外键，限制每组最多一笔模拟付款。已退款记录仍保留原支付总额。 |
+| shipment(order_id, tracking_no, shipped_at) | 订单号既是主键又是外键。相同单号重试返回成功，不能覆盖已登记单号。 |
+| order_status_log(event_id, order_id, actor_id, from_status, to_status, created_at) | 事件号为主键。当前流程中同一订单只能进入每种状态一次，订单号与目标状态组合唯一。按订单号、事件号查轨迹。超时任务与历史迁移没有人工操作人。 |
+| stock_log 增加 RESERVE、RELEASE | 预占为负，取消或超时释放为正。沿用订单号、商品号、类型的唯一约束。SALE 只用于展示旧流水。 |
+
+模拟支付、物流和状态日志的非键属性依赖本关系的候选键，满足第三范式。订单表保留当前状态供条件更新，状态日志保留变更历史。当前状态、时间记录及库存流水在同一事务内提交。历史单不会补造支付时间或物流单号，迁入事件的时间为登记时间。
+
+- 付款和取消分别使用 `PUT /api/me/groups/{组号}/pay` 与 `PUT /api/me/groups/{组号}/cancel`。请求正文为 JSON 空对象。先锁定本人结算组，再用单独的 SQL 读取数据库当前时间决定结果。超过截止时间时，即使扫描尚未运行，也会先关闭并释放库存，再向付款方返回 409。相同操作重试不会重复写流水。
+- 成功付款写入一条支付记录，库存不再扣减。取消或超时按商品号升序锁行释放预占。补货时为尚未释放的预占量预留整数容量，避免释放库存溢出。付款、取消或超时只有一个结果能生效。
+- 发货使用 `PUT /api/merchant/orders/{订单号}/ship`，提交 `{"trackingNo":"LAB-A-2026-01"}`。收货使用 `PUT /api/me/orders/{订单号}/receive`，提交空对象。两端分别通过 `GET /api/merchant/orders/{订单号}/events` 和 `GET /api/me/orders/{订单号}/events` 查询本店或本人的轨迹。
+- 退款申请与发货争用同一张店铺订单的行锁。先申请则暂停发货，先发货则拦截直接退款。不同店铺的其他子单可继续履约。
+
+在 DataGrip 中将下方组号替换为演示值。按店查看付款、物流、预占和释放数量。支付金额属于整组，同一组只计算一次。
+
+```sql
+USE shopping_lab;
+SET @demo_group = 1;
+SELECT g.group_id, g.pay_status, g.expires_at, p.paid_amount, p.paid_at
+FROM checkout_group g LEFT JOIN payment_record p USING (group_id)
+WHERE g.group_id = @demo_group;
+
+SELECT o.order_id, o.shop_name, o.order_status, s.tracking_no,
+       COALESCE(SUM(IF(l.change_type='RESERVE',-l.delta,0)),0) AS reserved_qty,
+       COALESCE(SUM(IF(l.change_type='RELEASE',l.delta,0)),0) AS released_qty
+FROM sales_order o LEFT JOIN shipment s ON s.order_id=o.order_id
+LEFT JOIN stock_log l ON l.order_id=o.order_id
+WHERE o.group_id=@demo_group
+GROUP BY o.order_id, o.shop_name, o.order_status, s.tracking_no;
+```
+
 ## 第三轮跨店结算
 
 1. 登录顾客账号，在[收货地址](http://localhost:8080/addresses.html)新增地址。也可从个人信息进入，或在确认页直接新增。请使用虚构信息演示。
 2. 在[商品目录](http://localhost:8080/shop.html)点“查看详情”，选择“加入购物车”。同一商品合并数量，同名但不同店铺的商品分开保存。购物车不锁库存，每种商品数量范围为 1 至 9999。
 3. 在[购物车](http://localhost:8080/cart.html)勾选部分商品或全选，点击“去结算”。每次最多选 100 种。确认页按店列出单价、数量、小计和整笔总额。直接购买仍可从详情进入，两种入口都需要已保存的地址。
-4. 点击“确认购买”后，本轮立即成交并扣库存。任一商品缺货、变价、下架、店铺停业，或地址版本、购物车数量发生变化，整笔不成交。成功后只移除选中行。待付款、超时取消和发货状态留到后续轮次。
+4. 点击“确认购买”后，当前版本先预占库存，付款见第四轮说明。任一商品缺货、变价、下架、店铺停业，或地址版本、购物车数量发生变化，整笔不成交。成功后只移除选中行。
 5. 网络异常可点“只查询结果”。重试需要明确点击“重新提交购买”。原标签页刷新保留请求号。如果未查到结果，暂不购买只会清除本地记录，无法撤回已发出的请求。关闭标签页或重试前可到[我的订单](http://localhost:8080/orders.html)核对。
-6. 订单号定位一张店铺订单，点击结算组可查看同一次购买的所有订单。顾客按店申请整单退款。商家从“退款审核”进入本店订单明细，批准后逐行退回库存，不影响同组其他店铺。
+6. 订单号定位一张店铺订单，点击结算组可查看同一次购买的所有订单。历史成交和已付款未发货订单可按店申请整单退款。商家从“退款审核”进入本店订单明细，批准后逐行退回库存，不影响同组其他店铺。
 
 ### 数据设计及接口
 
@@ -105,6 +164,7 @@ HAVING p.stock_qty <> ledger_qty;
 以下命令从仓库根目录运行。示例端口为 8080，请替换成连接独立测试库的应用端口。脚本会新增演示数据，要求样例账号、默认店铺和初始分类可用。
 
 ```powershell
+python "第五阶段 数据库应用系统设计/verify_fulfillment.py" --port 8080
 python "第五阶段 数据库应用系统设计/verify_checkout.py" --port 8080
 python "第五阶段 数据库应用系统设计/verify_inventory.py" --port 8080
 python ".\第五阶段 数据库应用系统设计\verify_multi_shop.py" --port 8080
@@ -138,7 +198,24 @@ python ".\第五阶段 数据库应用系统设计\verify_last_item.py" --port 8
 | 隐私和快照 | 其他顾客不能读订单或改地址。原地址删除、商品改名改价及下架后，成交资料不变。 |
 | 浏览器断网 | 丢弃服务器已成交的响应后刷新，只读查询找回两张原单。请求未发出时查询返回 404，主动重试沿用原请求号。 |
 
+### 第四轮测试记录
+
+在独立 MySQL 8.4 库和打包应用上执行所有五套接口脚本。第四轮脚本可额外传入 `--wait-expiry`，再用约 15 分钟等待一组订单自然超时。下方超时实测通过在临时库仅提前测试组的截止时间完成，另行核对新建组的实际期限为 900 秒。
+
+| 用例 | 核验结果 |
+| --- | --- |
+| 旧库、已产生新交易的库重复执行 09 | 旧订单和退款金额、库存合计均保留，升级检查三项为 0。 |
+| 并发付款、并发取消、付款与取消竞争 | 付款不再扣库存，重复取消只释放一次。付款和取消竞争三轮，每轮一种结果生效，两店状态一致。 |
+| 支付与时限 | 下单后持有结算组行锁，使排队的付款跨过截止点，付款返回 409。另一组由定时任务关闭，均仅写一笔对应商品的释放流水。截止前已付的组在扫描后仍为待发货。 |
+| 故障回滚 | 临时触发器分别阻止支付记录、库存流水插入，两个操作均回滚至待付款，原状态日志未多写，撤销故障后重试成功。 |
+| 店铺隔离和履约 | 跨店发货、覆盖物流单号和替他人收货均被拒绝。甲店已完成时乙店仍待发货。乙店退款只恢复本店库存。 |
+| Edge 操作 | 顾客提交、整组付款，商家查询并发货，顾客在 390 像素宽的页面确认收货并查看四步记录。另验证整组取消。 |
+
 ## 回退
+
+### 第四轮回退
+
+保持停写，记录报错并保留现库完整副本。需要回退时，在独立实例恢复 09 前的备份，用第三轮提交 `f3ebe5f` 核对订单、退款和库存再切换。已有新交易时须另外核对未付预占、已付记录与物流增量。旧版无法区分已取消、待付款与已付款，不能直接用旧应用接入升级后的库。
 
 ### 第三轮回退
 

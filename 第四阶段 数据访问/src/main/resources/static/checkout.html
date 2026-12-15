@@ -6,7 +6,7 @@
     <link rel="stylesheet" href="/shop/catalog.css?v=8">
     <link rel="stylesheet" href="/shop/account.css">
     <link rel="stylesheet" href="/shop/purchase.css">
-    <script type="module" src="/shop/checkout.js?v=3"></script>
+    <script type="module" src="/shop/checkout.js?v=4"></script>
 </head>
 <body>
 <header><div class="mast wrap">
@@ -35,6 +35,7 @@
     <section id="confirm" hidden>
         <h2>商品清单</h2>
         <div id="items"></div>
+        <p class="muted">提交后将预占库存，请在 15 分钟内完成整组模拟付款，超时自动关闭。</p>
         <div class="summary-bar">
             <span id="chosen"></span><span>合计 <strong class="price" id="total"></strong></span>
             <button class="submit" id="submit">确认购买</button>
@@ -47,8 +48,9 @@
         <button class="plain" id="leave" hidden>暂不购买</button>
     </section>
     <section id="success" hidden>
-        <h2>购买成功</h2>
+        <h2 id="result-title">订单已提交</h2>
         <div id="receipt"></div>
+        <a class="submit" id="pay-group" hidden>前往付款</a>
         <a class="back" href="/orders.html">查看我的订单</a>
     </section>
     <p><a class="back" id="return-cart" href="/cart.html" hidden>返回购物车</a></p>

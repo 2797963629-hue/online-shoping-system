@@ -1,4 +1,5 @@
 [hidden] { display:none !important; }
+#pay-group:not([hidden]) { display:inline-flex; align-items:center; margin:1rem 1.25rem 0 0; }
 main { max-width:1250px; overflow-wrap:anywhere; }
 main .hero { border-bottom:2px solid var(--ink); }
 .back,.plain { color:var(--accent); font-weight:600; }

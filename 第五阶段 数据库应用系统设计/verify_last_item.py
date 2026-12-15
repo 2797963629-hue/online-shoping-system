@@ -16,6 +16,9 @@ class Session:
         self.client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
         self.check("/api/session", {"loginName": user, "password": "ShopLab2026!"})
 
+    def pay(self, group_id):
+        self.check(f"/api/me/groups/{group_id}/pay", {}, "PUT")
+
     def delivery(self):
         path = "/api/me/addresses"
         addresses = self.check(path)
@@ -77,6 +80,7 @@ def verify(port):
     for buyer, (status, body) in zip(buyers, results):
         orders = [o for o in buyer.check("/api/me/orders") if o["productName"] == name]
         if status == 200:
+            buyer.pay(body["groupId"])
             detail = f"成交，订单号 {body['orderId']}"
             correct &= (len(orders) == 1 and orders[0]["orderId"] == body["orderId"]
                         and orders[0]["quantity"] == 1 and orders[0]["orderAmount"] == 1)

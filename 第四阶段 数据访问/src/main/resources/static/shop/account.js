@@ -170,7 +170,7 @@ function refundPanel(order) {
     return details;
 }
 
-function showOrders(orders) {
+function showOrders(orders, singleOrder, clockOffset) {
     if (!orders.length) {
         const panel = el('div', undefined, 'notice');
         const link = el('a', '浏览商品', 'action');
@@ -180,13 +180,24 @@ function showOrders(orders) {
         return;
     }
     const list = el('div');
+    const pending = new Map();
     for (const order of orders) {
+        if (order.payStatus !== 'UNPAID') continue;
+        if (!pending.has(order.groupId)) pending.set(order.groupId, []);
+        pending.get(order.groupId).push(order);
+    }
+    for (const order of orders) {
+        if (pending.has(order.groupId) && !singleOrder) {
+            list.append(orderFlow.payment(pending.get(order.groupId), load, clockOffset));
+            pending.delete(order.groupId);
+        }
         const row = el('article', undefined, 'order-row');
         const meta = el('div', undefined, 'order-meta');
         meta.append(el('strong', order.shopName), el('span', '订单号 ' + order.orderId), el('time', order.createdAt.replace('T', ' ').slice(0, 19)));
         const item = el('div');
         const group = el('a', '结算组 ' + order.groupId + (order.source === 'LEGACY' ? ' · 历史成交' : ' · 查看同组订单'));
         group.href = '/orders.html?groupId=' + order.groupId;
+        if (singleOrder && order.payStatus === 'UNPAID') group.textContent = '查看整组并付款';
         meta.append(group);
         for (const line of order.items) {
             item.append(el('h2', line.productName), el('p', '成交单价 ' + money.format(line.salePrice) + ' × ' +
@@ -195,7 +206,9 @@ function showOrders(orders) {
         if (order.recipient) item.append(el('p', '收货人 ' + order.recipient + '　' + order.phone + '　' + order.location));
         const amount = el('div', undefined, 'order-amount');
         amount.append(el('span', '订单金额'), el('strong', money.format(order.orderAmount), 'price'));
-        row.append(meta, item, amount, refundPanel(order));
+        amount.append(el('strong', orderFlow.labels[order.orderStatus], 'order-state'));
+        row.append(meta, item, amount, orderFlow.details(order, false, load));
+        if (order.refundStatus || ['LEGACY','TO_SHIP'].includes(order.orderStatus)) row.append(refundPanel(order));
         list.append(row);
     }
     content.replaceChildren(el('p', '共 ' + orders.length + ' 笔订单'), list);
@@ -216,7 +229,8 @@ async function load() {
         const data = await response.json();
         if (request !== generation) return;
         if (viewingOrders) {
-            showOrders(data);
+            const serverTime = Date.parse(response.headers.get('Date'));
+            showOrders(data, Boolean(orderId), serverTime ? serverTime - Date.now() : 0);
             const search = document.getElementById('order-filter').content.cloneNode(true);
             search.querySelector('input').value = orderId || '';
             if (orderId && !data.length) content.querySelector('p').textContent = '没有找到这笔订单。';

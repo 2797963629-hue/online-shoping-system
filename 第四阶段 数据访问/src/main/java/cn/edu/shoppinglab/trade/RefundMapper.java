@@ -12,9 +12,6 @@ public interface RefundMapper {
                        String rejectionReason) {}
     record Line(long productId, int quantity) {}
 
-    @Select("SELECT order_id FROM sales_order WHERE order_id=#{id} AND user_id=#{user} FOR UPDATE")
-    Long lockOwnedOrder(long id, long user);
-
     @Select("SELECT status FROM order_refund WHERE order_id=#{id}")
     String status(long id);
 

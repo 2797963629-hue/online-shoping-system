@@ -36,8 +36,14 @@ public class InventoryService {
 
     @Transactional
     public void trade(long shop, long id, long actor, long orderId, int delta) {
-        record(shop, id, actor, delta < 0 ? "SALE" : "REFUND", lock(shop, id), delta,
-               delta < 0 ? "订单成交" : "退款通过", orderId, null);
+        record(shop, id, actor, delta < 0 ? "RESERVE" : "REFUND", lock(shop, id), delta,
+               delta < 0 ? "下单预占" : "退款通过", orderId, null);
+    }
+
+    @Transactional
+    public void release(long shop, long id, Long actor, long orderId, int quantity) {
+        record(shop, id, actor, "RELEASE", lock(shop, id), quantity,
+               actor == null ? "超时释放" : "取消释放", orderId, null);
     }
 
     private int lock(long shop, long id) {
@@ -46,10 +52,12 @@ public class InventoryService {
         return qty;
     }
 
-    private void record(long shop, long id, long actor, String type, int before, int delta,
+    private void record(long shop, long id, Long actor, String type, int before, int delta,
                         String reason, Long orderId, String key) {
         long after = (long) before + delta;
-        if (after < 0 || after > Integer.MAX_VALUE)
+        // 补货和退款要为仍可能取消的预占库存留出空间。
+        long held = delta > 0 && !type.equals("RELEASE") ? ledger.reserved(id) : 0;
+        if (after < 0 || after + held > Integer.MAX_VALUE)
             throw new ShopInput(HttpStatus.CONFLICT, "调整后的库存超出允许范围。");
         if (ledger.update(shop, id, (int) after) != 1)
             throw new ShopInput(HttpStatus.CONFLICT, "库存更新失败。");

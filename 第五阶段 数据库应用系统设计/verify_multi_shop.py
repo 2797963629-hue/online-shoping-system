@@ -78,6 +78,7 @@ def verify(port):
     receipts = parallel(lambda: customer.check('/api/orders', original),
                         lambda: customer.check('/api/orders', original))
     assert receipts[0] == receipts[1]
+    customer.pay(receipts[0]['groupId'])
     order = str(receipts[0]['orderId'])
     assert seller.check(catalog)['products'][0]['stockQty'] == 3
     assert len(customer.check('/api/me/orders?orderId=' + order)) == 1

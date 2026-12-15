@@ -24,7 +24,7 @@ public class CheckoutController {
     public record Purchase(UUID requestId, Long productId, BigDecimal quantity, BigDecimal confirmedPrice,
                            Long expectedUserId, Long addressId, Long revision) {}
     public record Receipt(long orderId, long productId, long quantity, BigDecimal salePrice,
-                          BigDecimal orderAmount, long groupId) {}
+                          BigDecimal orderAmount, long groupId, String payStatus) {}
 
     @PostMapping(value="/api/orders", consumes="application/json")
     public Receipt purchase(@RequestBody Purchase p, HttpServletRequest request) {
@@ -32,7 +32,7 @@ public class CheckoutController {
         var input = new CheckoutService.Request(p.requestId(), p.expectedUserId(), p.addressId(), p.revision(), List.of(line));
         var order = checkout.purchase(access.requireRole(request, "customer"), input, false).orders().getFirst();
         return new Receipt(order.orderId(), line.productId(), order.quantity(), order.salePrice(),
-                           order.orderAmount(), order.groupId());
+                           order.orderAmount(), order.groupId(), order.payStatus());
     }
 
     @PostMapping(value="/api/checkouts", consumes="application/json")

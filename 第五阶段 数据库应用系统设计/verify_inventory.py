@@ -58,6 +58,7 @@ def verify(port):
     receipt = buyer.check('/api/orders', order)
     assert buyer.check('/api/orders', order) == receipt
     assert item()['stockQty'] == 3
+    buyer.pay(receipt['groupId'])
     oid = str(receipt['orderId'])
     buyer.check('/api/me/orders/' + oid + '/refund', {'reason': '库存验收'}, 'PUT')
     for _ in range(2):
@@ -65,13 +66,13 @@ def verify(port):
     owner.check(stock, dict(requestId=str(uuid4()), delta=-1))
     rows = owner.check(logs)[::-1]
     assert [(r['changeType'], r['beforeQty'], r['delta'], r['afterQty']) for r in rows] == [
-        ('MANUAL', 0, 5, 5), ('SALE', 5, -2, 3), ('REFUND', 3, 2, 5), ('MANUAL', 5, -1, 4)]
+        ('MANUAL', 0, 5, 5), ('RESERVE', 5, -2, 3), ('REFUND', 3, 2, 5), ('MANUAL', 5, -1, 4)]
     assert rows[0]['requestId'] == change['requestId']
     assert rows[1]['orderId'] == rows[2]['orderId'] == receipt['orderId']
     assert rows[1]['loginName'] == buyer.user and rows[2]['loginName'] == owner.user
     assert owner.check(logs + '&before=' + str(rows[1]['logId'])) == rows[:1]
     assert item()['stockQty'] == 4
-    print('通过：商品', pid, '库存 0 → 5 → 3 → 5 → 4，销售与退款各一笔，流水可追溯')
+    print('通过：商品', pid, '库存 0 → 5 → 3 → 5 → 4，预占与退款各一笔，流水可追溯')
 
 
 if __name__ == '__main__':
