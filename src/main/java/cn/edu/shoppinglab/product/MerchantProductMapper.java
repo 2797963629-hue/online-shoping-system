@@ -7,9 +7,24 @@ import org.apache.ibatis.annotations.*;
 @Mapper
 public interface MerchantProductMapper {
     record Item(long productId, String productName, long categoryId, BigDecimal unitPrice, int stockQty, int isActive, int blocked,
-                long editVersion, boolean hasImage) {}
-    @Select("SELECT product_id, product_name, category_id, unit_price, stock_qty, is_active, blocked, edit_version, image_data IS NOT NULL AS has_image FROM product WHERE shop_id=#{shopId} ORDER BY product_id")
+                long editVersion, boolean hasImage, ProductStatus status, String blockReason) {}
+
+    @Select("""
+        SELECT p.product_id,p.product_name,p.category_id,p.unit_price,p.stock_qty,p.is_active,p.blocked,p.edit_version,
+               p.image_data IS NOT NULL AS has_image,
+        """ + ProductStatus.EXPRESSION + """
+               AS status,IF(p.blocked=1,(
+                   SELECT IF(action_type='PRODUCT_BLOCK',reason,NULL) FROM admin_action_log
+                   WHERE product_id=p.product_id ORDER BY log_id DESC LIMIT 1),NULL) AS block_reason
+        FROM product p JOIN shop s ON s.shop_id=p.shop_id WHERE p.shop_id=#{shopId} ORDER BY p.product_id
+        """)
     List<Item> products(long shopId);
+
+    @Select("""
+        SELECT IF(action_type='SHOP_PAUSE',reason,NULL) FROM admin_action_log
+        WHERE shop_id=#{shopId} AND product_id IS NULL ORDER BY log_id DESC LIMIT 1
+        """)
+    String pauseReason(long shopId);
 
     @Insert("""
         INSERT INTO product(shop_id, product_name, category_id, unit_price, stock_qty, is_active, image_data)

@@ -41,11 +41,11 @@ public class ShopService {
     }
 
     @Transactional
-    public void review(long admin, long id, Review review) {
+    public ShopMapper.Application review(long admin, long id, Review review) {
         if (review.decision() == null) throw new BusinessException(HttpStatus.BAD_REQUEST, "请选择审核结果。");
         var application = shops.lockApplication(id);
         if (application == null) throw new BusinessException(HttpStatus.NOT_FOUND, "申请不存在。");
-        if (application.status().equals(review.decision().name())) return;
+        if (application.status().equals(review.decision().name())) return null;
         if (!application.status().equals("PENDING"))
             throw new BusinessException(HttpStatus.CONFLICT, "申请已处理，请刷新。");
         String reason = null;
@@ -60,5 +60,6 @@ public class ShopService {
             reason = required(review.rejectionReason(), 200, "拒绝原因");
         }
         shops.review(id, admin, review.decision().name(), reason);
+        return application;
     }
 }

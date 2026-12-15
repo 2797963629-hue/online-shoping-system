@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>平台后台 · 日用小铺</title>
     <link rel="stylesheet" href="/assets/css/common.css">
-<link rel="stylesheet" href="/assets/css/product.css">
+    <link rel="stylesheet" href="/assets/css/product.css">
     <link rel="stylesheet" href="/assets/css/account.css">
-    <link rel="stylesheet" href="/assets/css/merchant.css">
-    <script src="/assets/js/admin/admin-dashboard.js" defer></script>
+    <link rel="stylesheet" href="/assets/css/admin.css">
+    <script src="/assets/js/common/product-status.js" defer></script>
+    <script src="/assets/js/admin/admin-dashboard.js?v=10" defer></script>
 </head>
 <body>
 <header><div class="mast wrap">
@@ -19,25 +20,75 @@
     </nav>
 </div></header>
 <main class="wrap">
-    <section class="hero"><h1>平台后台</h1><button class="action" id="refresh">刷新数据</button></section>
+    <section class="hero">
+        <h1>平台后台</h1>
+        <button class="action" id="refresh">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M20 10a8.2 8.2 0 1 0-.8 6M20 4v6h-6"/>
+            </svg>刷新数据
+        </button>
+    </section>
     <p id="message" role="status">正在读取…</p>
     <a id="login" href="/profile.html" hidden>前往个人信息登录</a>
     <div id="platform" hidden>
         <nav class="work-tabs" aria-label="平台功能">
             <a href="#applications">入驻审核</a><a href="#shops">店铺管理</a>
-            <a href="#products">商品监管</a><a href="#categories">商品分类</a>
+            <a href="#products">商品监管</a><a href="#categories">商品分类</a><a href="#logs">操作日志</a>
         </nav>
-        <section id="applications" data-tab></section>
-        <section id="shops" data-tab hidden></section>
-        <section id="products" data-tab hidden></section>
+        <section id="applications" data-tab hidden></section>
+        <section id="shops" data-tab hidden>
+            <form class="filters" id="shop-filter" role="search" aria-label="查找店铺">
+                <input type="search" name="keyword" placeholder="店铺名称、编号或店主账号" aria-label="店铺名称、编号或店主账号">
+                <select name="enabled" aria-label="营业状态">
+                    <option value="">全部营业状态</option><option value="1">营业中</option><option value="0">已暂停</option>
+                </select>
+                <button class="submit">搜索</button><button type="reset" class="action">重置</button>
+            </form>
+            <div id="shop-list"></div>
+        </section>
+        <section id="products" data-tab hidden>
+            <form class="filters" id="product-filter" role="search" aria-label="查找商品">
+                <input type="search" name="keyword" maxlength="120" placeholder="商品名称或编号" aria-label="商品名称或编号">
+                <select name="shopId" aria-label="所属店铺"></select>
+                <select name="categoryId" aria-label="商品分类"></select>
+                <select name="status" aria-label="商品状态"></select>
+                <button class="submit">搜索</button><button type="reset" class="action">重置</button>
+            </form>
+            <div id="product-list"></div>
+        </section>
         <section id="categories" data-tab hidden>
-            <form id="category" class="login-form">
-                <label>分类名称<input name="name" maxlength="80" required></label>
+            <form id="category" class="filters">
+                <input name="name" aria-label="分类名称" placeholder="输入新分类名称" maxlength="80" required>
                 <button class="submit">添加分类</button>
             </form>
-            <p id="category-list"></p>
+            <div id="category-list"></div>
+        </section>
+        <section id="logs" data-tab hidden>
+            <form id="log-filter" class="filters">
+                <select name="action" aria-label="操作类型"></select>
+                <button type="reset" class="action">重置</button>
+            </form>
+            <div id="log-list"></div>
         </section>
     </div>
 </main>
+<dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-head"><h2 id="detail-title"></h2><button type="button" aria-label="关闭">×</button></div>
+    <div id="detail-body"></div>
+</dialog>
+<dialog id="decision" aria-labelledby="decision-title">
+    <form id="decision-form">
+        <h2 id="decision-title"></h2>
+        <p id="subject"></p>
+        <p id="effect"></p>
+        <label for="reason" id="reason-label"></label>
+        <textarea id="reason" rows="3" maxlength="200"></textarea>
+        <p role="alert" id="decision-error"></p>
+        <div class="choices">
+            <button class="action" id="cancel" type="button">取消</button>
+            <button class="submit" id="confirm" type="submit">确认</button>
+        </div>
+    </form>
+</dialog>
 </body>
 </html>

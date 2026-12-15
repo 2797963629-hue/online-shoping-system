@@ -6,10 +6,11 @@
 
 | 当前情况 | 操作 |
 | --- | --- |
-| 已完成 09，升级后仍在使用 | 本次代码整理无需重新建库。执行 [当前库核验](verification/verify_current_schema.sql) 即可 |
+| 已完成 09 | 只执行 [10 平台监管](migrations/10_admin_moderation.sql)，补齐日志表权限后重启应用 |
+| 已完成 10 | 执行 [当前库核验](verification/verify_current_schema.sql) 即可 |
 | 全新实验实例或空库 | 执行一次 [shopping_lab_full.sql](init/shopping_lab_full.sql)，再核验 |
 | 已有旧版数据 | 停止写入并备份表、数据及视图，按下表补齐缺少的迁移，再核验 |
-| 从头复现第三阶段实验 | 在另一个空实例按 [01 建表](init/01_schema.sql) → [02 样例](init/02_seed.sql) → [03 查询](verification/03_verify.sql) → [04 约束](verification/04_constraints.sql) 执行，然后按顺序完成 05 到 09 |
+| 从头复现第三阶段实验 | 在另一个空实例按 [01 建表](init/01_schema.sql) → [02 样例](init/02_seed.sql) → [03 查询](verification/03_verify.sql) → [04 约束](verification/04_constraints.sql) 执行，然后按顺序完成 05 到 10 |
 
 整库脚本直接创建当前表、索引、约束、视图及演示数据。成功会返回 `INITIALIZED`。库中已有表或视图时返回 `SKIPPED_NONEMPTY`，跳过建表和写入。若此前建库中途中断，应先核对对象和报错，跳过提示不能证明库完整。不要在升级后的库执行 01 或 02，03、04 的预期只适用于早期五表结构。
 
@@ -22,6 +23,7 @@
 | [07_inventory.sql](migrations/07_inventory.sql) | 图片、编辑版本与库存流水，`stock_mismatches` 应为 0 |
 | [08_checkout.sql](migrations/08_checkout.sql) | 地址、购物车、结算组与拆单，订单异常、孤立结算组及库存差异均为 0 |
 | [09_fulfillment.sql](migrations/09_fulfillment.sql) | 付款、超时、物流和订单状态日志，支付、订单及库存异常均为 0 |
+| [10_admin_moderation.sql](migrations/10_admin_moderation.sql) | 只新增平台操作日志表，可重复运行。历史状态保留，早期未记录的原因显示为“此前未记录原因” |
 
 06 会将旧商品和订单归入“日用小铺”，并建立演示店主 `shop_owner`。若已有同名普通顾客，先在 06 的本地副本中统一替换为未占用的登录名。08、09 需核对脚本首尾的订单数、明细总额和退款金额，09 还需核对库存合计。旧成交保留原有记录，避免二次扣减。出现差异时保持停写，参考[回退指南](../docs/guides/rollback.md)。
 
@@ -29,7 +31,7 @@
 
 运行 [verify_current_schema.sql](verification/verify_current_schema.sql)。该脚本只读取元数据和业务数据。
 
-1. 第一组结果依次应为 17 张 InnoDB 表、2 个视图和 3 个履约字段。若缺少字段，在 DataGrip 中刷新数据源并核实迁移执行记录。
+1. 第一组结果依次应为 18 张 InnoDB 表、2 个视图和 3 个履约字段。若缺少字段，在 DataGrip 中刷新数据源并核实迁移执行记录。
 2. 第二组核对库存流水、店铺归属、孤立结算组、支付、订单状态和退款，六列都应为 0。
 3. 第三组显示实际业务汇总。刚初始化的样例有 8 件商品、7 件在售、3 笔历史订单，明细总额 123.30 元，库存合计 106 件。产生交易后这些数字会变化。
 
@@ -40,7 +42,7 @@
 | 操作 | 对象 |
 | --- | --- |
 | SELECT | 全部业务表和两个视图 |
-| INSERT | `stock_log`、`user_account`、`user_role`、`category`、`order_item`、`payment_record`、`shipment`、`order_status_log` |
+| INSERT | `stock_log`、`user_account`、`user_role`、`category`、`order_item`、`payment_record`、`shipment`、`order_status_log`、`admin_action_log` |
 | INSERT、UPDATE | `product`、`shop`、`shop_application`、`order_refund`、`checkout_group`、`sales_order` |
 | INSERT、UPDATE、DELETE | `cart_item`、`user_address` |
 

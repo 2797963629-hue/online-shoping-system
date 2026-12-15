@@ -9,7 +9,6 @@ public interface ShopMapper {
     record Store(long shopId, long ownerId, String shopName, String introduction, int enabled, String loginName) {}
     record Application(long applicationId, long applicantId, String loginName, String shopName,
                        String introduction, String status, LocalDateTime requestedAt, String rejectionReason) {}
-    record Listing(long productId, String productName, String shopName, int blocked) {}
 
     String STORES = """
         SELECT s.shop_id, s.owner_id, s.shop_name, s.introduction, s.enabled, u.login_name
@@ -24,9 +23,6 @@ public interface ShopMapper {
 
     @Select(STORES + " WHERE s.owner_id=#{owner}")
     Store owned(long owner);
-
-    @Select(STORES + " ORDER BY s.shop_id")
-    List<Store> stores();
 
     @Select(APPLICATIONS + " WHERE a.applicant_id=#{user} ORDER BY a.application_id DESC LIMIT 1")
     Application latest(long user);
@@ -63,16 +59,4 @@ public interface ShopMapper {
             reviewed_at=CURRENT_TIMESTAMP(6), rejection_reason=#{reason} WHERE application_id=#{id}
         """)
     void review(long id, long admin, String status, String reason);
-
-    @Select("""
-        SELECT p.product_id,p.product_name,s.shop_name,p.blocked FROM product p
-        JOIN shop s ON s.shop_id=p.shop_id ORDER BY p.product_id
-        """)
-    List<Listing> listings();
-
-    @Update("UPDATE product SET blocked=#{blocked} WHERE product_id=#{id}")
-    int moderate(long id, boolean blocked);
-
-    @Update("UPDATE shop SET enabled=#{enabled} WHERE shop_id=#{id}")
-    int enable(long id, boolean enabled);
 }

@@ -36,3 +36,4 @@ main a:not(.brand) { color: var(--accent); text-underline-offset: .2em; }
 #refunds { margin: 2.5rem 0; }
 button:disabled { opacity: .58; cursor: wait; }
 @media (max-width:650px) { .admin-tools { grid-template-columns: 1fr; gap:.5rem; } }
+.moderation-note { color: var(--accent); overflow-wrap: anywhere; margin: .5rem 0 1rem; }

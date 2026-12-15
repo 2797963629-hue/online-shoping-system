@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="/assets/css/product.css"><link rel="stylesheet" href="/assets/css/account.css">
     <link rel="stylesheet" href="/assets/css/merchant.css"><link rel="stylesheet" href="/assets/css/fulfillment.css">
     <script src="/assets/js/common/fulfillment.js" defer></script>
-    <script src="/assets/js/merchant/merchant-dashboard.js" defer></script>
+    <script src="/assets/js/common/product-status.js" defer></script>
+    <script src="/assets/js/merchant/merchant-dashboard.js?v=10" defer></script>
 </head>
 <body>
 <header><div class="mast wrap">
@@ -19,6 +20,7 @@
 <a href="/profile.html" id="login" hidden>前往个人信息登录</a>
 <div id="manage" hidden>
 <h2 id="store-name"></h2>
+<p id="pause-reason" class="moderation-note" hidden></p>
 <nav class="work-tabs" aria-label="商家功能">
     <a href="#products">本店商品</a><a href="#inventory">库存流水</a><a href="#sales">本店订单</a><a href="#refunds">退款审核</a>
 </nav>
@@ -71,7 +73,7 @@
     </form>
 </article></template>
 <template id="item"><article class="manage-row">
-    <div class="item-info"><img hidden alt="" loading="lazy"><div><h3></h3><p class="metadata"></p></div></div>
+    <div class="item-info"><img hidden alt="" loading="lazy"><div><h3></h3><p class="metadata"></p><p class="moderation-note" hidden></p></div></div>
     <div class="manage-actions"><button type="button" class="action edit">编辑资料</button><button class="action visibility" type="button"></button></div>
     <form class="adjust"><label>库存调整量<input type="number" name="delta" step="1" required placeholder="如 5 或 -2"></label><label>原因（选填）<input name="reason" maxlength="200" placeholder="补货或盘减"></label>
         <button class="action">调整</button>

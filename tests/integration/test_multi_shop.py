@@ -79,13 +79,13 @@ def verify(port):
 
     product_path = '/products/' + str(product_id)
     moderation = '/api/admin/products/' + str(product_id) + '/moderation'
-    admin.check(moderation, {'blocked': True}, 'PUT')
+    admin.check(moderation, {'blocked': True, 'reason': '商品资料待复核'}, 'PUT')
     seller.check(path + '/visibility', {'active': True}, 'PUT')
     assert customer.send(product_path)[0] == 404
     assert customer.send('/api/orders', purchase())[0] == 409
     admin.check(moderation, {'blocked': False}, 'PUT')
     shop_path = '/api/admin/shops/' + str(own['shop']['shopId'])
-    admin.check(shop_path, {'enabled': False}, 'PUT')
+    admin.check(shop_path, {'enabled': False, 'reason': '店铺资料待复核'}, 'PUT')
     assert customer.send(product_path)[0] == 404
     assert customer.send('/api/orders', purchase())[0] == 409
     customer.check('/api/me/orders/' + order + '/refund', {'reason': '验收退款'}, 'PUT')

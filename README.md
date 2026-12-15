@@ -18,8 +18,8 @@
 
 ## 启动应用
 
-1. 已经执行过 09 的实验库可直接继续使用。新实例运行 [整库脚本](database/init/shopping_lab_full.sql)。旧库先按[数据库说明](database/README.md)备份、升级并核对权限。
-2. 在 DataGrip 中运行 [当前库核验](database/verification/verify_current_schema.sql)，确认表、视图和履约字段数量分别为 17、2、3，六项异常数均为 0。
+1. 已执行 09 的实验库先运行 [10 平台操作日志](database/migrations/10_admin_moderation.sql)，为应用账号补齐新表的 SELECT 和 INSERT 权限。新实例运行 [整库脚本](database/init/shopping_lab_full.sql)。旧库先按[数据库说明](database/README.md)备份、升级并核对权限。
+2. 在 DataGrip 中运行 [当前库核验](database/verification/verify_current_schema.sql)，确认表、视图和履约字段数量分别为 18、2、3，六项异常数均为 0。
 3. 用 IntelliJ IDEA 打开仓库根目录的 [pom.xml](pom.xml)，选择 JDK 21。配置 `SHOP_DB_USER` 和 `SHOP_DB_PASSWORD` 后运行 `ShoppingLabApplication`。默认连接本机 MySQL 3306，其他地址可设置 `SHOP_DB_URL`。
 4. 也可以在仓库根目录用 PowerShell 启动，按提示输入数据库账号和密码。服务启动后访问 [商品目录](http://127.0.0.1:8080/shop.html)。
 
@@ -34,8 +34,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
 | 角色 | 入口 | 验收操作 |
 | --- | --- | --- |
 | 顾客 buyer_lin、buyer_zhou 或新注册账号 | [个人信息](http://127.0.0.1:8080/profile.html) | 申请开店、刷新进度、重新申请。按订单号查询本人订单。 |
-| 平台管理员 shop_admin | [平台后台](http://127.0.0.1:8080/admin.html) | 同意开店或填写拒绝原因，管理营业状态、监管下架及全站分类。 |
+| 平台管理员 shop_admin | [平台后台](http://127.0.0.1:8080/admin.html) | 审批入驻、管理店铺、按店或全站监管商品、维护分类和查看操作日志。 |
 | 演示店主 shop_owner 或新获批顾客 | [商家工作台](http://127.0.0.1:8080/merchant.html) | 维护本店商品、调整库存、查本店订单和审核退款，点“切换到顾客端”到其他店购物。 |
+
+## 平台监管与开发计划
+
+[第四轮补充操作指南及后续范围](docs/development/admin-moderation.md) · [店铺管理](http://127.0.0.1:8080/admin.html#shops) · [商品监管](http://127.0.0.1:8080/admin.html#products) · [操作日志](http://127.0.0.1:8080/admin.html#logs)
+
+售后按单店整单处理。后续计划以本轮修订为准，原始 Word 方案保留用于查阅。
 
 ## 集成测试
 

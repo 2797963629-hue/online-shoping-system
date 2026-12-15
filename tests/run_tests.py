@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 
-SUITES = ("multi_shop", "inventory", "checkout", "fulfillment", "concurrent_purchase")
+SUITES = ("multi_shop", "inventory", "checkout", "fulfillment", "concurrent_purchase", "admin")
 
 
 def main():

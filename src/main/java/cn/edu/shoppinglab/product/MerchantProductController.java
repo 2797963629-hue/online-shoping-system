@@ -36,14 +36,15 @@ public class MerchantProductController {
     }
 
     public record Catalog(ShopMapper.Store shop, List<CategoryMapper.Category> categories,
-                          List<MerchantProductMapper.Item> products) {}
+                          List<MerchantProductMapper.Item> products, String pauseReason) {}
 
     public record Product(String productName, Long categoryId, BigDecimal unitPrice, Long editVersion, String imageData) {}
     public record Visibility(Boolean active) {}
 
     @GetMapping("/catalog")
     public Catalog catalog(@ModelAttribute(value="store", binding=false) ShopMapper.Store store) {
-        return new Catalog(store, categories.categories(), catalog.products(store.shopId()));
+        return new Catalog(store, categories.categories(), catalog.products(store.shopId()),
+                store.enabled() == 0 ? catalog.pauseReason(store.shopId()) : null);
     }
 
     @GetMapping("/products/{id}/image")

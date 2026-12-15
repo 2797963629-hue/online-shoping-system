@@ -86,6 +86,9 @@ async function load() {
     $('store-name').textContent = data.shop.shopName + (data.shop.enabled ? '' : '（已暂停营业）');
     if (store && store.shopId !== data.shop.shopId) edit(null);
     store = data.shop;
+    $('pause-reason').hidden = Boolean(store.enabled);
+    $('pause-reason').textContent = store.enabled ? '' :
+        '暂停原因：' + (data.pauseReason || '此前未记录原因') + '　暂停期间请继续处理已有订单和售后。';
     products = data.products;
     const filter = $('log-product');
     const previous = filter.value;
@@ -131,7 +134,10 @@ function row(item) {
     node.querySelector('h3').textContent = item.productName;
     const name = categories.find(c => c.categoryId === item.categoryId)?.categoryName ?? '';
     node.querySelector('.metadata').textContent = name + '　¥' + Number(item.unitPrice).toFixed(2) +
-        '　库存 ' + item.stockQty + ' 件　' + (item.blocked ? '平台已下架' : item.isActive ? '已上架' : '已下架');
+        '　库存 ' + item.stockQty + ' 件　' + productStatusLabels[item.status];
+    const note = node.querySelector('.moderation-note');
+    note.hidden = !item.blocked;
+    note.textContent = item.blocked ? '平台下架原因：' + (item.blockReason || '此前未记录原因') : '';
     const path = 'products/' + item.productId;
     if (item.hasImage) {
         const img = node.querySelector('img');
@@ -234,6 +240,7 @@ let orderGeneration = 0;
 async function loadSales() {
     const generation = ++orderGeneration;
     const list = $('sale-list');
+    list.textContent = '正在查询订单…';
     const id = $('sales-filter').elements.orderId.value;
     try {
         const sales = await request('orders' + (id ? '?orderId=' + encodeURIComponent(id) : ''));
@@ -268,7 +275,9 @@ async function loadSales() {
             row.append(meta, item, total, orderFlow.details(sale, true, loadSales));
             list.append(row);
         }
-    } catch (error) { list.textContent = error.message; }
+    } catch (error) {
+        if (generation === orderGeneration) list.textContent = error.message;
+    }
 }
 $('sales-filter').onsubmit = event => { event.preventDefault(); loadSales(); };
 $('sales-filter').onreset = () => setTimeout(loadSales, 0);

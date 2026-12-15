@@ -1,11 +1,11 @@
--- MySQL 8.4。适用于已升级至 09 的 shopping_lab，整文件只读，不依赖固定样例行数。
+-- MySQL 8.4。适用于已升级至 10 的 shopping_lab，整文件只读，不依赖固定样例行数。
 USE shopping_lab;
 
--- 先看结构。预期分别为 17、2、3。若缺失，先确认数据源及已执行的迁移。
+-- 先看结构。预期分别为 18、2、3。若缺失，先确认数据源及已执行的迁移。
 SELECT COUNT(CASE WHEN table_type='BASE TABLE' AND engine='InnoDB' AND table_name IN
            ('user_account','role','user_role','shop','shop_application','category','product',
             'user_address','cart_item','checkout_group','sales_order','order_item','stock_log',
-            'order_refund','payment_record','shipment','order_status_log') THEN 1 END) AS required_tables,
+            'order_refund','payment_record','shipment','order_status_log','admin_action_log') THEN 1 END) AS required_tables,
        COUNT(CASE WHEN table_type='VIEW' AND table_name IN ('v_active_product','v_order_detail')
            THEN 1 END) AS required_views,
        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
