@@ -1,0 +1,58 @@
+package cn.edu.shoppinglab.trade;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class InventoryService {
+    private final InventoryMapper ledger;
+
+    public InventoryService(InventoryMapper ledger) { this.ledger = ledger; }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void adjust(ShopMapper.Store store, long id, int delta, String key, String reason) {
+        long shop = store.shopId();
+        int before = lock(shop, id);
+        // 同一商品上的重试等待前一次事务完成，再核对原始请求。
+        var prior = ledger.previous(shop, key);
+        if (prior != null) {
+            if (prior.equals(new InventoryMapper.Adjustment(id, delta, reason))) return;
+            throw reused();
+        }
+        try {
+            record(shop, id, store.ownerId(), "MANUAL", before, delta, reason, null, key);
+        } catch (DuplicateKeyException conflict) {
+            // 不同商品并发使用同一个请求号，唯一键冲突后回滚本次改动。
+            throw reused();
+        }
+    }
+
+    private ShopInput reused() {
+        return new ShopInput(HttpStatus.CONFLICT, "此请求号已用于另一笔库存调整。");
+    }
+
+    @Transactional
+    public void trade(long shop, long id, long actor, long orderId, int delta) {
+        record(shop, id, actor, delta < 0 ? "SALE" : "REFUND", lock(shop, id), delta,
+               delta < 0 ? "订单成交" : "退款通过", orderId, null);
+    }
+
+    private int lock(long shop, long id) {
+        Integer qty = ledger.lock(shop, id);
+        if (qty == null) throw new ShopInput(HttpStatus.NOT_FOUND, "商品不存在。");
+        return qty;
+    }
+
+    private void record(long shop, long id, long actor, String type, int before, int delta,
+                        String reason, Long orderId, String key) {
+        long after = (long) before + delta;
+        if (after < 0 || after > Integer.MAX_VALUE)
+            throw new ShopInput(HttpStatus.CONFLICT, "调整后的库存超出允许范围。");
+        if (ledger.update(shop, id, (int) after) != 1)
+            throw new ShopInput(HttpStatus.CONFLICT, "库存更新失败。");
+        ledger.append(shop, id, actor, type, before, delta, (int) after, reason, orderId, key);
+    }
+}

@@ -79,7 +79,8 @@ h1 { font-size: clamp(2.5rem, 4.5vw, 4rem); line-height: 1.1; margin: 0; font-we
 }
 .row:last-child { border-bottom: 1px solid var(--rule); }
 .photo { position: relative; width: 100%; aspect-ratio: 1.98; border-radius: 5px; overflow: hidden; background: #eee; }
-.photo::before {
+.photo > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: white; }
+.photo:empty::before {
     content: ""; position: absolute; left: 0; top: 50%; width: 100%; aspect-ratio: 1.5;
     transform: translateY(-50%); background-image: url("catalog.png?v=3");
     background-size: 300% 300%; background-position: var(--x) var(--y);
@@ -136,7 +137,8 @@ dialog .photo[data-product="1003"], dialog .photo[data-product="1004"] { aspect-
     .tab { padding: 10px 7px; font-size: .93rem; }
     .row { grid-template-columns: 39% minmax(0, 1fr); padding: 14px 0; gap: 8px 15px; }
     .row .photo { grid-row: 1 / 4; aspect-ratio: 1.55; }
-    .row .photo::before { aspect-ratio: 1.5; }
+    .row .photo > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: white; }
+.photo:empty::before { aspect-ratio: 1.5; }
     .row .detail { justify-self: start; grid-column: 2; grid-row: 3; padding: 5px 10px; font-size: .87rem; }
     .row .numbers { display: flex; flex-wrap: wrap; gap: 3px 7px; align-items: baseline; }
     h2 { font-size: 1.2rem; }

@@ -13,7 +13,12 @@ public class CheckoutService {
                            Long expectedUserId) {}
     private final CheckoutMapper orders;
 
-    public CheckoutService(CheckoutMapper orders) { this.orders = orders; }
+    private final InventoryService inventory;
+
+    public CheckoutService(CheckoutMapper orders, InventoryService inventory) {
+        this.orders = orders;
+        this.inventory = inventory;
+    }
 
     // A retry waiting on the same request must see the first transaction’s committed receipt.
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -45,7 +50,7 @@ public class CheckoutService {
             throw new ShopInput(HttpStatus.CONFLICT, "售价已调整，请核对最新价格后重新确认。");
         if (offer.stockQty() < quantity)
             throw new ShopInput(HttpStatus.CONFLICT, "库存不足，请调整购买数量。");
-        orders.deduct(input.productId(), quantity);
+        inventory.trade(shopId, input.productId(), userId, id, -quantity);
         orders.addItem(id, input.productId(), quantity, offer.unitPrice());
         return new CheckoutMapper.Receipt(id, input.productId(), quantity, offer.unitPrice(),
                 offer.unitPrice().multiply(BigDecimal.valueOf(quantity)));

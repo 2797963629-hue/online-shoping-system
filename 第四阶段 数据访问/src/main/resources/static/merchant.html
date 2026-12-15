@@ -4,7 +4,7 @@
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>商家工作台 · 日用小铺</title>
     <link rel="stylesheet" href="/shop/catalog.css?v=4"><link rel="stylesheet" href="/shop/account.css">
-    <link rel="stylesheet" href="/shop/trade.css"><script src="/shop/manage.js" defer></script>
+    <link rel="stylesheet" href="/shop/trade.css?v=2"><script src="/shop/manage.js?v=2" defer></script>
 </head>
 <body>
 <header><div class="mast wrap">
@@ -17,7 +17,7 @@
 <div id="manage" hidden>
 <h2 id="store-name"></h2>
 <nav class="work-tabs" aria-label="商家功能">
-    <a href="#products">本店商品</a><a href="#sales">本店订单</a><a href="#refunds">退款审核</a>
+    <a href="#products">本店商品</a><a href="#inventory">库存流水</a><a href="#sales">本店订单</a><a href="#refunds">退款审核</a>
 </nav>
 <section id="products" data-tab>
 <details id="editor"><summary>新增或编辑商品</summary>
@@ -26,10 +26,24 @@
     <label>商品名称<input name="productName" maxlength="120" required></label>
     <label>所属分类<select name="categoryId" required></select></label>
     <label>单价（元）<input name="unitPrice" type="number" min="0" max="9999999999.99" step="0.01" required></label>
+    <label>商品图片（选填）<input id="picture" type="file" accept="image/png,image/jpeg"></label>
+    <small>JPG 或 PNG，最大 2 MB，单边不超过 4096 像素，总计不超过 1200 万像素。</small>
+    <div id="preview-box" hidden><img id="preview" alt="商品图片预览"><button type="button" id="remove-image" class="action">移除图片</button></div>
+    <p role="alert" id="edit-error"></p>
+    <button type="button" id="reload-product" class="action" hidden>重新读取最新资料</button>
     <button class="submit">保存商品</button> <button id="cancel" type="button" class="action" hidden>取消编辑</button>
 </form>
 </details>
 <div id="items"></div>
+</section>
+<section id="inventory" data-tab hidden>
+    <div class="ledger-filter">
+        <label>查看商品 <select id="log-product"></select></label>
+        <button type="button" class="action" id="log-refresh">刷新流水</button>
+    </div>
+    <p role="status" id="log-status"></p>
+    <div id="log-list"></div>
+    <button type="button" class="action" id="log-more" hidden>加载更早记录</button>
 </section>
 <section id="sales" data-tab hidden>
     <form class="order-search" id="sales-filter">
@@ -54,8 +68,11 @@
     </form>
 </article></template>
 <template id="item"><article class="manage-row">
-    <div><h3></h3><p class="metadata"></p></div>
+    <div class="item-info"><img hidden alt="" loading="lazy"><div><h3></h3><p class="metadata"></p></div></div>
     <div class="manage-actions"><button type="button" class="action edit">编辑资料</button><button class="action visibility" type="button"></button></div>
-    <form class="adjust"><label>库存调整量<input type="number" name="delta" step="1" required placeholder="如 5 或 -2"></label><button class="action">调整</button></form>
+    <form class="adjust"><label>库存调整量<input type="number" name="delta" step="1" required placeholder="如 5 或 -2"></label><label>原因（选填）<input name="reason" maxlength="200" placeholder="补货或盘减"></label>
+        <button class="action">调整</button>
+        <small class="stock-result" role="status"></small>
+    </form>
 </article></template>
 </main></body></html>

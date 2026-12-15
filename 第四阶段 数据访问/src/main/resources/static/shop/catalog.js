@@ -24,7 +24,16 @@ async function read(path, signal) {
     if (!response.ok) throw new Error(String(response.status));
     return response.json();
 }
-function photo(node, id) {
+function photo(node, product) {
+    const id = product.productId;
+    if (product.hasImage) {
+        const img = document.createElement('img');
+        img.src = '/products/' + id + '/image?v=' + product.editVersion;
+        img.alt = product.productName;
+        img.loading = 'lazy';
+        node.append(img);
+        return;
+    }
     node.dataset.product = String(id);
     const cell = id >= 1001 && id <= 1008 ? id - 1001 : 8;
     node.style.setProperty('--x', (cell % 3) * 50 + '%');
@@ -63,7 +72,7 @@ function draw() {
     }
     for (const p of rows) {
         const row = byId('row').content.firstElementChild.cloneNode(true);
-        photo(row.querySelector('.photo'), p.productId);
+        photo(row.querySelector('.photo'), p);
         row.querySelector('.category').textContent = p.shopName + ' · ' + p.categoryName;
         row.querySelector('h2').textContent = p.productName;
         row.querySelector('.price').textContent = formatPrice.format(p.unitPrice);
@@ -124,7 +133,7 @@ async function openDetail(id) {
         const p = await read('/products/' + id, request.signal);
         if (request.signal.aborted) return;
         const thumb = element('div', undefined, 'photo');
-        photo(thumb, id);
+        photo(thumb, p);
         title.textContent = p.productName;
         const numbers = element('div', undefined, 'numbers');
         const stock = element('span');

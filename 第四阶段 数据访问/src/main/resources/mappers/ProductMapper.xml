@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.edu.shoppinglab.product.ProductMapper">
     <sql id="productColumns">
-        product_id, product_name, category_id, category_name, unit_price, stock_qty, shop_id, shop_name
+        product_id, product_name, category_id, category_name, unit_price, stock_qty, shop_id, shop_name, edit_version, has_image
     </sql>
 
     <select id="search" resultType="cn.edu.shoppinglab.product.Product">

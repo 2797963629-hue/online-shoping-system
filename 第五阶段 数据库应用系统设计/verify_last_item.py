@@ -46,7 +46,7 @@ def verify(port):
     catalog = merchant.check("/api/merchant/catalog")
     product_id = next(p["productId"] for p in catalog["products"] if p["productName"] == name)
     path = f"/api/merchant/products/{product_id}"
-    merchant.check(path + "/stock", {"delta": 1})
+    merchant.check(path + "/stock", {"delta": 1, "requestId": str(uuid4())})
     merchant.check(path + "/visibility", {"active": True}, "PUT")
     product_path = f"/products/{product_id}"
     stock = merchant.check(product_path)["stockQty"]

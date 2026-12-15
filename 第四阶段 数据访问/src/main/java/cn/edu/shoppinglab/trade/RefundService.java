@@ -8,11 +8,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class RefundService {
     public enum Decision { APPROVED, REJECTED }
     private final RefundMapper refunds;
-    private final ManagementMapper products;
+    private final InventoryService inventory;
 
-    public RefundService(RefundMapper refunds, ManagementMapper products) {
+    public RefundService(RefundMapper refunds, InventoryService inventory) {
         this.refunds = refunds;
-        this.products = products;
+        this.inventory = inventory;
     }
 
     private String reason(String input) {
@@ -42,8 +42,7 @@ public class RefundService {
         if (!status.equals("PENDING")) throw new ShopInput(HttpStatus.CONFLICT, "这笔退款已有审核结果，请刷新查看。");
         if (decision == Decision.APPROVED) {
             var line = refunds.line(orderId);
-            if (products.adjustStock(shopId, line.productId(), line.quantity()) != 1)
-                throw new ShopInput(HttpStatus.CONFLICT, "库存已达上限，退款仍待审核。");
+            inventory.trade(shopId, line.productId(), reviewer, orderId, line.quantity());
         }
         refunds.decide(orderId, reviewer, decision.name(), note);
     }

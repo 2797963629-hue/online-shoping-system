@@ -34,9 +34,6 @@ public interface CheckoutMapper {
         """)
     Offer lockProduct(long id);
 
-    @Update("UPDATE product SET stock_qty = stock_qty - #{quantity} WHERE product_id = #{id}")
-    void deduct(long id, int quantity);
-
     @Insert("""
         INSERT INTO order_item(order_id, product_id, quantity, sale_price)
         VALUES(#{orderId}, #{productId}, #{quantity}, #{price})

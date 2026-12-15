@@ -59,11 +59,13 @@ def verify(port):
     assert len(own['products']) == 1 and own['shop']['shopId'] != first_store
     product_id = own['products'][0]['productId']
     path = products + '/' + str(product_id)
-    seller.check(path + '/stock', {'delta': 5})
+    seller.check(path + '/stock', {'delta': 5, 'requestId': str(uuid4())})
+    history = '/api/merchant/stock-logs?productId=' + str(product_id)
+    assert owner.check(history) == [] and len(seller.check(history)) == 1
     seller.check(path + '/visibility', {'active': True}, 'PUT')
-    assert owner.send(path + '/stock', {'delta': 5})[0] == 404
+    assert owner.send(path + '/stock', {'delta': 5, 'requestId': str(uuid4())})[0] == 404
     assert owner.send(path + '/visibility', {'active': False}, 'PUT')[0] == 404
-    assert owner.send(path, {'productName': '跨店修改', 'unitPrice': 1, 'categoryId': 20}, 'PUT')[0] == 404
+    assert owner.send(path, {'productName': '跨店修改', 'editVersion': 0, 'unitPrice': 1, 'categoryId': 20}, 'PUT')[0] == 404
     assert seller.check('/api/merchant/orders?orderId=5001') == []
     assert seller.send('/api/merchant/refunds/5001', {'decision': 'APPROVED'}, 'PUT')[0] == 404
     print('通过：伪造店铺编号、跨店修改、查单及退款均未越权')

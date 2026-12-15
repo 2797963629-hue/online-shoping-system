@@ -1,6 +1,50 @@
 const $ = id => document.getElementById(id);
 const editor = $('product');
 let editing = null;
+let store;
+let imageData;
+let imageRead = 0;
+let products = [];
+
+function preview(url) {
+    $('preview-box').hidden = !url;
+    $('preview').hidden = !url;
+    if (url) $('preview').src = url;
+    else $('preview').removeAttribute('src');
+}
+
+$('remove-image').onclick = () => {
+    ++imageRead;
+    $('picture').value = '';
+    imageData = '';
+    editor.querySelector('.submit').disabled = false;
+    preview(null);
+};
+
+$('picture').onchange = () => {
+    const file = $('picture').files[0];
+    if (!file) return;
+    const token = ++imageRead;
+    const save = editor.querySelector('.submit');
+    save.disabled = true;
+    $('edit-error').textContent = '';
+    const invalid = () => {
+        if (token !== imageRead) return;
+        $('edit-error').textContent = '请选择不超过 2 MB 的 JPG 或 PNG 图片，或移除图片。';
+        $('preview-box').hidden = false;
+        $('preview').hidden = !$('preview').hasAttribute('src');
+    };
+    if (!['image/jpeg','image/png'].includes(file.type) || file.size > 2097152) return invalid();
+    const reader = new FileReader();
+    reader.onload = () => {
+        if (token !== imageRead) return;
+        imageData = reader.result;
+        preview(imageData);
+        save.disabled = false;
+    };
+    reader.onerror = invalid;
+    reader.readAsDataURL(file);
+};
 let categories = [];
 let busy = false;
 
@@ -14,11 +58,17 @@ async function request(path, method = 'GET', data) {
         throw new Error(response.status === 401 ? '请先登录商家账户。' : '请先在个人信息中申请开店。');
     }
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.detail || '操作失败，请检查数据库连接及写入权限。');
+    throw Object.assign(new Error(error.detail || '操作失败，请检查数据库连接及写入权限。'), {status:response.status});
 }
 
 function edit(item) {
-    editing = item?.productId ?? null;
+    ++imageRead;
+    editing = item;
+    imageData = undefined;
+    $('edit-error').textContent = '';
+    $('reload-product').hidden = true;
+    editor.querySelector('.submit').disabled = false;
+    preview(item?.hasImage ? imageUrl(item) : null);
     $('editor').open = Boolean(item);
     editor.reset();
     $('editor-title').textContent = item ? '编辑商品' : '新增商品';
@@ -34,6 +84,14 @@ $('cancel').onclick = () => edit(null);
 async function load() {
     const data = await request('catalog');
     $('store-name').textContent = data.shop.shopName + (data.shop.enabled ? '' : '（已暂停营业）');
+    if (store && store.shopId !== data.shop.shopId) edit(null);
+    store = data.shop;
+    products = data.products;
+    const filter = $('log-product');
+    const previous = filter.value;
+    filter.replaceChildren(new Option('全部商品', ''), ...products.map(p =>
+        new Option(p.productName + ' · ' + p.productId, p.productId)));
+    if (products.some(p => String(p.productId) === previous)) filter.value = previous;
     categories = data.categories;
     const selected = editor.elements.categoryId.value;
     editor.elements.categoryId.replaceChildren(...categories.map(c => new Option(c.categoryName, c.categoryId)));
@@ -46,13 +104,26 @@ async function load() {
 async function change(button, path, method, data, message, onSuccess) {
     if (busy) return;
     busy = button.disabled = true;
+    const saving = button.classList.contains('submit');
+    const controls = editor.querySelectorAll('input,select,button:not(.submit)');
+    if (saving) controls.forEach(control => control.disabled = true);
     try {
         await request(path, method, data);
         onSuccess?.();
         $('message').textContent = message;
         await load();
-    } catch (error) { $('message').textContent = error.message; }
-    finally { button.disabled = busy = false; }
+    } catch (error) {
+        const msg = error instanceof TypeError ? '网络异常，请刷新核对操作结果。' : error.message;
+        $('message').textContent = msg;
+        if (saving) {
+            $('edit-error').textContent = msg;
+            $('reload-product').hidden = error.status !== 409;
+        }
+    }
+    finally {
+        if (saving) controls.forEach(control => control.disabled = false);
+        button.disabled = busy = false;
+    }
 }
 
 function row(item) {
@@ -62,24 +133,30 @@ function row(item) {
     node.querySelector('.metadata').textContent = name + '　¥' + Number(item.unitPrice).toFixed(2) +
         '　库存 ' + item.stockQty + ' 件　' + (item.blocked ? '平台已下架' : item.isActive ? '已上架' : '已下架');
     const path = 'products/' + item.productId;
-    node.querySelector('.edit').onclick = () => edit(item);
+    if (item.hasImage) {
+        const img = node.querySelector('img');
+        img.src = imageUrl(item);
+        img.hidden = false;
+    }
+    node.querySelector('.edit').onclick = () => { if (!busy) edit(item); };
     const toggle = node.querySelector('.visibility');
     toggle.disabled = Boolean(item.blocked);
     toggle.textContent = item.isActive ? '下架' : '上架';
     toggle.onclick = () => change(toggle, path + '/visibility', 'PUT', {active:!item.isActive}, '商品状态已更新。');
     const stock = node.querySelector('.adjust');
-    stock.onsubmit = event => {
-        event.preventDefault();
-        change(stock.querySelector('button'), path + '/stock', 'POST', {delta:stock.elements.delta.value}, '库存已调整。');
-    };
+    bindStock(stock, path);
     return node;
 }
 
 editor.onsubmit = event => {
     event.preventDefault();
+    if (busy) return;
     const data = Object.fromEntries(new FormData(editor));
     data.categoryId = Number(data.categoryId);
-    change(editor.querySelector('button'), editing ? 'products/' + editing : 'products', editing ? 'PUT' : 'POST',
+    if (editor.querySelector('.submit').disabled) return;
+    data.editVersion = editing?.editVersion;
+    data.imageData = imageData;
+    change(editor.querySelector('.submit'), editing ? 'products/' + editing.productId : 'products', editing ? 'PUT' : 'POST',
         data, editing ? '已保存商品资料。' : '已新增商品，可调整库存后上架。', () => edit(null));
 };
 let refundGeneration = 0;
@@ -182,10 +259,118 @@ $('sales-filter').onreset = () => setTimeout(loadSales, 0);
 
 function showTab() {
     $('message').textContent = '';
-    const tab = ['#sales', '#refunds'].includes(location.hash) ? location.hash : '#products';
+    const tab = ['#sales', '#refunds', '#inventory'].includes(location.hash) ? location.hash : '#products';
     for (const section of document.querySelectorAll('[data-tab]')) section.hidden = '#' + section.id !== tab;
     for (const link of document.querySelectorAll('.work-tabs a')) link.setAttribute('aria-current', link.hash === tab ? 'page' : 'false');
+    if (tab === '#inventory') loadLogs();
     if (tab === '#sales') loadSales();
     if (tab === '#refunds') loadRefunds();
 }
 window.addEventListener('hashchange', showTab);
+
+function imageUrl(item) {
+    return '/api/merchant/products/' + item.productId + '/image?v=' + item.editVersion;
+}
+
+$('reload-product').onclick = async () => {
+    const old = editing;
+    try {
+        await load();
+        if (editing !== old) return;
+        edit(products.find(p => p.productId === old.productId));
+        $('message').textContent = '已读取最新商品资料，请核对价格后重新编辑。';
+    } catch (error) { $('edit-error').textContent = error.message; }
+};
+
+function bindStock(form, path) {
+    const key = 'stock:' + store.ownerId + ':' + store.shopId + ':' + path;
+    const button = form.querySelector('button');
+    const result = form.querySelector('small');
+    const {delta, reason} = form.elements;
+    function render(pending) {
+        delta.readOnly = reason.readOnly = Boolean(pending);
+        button.textContent = pending ? '重试原调整' : '调整';
+        if (pending) {
+            delta.value = pending.delta;
+            reason.value = pending.reason;
+            result.textContent = '未收到确认。重试会沿用原请求号，已入账的调整不会重复执行。';
+        }
+    }
+    try { render(JSON.parse(sessionStorage.getItem(key))); }
+    catch {
+        button.disabled = true;
+        result.textContent = '浏览器无法保存请求号，请允许网站存储后刷新。';
+    }
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (busy) return;
+        if (Number(delta.value) === 0) {
+            result.textContent = '调整量不能为 0。';
+            return;
+        }
+        busy = button.disabled = true;
+        let payload;
+        try {
+            payload = JSON.parse(sessionStorage.getItem(key)) || {
+                delta:delta.value, reason:reason.value.trim(), requestId:crypto.randomUUID()
+            };
+            sessionStorage.setItem(key, JSON.stringify(payload));
+            render(payload);
+            result.textContent = '正在提交…';
+            await request(path + '/stock', 'POST', payload);
+            sessionStorage.removeItem(key);
+            render(null);
+            form.reset();
+            result.textContent = $('message').textContent = '库存已确认，可在库存流水中查看。';
+            try { await load(); }
+            catch { result.textContent = '调整已确认，最新库存读取失败，请刷新。'; }
+        } catch (error) {
+            if (error.status === 400 || error.status === 404 || error.status === 409) {
+                sessionStorage.removeItem(key);
+                render(null);
+                result.textContent = error.message;
+            } else if (payload && delta.readOnly) render(payload);
+            else result.textContent = '无法保存请求号，未发送调整。请使用 localhost 并允许网站存储。';
+        } finally { busy = button.disabled = false; }
+    };
+}
+
+let logGeneration = 0;
+async function loadLogs(before) {
+    const generation = ++logGeneration;
+    const list = $('log-list');
+    const more = $('log-more');
+    const params = new URLSearchParams();
+    if ($('log-product').value) params.set('productId', $('log-product').value);
+    if (before) params.set('before', before);
+    else list.replaceChildren();
+    more.hidden = true;
+    $('log-status').textContent = '正在读取…';
+    try {
+        const rows = await request('stock-logs?' + params);
+        if (generation !== logGeneration) return;
+        const sources = {OPENING:'期初', MANUAL:'手动调整', SALE:'销售', REFUND:'退款回补'};
+        for (const row of rows) {
+            const article = document.createElement('article');
+            const title = document.createElement('h3');
+            title.textContent = row.productName + ' · ' + sources[row.changeType];
+            const amount = document.createElement('strong');
+            amount.textContent = (row.delta > 0 ? '+' : '') + row.delta + ' 件';
+            const info = document.createElement('p');
+            info.append(amount, '　库存 ' + row.beforeQty + ' → ' + row.afterQty + '　' + row.reason);
+            const meta = document.createElement('small');
+            meta.textContent = row.createdAt.replace('T', ' ').slice(0, 19) + ' · ' + (row.loginName || '系统') +
+                (row.orderId ? ' · 订单 ' + row.orderId : row.requestId ? ' · 请求号 ' + row.requestId : '');
+            article.append(title, info, meta);
+            list.append(article);
+        }
+        $('log-status').textContent = list.children.length ? '' : '暂无库存流水。';
+        more.hidden = rows.length < 50;
+        more.onclick = () => loadLogs(rows.at(-1).logId);
+    } catch (error) {
+        if (generation !== logGeneration) return;
+        $('log-status').textContent = '流水读取失败，请重试。';
+        more.hidden = !before;
+    }
+}
+$('log-product').onchange = $('log-refresh').onclick = () => loadLogs();
