@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.address;
 
+import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.common.exception.BusinessException;
 import cn.edu.shoppinglab.common.security.SessionAccess;
 import cn.edu.shoppinglab.common.validation.InputValidator;
@@ -12,11 +13,13 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/me")
 public class AddressController {
+    private final ChangeEvents changes;
     private final SessionAccess access;
     private final AddressMapper addressMapper;
 
     public AddressController(SessionAccess access,
-                             AddressMapper addressMapper) {
+                             AddressMapper addressMapper, ChangeEvents changes) {
+        this.changes = changes;
         this.access = access;
         this.addressMapper = addressMapper;
     }
@@ -52,12 +55,15 @@ public class AddressController {
         if (id == null) addressMapper.addAddress(user, name, phone, location);
         else if (input.revision() == null || addressMapper.editAddress(user,id,input.revision(),name,phone,location) != 1)
             throw stale();
+        changes.profile(user);
     }
 
     @DeleteMapping("/addresses/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(HttpServletRequest request, @PathVariable("id") long id, @RequestParam("revision") long revision) {
-        if (addressMapper.deleteAddress(access.customer(request), id, revision) != 1) throw stale();
+        long user = access.customer(request);
+        if (addressMapper.deleteAddress(user, id, revision) != 1) throw stale();
+        changes.profile(user);
     }
 
     private BusinessException stale() {

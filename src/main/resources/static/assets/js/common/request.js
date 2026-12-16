@@ -28,13 +28,25 @@ export function feedback(error) {
     $('message').textContent = error instanceof TypeError ? '连接失败，请刷新重试。' : error.message;
 }
 
-export async function customer(next) {
-    $('sign-in').href = '/profile.html?' + next;
-    const account = await api('me');
-    if (account.roleCode !== 'customer') throw new Error('请使用顾客账户。');
+export async function customer(fullProfile=false) {
+    const login = $('sign-in');
+    login.href = Gogo.login();
+    let account;
+    try { account = await api('me'); }
+    catch (error) {
+        if (error.status === 401) location.replace(login.href);
+        throw error;
+    }
+    Gogo.storeAccount(account);
+    if (account.roleCode !== 'customer') {
+        if (location.pathname === '/profile.html') location.replace('/admin.html');
+        login.hidden = false;
+        login.textContent = '切换账号';
+        throw new Error('请使用顾客账户。');
+    }
     $('message').textContent = '';
     activeUser = account.userId;
-    return activeUser;
+    return fullProfile ? account : activeUser;
 }
 
 // 返回页面时重新校验会话及待确认请求，避免沿用前一账号的缓存。

@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.refund;
 
+import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.common.exception.BusinessException;
 import cn.edu.shoppinglab.inventory.InventoryService;
 import cn.edu.shoppinglab.order.mapper.OrderStatusMapper;
@@ -14,13 +15,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(propagation=Propagation.MANDATORY)
 public class AfterSaleService {
+    private final ChangeEvents changes;
     private final OrderStatusMapper flow;
     private final ReturnMapper returns;
     private final OrderStatusService orders;
     private final InventoryService inventory;
 
     public AfterSaleService(OrderStatusMapper flow, ReturnMapper returns, OrderStatusService orders,
-                            InventoryService inventory) {
+                            InventoryService inventory, ChangeEvents changes) {
+        this.changes = changes;
         this.flow = flow;
         this.returns = returns;
         this.orders = orders;
@@ -46,6 +49,9 @@ public class AfterSaleService {
                 inventory.trade(shop, item.productId(), actor, order, item.quantity());
         }
     }
+
+    void orderChanged(long order) { changes.order(order, false); }
+    void disputeChanged(long order) { changes.order(order, true); }
 
     static void requireKey(String key) {
         try {

@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.shop;
 
+import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.common.exception.BusinessException;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -12,9 +13,11 @@ public class ShopService {
     public enum Decision { APPROVED, REJECTED }
     public record Form(UUID requestId, String shopName, String introduction) {}
     public record Review(Decision decision, String rejectionReason) {}
+    private final ChangeEvents changes;
     private final ShopMapper shops;
 
-    public ShopService(ShopMapper shops) {
+    public ShopService(ShopMapper shops, ChangeEvents changes) {
+        this.changes = changes;
         this.shops = shops;
     }
 
@@ -38,6 +41,7 @@ public class ShopService {
             throw new BusinessException(HttpStatus.CONFLICT, "已有待审核申请，请刷新查看进度。");
         if (shops.nameTaken(name)) throw new BusinessException(HttpStatus.CONFLICT, "店铺名称已被使用。");
         shops.apply(user, form.requestId().toString(), name, intro);
+        changes.application(user);
     }
 
     @Transactional
@@ -60,6 +64,7 @@ public class ShopService {
             reason = required(review.rejectionReason(), 200, "拒绝原因");
         }
         shops.review(id, admin, review.decision().name(), reason);
+        changes.application(application.applicantId());
         return application;
     }
 }

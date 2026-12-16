@@ -1,0 +1,91 @@
+/* 仅作用于消息组件，顾客和两个后台共用。 */
+.gg-inbox {
+    --gg-border:#ebe9e7;--gg-muted:#736e6a;--gg-pad:clamp(16px,1.65vw,28px);
+    position:relative;display:grid;grid-template-columns:clamp(280px,30%,365px) minmax(0,1fr);
+    height:var(--inbox-height,clamp(490px,100dvh - 216px,800px));overflow:hidden;
+    border:1px solid #e6e4e1;border-radius:18px;background:white;box-shadow:0 3px 12px #39230b04;
+    line-height:1.5;font-size:clamp(15px,1.12vw,18px);color:#211f1d;overflow-wrap:anywhere
+}
+.gg-inbox :is(.gg-conversations,.gg-thread,.gg-list,.gg-feed,.gg-identity,.gg-summary,.gg-line) { min-width:0;min-height:0 }
+.gg-inbox button { padding:0;border:0;background:none;line-height:1.4 }
+.gg-inbox button:focus-visible { outline-offset:-3px }
+.gg-inbox h2 { font-size:1.23em;line-height:1.4;margin:0;font-weight:700 }
+.gg-inbox :is(.gg-list-title,.gg-search,.gg-platform,.gg-line,.gg-conversation,.gg-thread-head,.gg-tools,.gg-ref,.gg-attachment,.gg-resolve,.gg-new) {
+    display:flex;align-items:center
+}
+.gg-inbox .gg-conversations { display:flex;flex-direction:column;border-right:1px solid var(--gg-border) }
+.gg-inbox .gg-list-title { padding:0 var(--gg-pad);min-height:4.6em;gap:.55em;flex-wrap:wrap }
+.gg-inbox .gg-unread-total { color:var(--accent);font-size:.82em;white-space:nowrap }
+.gg-inbox .gg-platform { margin-left:auto;color:var(--hot);gap:.28em;font-size:.92em;font-weight:600 }
+.gg-inbox .gg-search { gap:.6em;margin:0 var(--gg-pad) 1em;background:#f5f5f5;color:#797774;border:1px solid transparent;border-radius:10px;padding:.58em .8em }
+.gg-inbox .gg-search:focus-within { border-color:var(--accent);background:white }
+.gg-inbox .gg-search input { padding:0;height:auto;width:100%;min-width:0;font-size:.93em;background:none;outline:none;border:0;color:var(--ink) }
+.gg-inbox :is(.gg-list,.gg-feed) { overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#d8d5d2 transparent }
+.gg-inbox .gg-list { padding:0 .65em .65em }
+.gg-inbox .gg-conversation { width:100%;text-align:left;gap:.8em;padding:1em .76em;border-radius:12px;min-height:5em }
+.gg-inbox .gg-conversation:hover { background:#f6f6f6 }
+.gg-inbox .gg-conversation[aria-current=true] { background:#fff0e8 }
+.gg-inbox .gg-avatar { display:grid;place-items:center;flex:none;width:2.8em;aspect-ratio:1;background:#fff0e6;color:var(--accent);border-radius:50% }
+.gg-inbox [aria-current=true] .gg-avatar { background:white }
+.gg-inbox .gg-service { background:#e8f1ff;color:#2a69b6 }
+.gg-inbox .gg-avatar .icon { width:1.58em;height:1.58em }
+.gg-inbox .gg-summary { flex:1;display:grid;gap:.32em }
+.gg-inbox .gg-line { gap:.4em }
+.gg-inbox :is(.gg-line strong,.gg-preview,.gg-identity h2) { white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+.gg-inbox .gg-line time { margin-left:auto;font-size:.77em;color:var(--gg-muted);white-space:nowrap }
+.gg-inbox .gg-preview { font-size:.9em;color:var(--gg-muted) }
+.gg-inbox .gg-unread { margin-left:auto;min-width:1.6em;text-align:center;border-radius:20px;background:var(--orange);color:white;font:700 .76em/1.6 Arial;padding-inline:.38em }
+.gg-inbox .gg-done { font-size:.78em;color:#177449;border-radius:5px;background:#e0f5e8;padding:.08em .43em;white-space:nowrap }
+.gg-inbox .gg-thread { position:relative;display:flex;flex-direction:column }
+.gg-inbox .gg-thread-head { min-height:4.6em;gap:1em;padding:.7em var(--gg-pad);border-bottom:1px solid var(--gg-border);flex:none }
+.gg-inbox .gg-identity { margin-right:auto }
+.gg-inbox .gg-identity span { display:block;margin-top:.16em;color:var(--gg-muted);font-size:.82em }
+.gg-inbox .gg-thread-head :is(.gg-ref,.gg-resolve) { flex:none;font-size:.9em;gap:.35em }
+.gg-inbox .gg-resolve { color:var(--hot);padding:.52em .92em;border-radius:.6em;border:1px solid #f5b89d }
+.gg-inbox .gg-resolve:hover { background:#fff1eb }
+.gg-inbox .gg-welcome { display:grid;place-content:center;justify-items:center;gap:1em;color:var(--gg-muted);background:#fafafa }
+.gg-inbox .gg-welcome .icon { height:3em;width:3em;color:#ee6c39 }
+.gg-inbox .gg-feed { flex:1;background:#f8f8f8;padding:1em var(--gg-pad);overflow-anchor:none }
+.gg-inbox .gg-feed:focus-visible { outline-offset:-3px }
+.gg-inbox .gg-note { color:var(--gg-muted);font-size:.92em;text-align:center;margin:2em 1em }
+.gg-inbox .gg-older { display:block;margin:0 auto .8em;padding:.33em .9em;color:var(--gg-muted);font-size:.85em }
+.gg-inbox .gg-message { display:flex;flex-direction:column;align-items:flex-start;gap:.35em }
+.gg-inbox .gg-message + .gg-message { margin-top:1em }
+.gg-inbox .gg-mine { align-items:flex-end }
+.gg-inbox .gg-message time { font-size:.8em;color:var(--gg-muted) }
+.gg-inbox .gg-bubble { max-width:min(78%,38em);background:white;border:1px solid #ece9e6;border-radius:4px 15px 15px;padding:.68em 1em }
+.gg-inbox .gg-mine .gg-bubble { border-radius:15px 4px 15px 15px;background:#ffe7d9;border-color:#ffe1cd }
+.gg-inbox .gg-bubble p { margin:0;line-height:1.65;white-space:pre-wrap;word-break:break-word }
+.gg-inbox .gg-context { min-width:0;font-size:.92em }
+.gg-inbox .gg-bubble .gg-context { border-bottom:1px solid #4f331422;padding-bottom:.62em;margin-bottom:.52em }
+.gg-inbox .gg-ref { gap:.6em;font-weight:600 }
+.gg-inbox .gg-ref small { margin-left:auto;font-weight:400 }
+.gg-inbox .gg-context a+a { margin-top:.48em }
+.gg-inbox .gg-context .icon:last-child { margin-left:auto;width:1em }
+.gg-inbox :is(a.gg-ref,.gg-platform,.gg-older):hover { color:var(--hot);text-decoration:underline }
+.gg-inbox .gg-attachment { gap:.8em;color:var(--hot);padding:.52em .76em;background:#fff5ee;border-radius:9px;margin-bottom:.6em;max-height:5em;overflow:auto }
+.gg-inbox .gg-attachment>span { flex:none;font-size:.83em }
+.gg-inbox .gg-attachment .gg-context { flex:1 }
+.gg-inbox .gg-new { position:absolute;bottom:42%;right:var(--gg-pad);gap:.3em;background:white;border-radius:20px;box-shadow:0 2px 10px #2914031c;color:var(--hot);padding:.55em 1em;font-size:.85em }
+.gg-inbox .gg-composer { margin:0;padding:1em var(--gg-pad);border-top:1px solid var(--gg-border) }
+.gg-inbox .gg-composer:focus-within { border-color:#fdab87 }
+.gg-inbox .gg-composer textarea { display:block;width:100%;resize:none;padding:0;margin:0;background:none;border:0;font:inherit;color:var(--ink);outline:none;min-height:3.6em }
+.gg-inbox .gg-tools { gap:1em;color:var(--gg-muted);font-size:.83em;justify-content:flex-end;margin-top:.6em }
+.gg-inbox .gg-shortcut { margin-right:auto }
+.gg-inbox .gg-send { min-width:6em;color:white;background:var(--gradient);padding:.55em 1.6em;border-radius:9px;font-size:1.18em;font-weight:600 }
+.gg-inbox .gg-send:hover:not(:disabled) { background:#d83b04 }
+.gg-inbox .gg-feedback { margin:.5em 0 0;color:#b63609;font-size:.86em }
+.gg-inbox .gg-feedback:empty { display:none }
+.gg-inbox .gg-notice { position:absolute;top:10px;left:50%;transform:translateX(-50%);border-radius:10px;padding:.68em 1.2em;color:#8b2c0e;background:#fff0e6;box-shadow:0 3px 14px #371e001a }
+.gg-inbox .gg-retry { color:var(--hot);margin-left:1em;text-decoration:underline }
+@media(max-width:760px) {
+    .gg-inbox { grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);height:max(675px,87dvh) }
+    .gg-inbox .gg-conversations { border-bottom:1px solid var(--gg-border) }
+    .gg-inbox .gg-list-title { min-height:3.4em }
+    .gg-inbox .gg-search { margin-bottom:.5em }
+    .gg-inbox .gg-list { max-height:9em }
+    .gg-inbox .gg-conversation { min-height:4em;padding:.35em .6em }
+    .gg-inbox .gg-shortcut { display:none }
+    .gg-inbox .gg-thread-head { flex-wrap:wrap;gap:.55em }
+    .gg-inbox .gg-notice { width:90% }
+}

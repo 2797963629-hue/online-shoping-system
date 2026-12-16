@@ -1,4 +1,4 @@
--- MySQL 8.4。仅供新建空库使用，相当于依次执行 01、02、05 至 12。
+-- MySQL 8.4。仅供新建空库使用，相当于依次执行 01、02、05 至 13。
 -- 旧库请使用 migrations。整文件运行，已有表或视图时不会导入或覆盖数据。
 CREATE DATABASE IF NOT EXISTS shopping_lab CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE shopping_lab;
@@ -6,7 +6,7 @@ SET NAMES utf8mb4;
 SET SESSION time_zone = '+08:00';
 
 DELIMITER $$
-CREATE PROCEDURE lab_bootstrap_shopping_v12()
+CREATE PROCEDURE lab_bootstrap_shopping_v13()
 SQL SECURITY INVOKER
 bootstrap: BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE()) THEN
@@ -432,6 +432,50 @@ bootstrap: BEGIN
             AND (decision_note IS NULL OR CHAR_LENGTH(TRIM(decision_note))>0))
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+    CREATE TABLE support_conversation (
+        conversation_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        customer_id INT UNSIGNED NOT NULL,
+        channel ENUM('MERCHANT','PLATFORM') NOT NULL,
+        shop_id INT UNSIGNED NULL,
+        platform_customer INT UNSIGNED GENERATED ALWAYS AS
+            (IF(channel='PLATFORM',customer_id,NULL)) STORED,
+        status ENUM('OPEN','RESOLVED') NOT NULL DEFAULT 'OPEN',
+        customer_read_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        service_read_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        PRIMARY KEY (conversation_id),
+        UNIQUE KEY uq_support_customer_shop (customer_id,shop_id),
+        UNIQUE KEY uq_support_platform_customer (platform_customer),
+        KEY ix_support_shop (shop_id,conversation_id),
+        KEY ix_support_channel (channel,conversation_id),
+        CONSTRAINT fk_support_customer FOREIGN KEY (customer_id) REFERENCES user_account(user_id),
+        CONSTRAINT fk_support_shop FOREIGN KEY (shop_id) REFERENCES shop(shop_id),
+        CONSTRAINT ck_support_channel CHECK ((channel='MERCHANT')=(shop_id IS NOT NULL)),
+        CONSTRAINT ck_support_resolved CHECK (channel='PLATFORM' OR status='OPEN')
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+    CREATE TABLE support_message (
+        message_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        conversation_id BIGINT UNSIGNED NOT NULL,
+        sender_id INT UNSIGNED NOT NULL,
+        sender_role ENUM('CUSTOMER','MERCHANT','ADMIN') NOT NULL,
+        request_id BINARY(16) NOT NULL,
+        content VARCHAR(1000) NOT NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        product_id INT UNSIGNED NULL,
+        product_name VARCHAR(120) NULL,
+        order_id BIGINT UNSIGNED NULL,
+        PRIMARY KEY (message_id),
+        UNIQUE KEY uq_support_sender_request (sender_id,request_id),
+        KEY ix_support_history (conversation_id,message_id,sender_role),
+        CONSTRAINT fk_support_conversation FOREIGN KEY (conversation_id) REFERENCES support_conversation(conversation_id),
+        CONSTRAINT fk_support_sender FOREIGN KEY (sender_id) REFERENCES user_account(user_id),
+        CONSTRAINT fk_support_product FOREIGN KEY (product_id) REFERENCES product(product_id),
+        CONSTRAINT fk_support_order FOREIGN KEY (order_id) REFERENCES sales_order(order_id),
+        CONSTRAINT ck_support_text CHECK (CHAR_LENGTH(TRIM(content)) BETWEEN 1 AND 1000),
+        CONSTRAINT ck_support_snapshot CHECK ((product_id IS NULL)=(product_name IS NULL)),
+        CONSTRAINT ck_support_context CHECK (sender_role='CUSTOMER' OR (product_id IS NULL AND order_id IS NULL))
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
     CREATE SQL SECURITY INVOKER VIEW v_refund_settlement AS
     SELECT order_id,refund_amount,reviewed_at AS refunded_at,'DIRECT' AS refund_type
     FROM order_refund WHERE status='APPROVED'
@@ -542,5 +586,5 @@ bootstrap: BEGIN
            (SELECT COUNT(*) FROM sales_order) AS orders_total;
 END$$
 DELIMITER ;
-CALL lab_bootstrap_shopping_v12();
-DROP PROCEDURE lab_bootstrap_shopping_v12;
+CALL lab_bootstrap_shopping_v13();
+DROP PROCEDURE lab_bootstrap_shopping_v13;

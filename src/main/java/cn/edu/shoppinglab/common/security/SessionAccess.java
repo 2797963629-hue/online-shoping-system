@@ -17,17 +17,17 @@ public class SessionAccess {
     }
 
     public long customer(HttpServletRequest request) {
-        long user = requireRole(request, "customer");
-        String expected = request.getHeader("X-Expected-User");
-        if (expected != null && !expected.equals(Long.toString(user)))
-            throw new BusinessException(HttpStatus.FORBIDDEN, "账户已切换，请刷新页面。");
-        return user;
+        return requireRole(request, "customer");
     }
 
     public static long currentUser(HttpServletRequest request) {
         var session = request.getSession(false);
-        if (session != null && session.getAttribute(USER_ID) instanceof Long id) return id;
-        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (session == null || !(session.getAttribute(USER_ID) instanceof Long id))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        String expected = request.getHeader("X-Expected-User");
+        if (expected != null && !expected.equals(id.toString()))
+            throw new BusinessException(HttpStatus.FORBIDDEN, "账户已切换，请刷新页面。");
+        return id;
     }
 
     public long requireRole(HttpServletRequest request, String role) {

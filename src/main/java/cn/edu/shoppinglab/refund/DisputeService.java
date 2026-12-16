@@ -47,6 +47,7 @@ public class DisputeService {
             String expected = kind == Kind.RETURN ? "REJECTED" : "INSPECTION_FAILED";
             changed(disputes.appealReturn(order, input.returnId(), kind, expected, text));
         }
+        sales.disputeChanged(order);
     }
 
     private DisputeMapper.Review lockCase(long id) {
@@ -60,6 +61,7 @@ public class DisputeService {
         String text = required(input.text(), 300, "举证要求");
         if (text.equals(row.proofRequest()) && row.requestedBy() == admin) return;
         changed(disputes.ask(id, admin, text));
+        sales.disputeChanged(row.orderId());
     }
 
     public void submitProof(Long user, Long shop, long order, long id, Proof input) {
@@ -69,6 +71,7 @@ public class DisputeService {
         String text = required(input.text(), 500, "补充凭证");
         if (text.equals(user != null ? row.buyerProof() : row.merchantProof())) return;
         changed(user != null ? disputes.submitBuyer(id, text) : disputes.submitMerchant(id, text));
+        sales.disputeChanged(order);
     }
 
     public void decide(long admin, long id, Map<String,String> input) {
@@ -92,6 +95,7 @@ public class DisputeService {
                    : !(state.equals("SHIPPED") || state.equals("COMPLETED")))
             throw conflict("订单状态已变化，无法执行裁定。");
         changed(disputes.decide(id, admin, decision, note));
+        if (!approve || row.kind() == Kind.RETURN) sales.disputeChanged(row.orderId());
         if (!approve) return;
         // 同意退货只开放寄回。验收争议中的货物未经可售确认，裁定退款也不增加可售库存。
         if (row.kind() == Kind.RETURN) {

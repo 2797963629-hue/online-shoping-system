@@ -1,12 +1,13 @@
--- MySQL 8.4。适用于已升级至 12 的 shopping_lab，整文件只读，不依赖固定样例行数。
+-- MySQL 8.4。适用于已升级至 13 的 shopping_lab，整文件只读，不依赖固定样例行数。
 USE shopping_lab;
 
--- 先看结构。预期分别为 21、3、3。若缺失，先确认数据源及已执行的迁移。
+-- 先看结构。预期分别为 23、3、3。若缺失，先确认数据源及已执行的迁移。
 SELECT COUNT(CASE WHEN table_type='BASE TABLE' AND engine='InnoDB' AND table_name IN
            ('user_account','role','user_role','shop','shop_application','category','product',
             'user_address','cart_item','checkout_group','sales_order','order_item','stock_log',
             'order_refund','payment_record','shipment','order_status_log','admin_action_log',
-            'order_return','after_sale_dispute','shop_return_address') THEN 1 END) AS required_tables,
+            'order_return','after_sale_dispute','shop_return_address',
+            'support_conversation','support_message') THEN 1 END) AS required_tables,
        COUNT(CASE WHEN table_type='VIEW' AND table_name IN ('v_active_product','v_order_detail','v_refund_settlement')
            THEN 1 END) AS required_views,
        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
@@ -87,3 +88,36 @@ SELECT (SELECT COUNT(*) FROM product) AS products,
        (SELECT COUNT(*) FROM sales_order) AS orders_total,
        (SELECT SUM(order_amount) FROM v_order_detail) AS order_lines_amount,
        (SELECT SUM(stock_qty) FROM product) AS total_stock;
+
+-- 客服对账。正常结果四项均为 0。商品改名后仍保留咨询时的名称。
+SELECT
+    (SELECT COUNT(*) FROM support_conversation c LEFT JOIN shop s ON s.shop_id=c.shop_id
+        WHERE (c.channel='MERCHANT')<>(c.shop_id IS NOT NULL) OR s.owner_id=c.customer_id
+           OR (c.channel='MERCHANT' AND c.status<>'OPEN')
+           OR NOT EXISTS (SELECT 1 FROM support_message m WHERE m.conversation_id=c.conversation_id)
+        ) AS invalid_conversations,
+    (SELECT COUNT(*) FROM support_message m JOIN support_conversation c ON c.conversation_id=m.conversation_id
+        LEFT JOIN shop s ON s.shop_id=c.shop_id
+        WHERE (m.sender_role='CUSTOMER' AND m.sender_id<>c.customer_id)
+           OR (m.sender_role='MERCHANT' AND NOT (m.sender_id <=> s.owner_id))
+           OR (m.sender_role='ADMIN' AND c.channel<>'PLATFORM')
+           OR NOT EXISTS (SELECT 1 FROM user_role r
+                WHERE r.user_id=m.sender_id AND r.role_code=LOWER(m.sender_role))
+        ) AS invalid_message_senders,
+    (SELECT COUNT(*) FROM support_message m JOIN support_conversation c ON c.conversation_id=m.conversation_id
+        LEFT JOIN sales_order o ON o.order_id=m.order_id
+        LEFT JOIN product p ON p.product_id=m.product_id
+        WHERE (m.product_id IS NULL)<>(m.product_name IS NULL)
+           OR (m.product_id IS NOT NULL AND NOT (p.shop_id <=> c.shop_id))
+           OR (m.order_id IS NOT NULL AND (o.user_id<>c.customer_id
+                OR (c.channel='MERCHANT' AND o.shop_id<>c.shop_id)))
+           OR (m.order_id IS NOT NULL AND m.product_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM order_item i WHERE i.order_id=m.order_id AND i.product_id=m.product_id))
+           OR (m.sender_role<>'CUSTOMER' AND (m.product_id IS NOT NULL OR m.order_id IS NOT NULL))
+        ) AS invalid_message_contexts,
+    (SELECT COUNT(*) FROM support_conversation c
+        WHERE (c.customer_read_id>0 AND NOT EXISTS (SELECT 1 FROM support_message m
+                WHERE m.conversation_id=c.conversation_id AND m.message_id=c.customer_read_id))
+           OR (c.service_read_id>0 AND NOT EXISTS (SELECT 1 FROM support_message m
+                WHERE m.conversation_id=c.conversation_id AND m.message_id=c.service_read_id))
+        ) AS invalid_read_positions;

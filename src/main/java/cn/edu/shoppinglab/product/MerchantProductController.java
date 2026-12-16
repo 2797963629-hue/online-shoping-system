@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.product;
 
+import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.category.CategoryMapper;
 import cn.edu.shoppinglab.common.exception.BusinessException;
 import cn.edu.shoppinglab.common.security.MerchantAccess;
@@ -12,18 +13,21 @@ import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/merchant")
 public class MerchantProductController {
+    private final ChangeEvents changes;
     private final MerchantAccess access;
     private final MerchantProductMapper catalog;
     private final CategoryMapper categories;
 
     public MerchantProductController(MerchantAccess access,
                                      MerchantProductMapper catalog,
-                                     CategoryMapper categories) {
+                                     CategoryMapper categories, ChangeEvents changes) {
+        this.changes = changes;
         this.access = access;
         this.catalog = catalog;
         this.categories = categories;
@@ -59,6 +63,7 @@ public class MerchantProductController {
         save(store.shopId(), null, input);
     }
 
+    @Transactional
     @PutMapping(value="/products/{id}", consumes="application/json")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void edit(@ModelAttribute(value="store", binding=false) ShopMapper.Store store,
@@ -86,6 +91,8 @@ public class MerchantProductController {
                 checkProduct(shopId, id, 0);
                 throw new BusinessException(HttpStatus.CONFLICT, "商品已被其他页面修改。请重新读取最新资料，核对后再编辑。");
             }
+            if (id == null) changes.draft(shopId);
+            else changes.product(shopId, id, ChangeEvents.ProductChange.EDITED);
         } catch (DataIntegrityViolationException ex) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "商品未保存，请检查分类是否有效。");
         }
@@ -95,11 +102,14 @@ public class MerchantProductController {
         if (changed == 0 && !catalog.exists(shopId, id)) throw new BusinessException(HttpStatus.NOT_FOUND, "商品不存在。");
     }
 
+    @Transactional
     @PutMapping(value="/products/{id}/visibility", consumes="application/json")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void visibility(@ModelAttribute(value="store", binding=false) ShopMapper.Store store,
                            @PathVariable("id") long id, @RequestBody Visibility input) {
         if (input.active() == null) throw new BusinessException(HttpStatus.BAD_REQUEST, "请选择上下架状态。");
-        checkProduct(store.shopId(), id, catalog.publish(store.shopId(), id, input.active()));
+        int changed = catalog.publish(store.shopId(), id, input.active());
+        checkProduct(store.shopId(), id, changed);
+        if (changed == 1) changes.product(store.shopId(), id, ChangeEvents.ProductChange.VISIBILITY);
     }
 }

@@ -35,8 +35,12 @@ function badge(text, tone) {
     return el('span', text, 'badge ' + tone);
 }
 
-function options(select, label, pairs) {
-    select.replaceChildren(new Option(label, ''), ...pairs.map(([key, value]) => new Option(value, key)));
+function options(select, label, pairs, live=false) {
+    return DeskLive.render(select,pairs,live,() => {
+        const previous = select.value;
+        select.replaceChildren(new Option(label, ''), ...pairs.map(([key, value]) => new Option(value, key)));
+        if (previous && pairs.some(([key]) => String(key) === previous)) select.value = previous;
+    });
 }
 
 function titleCell(name, id) {
@@ -45,15 +49,14 @@ function titleCell(name, id) {
     return cell;
 }
 
-async function request(path, method = 'GET', data) {
-    const response = await fetch('/api/admin/' + path, {
-        method, cache:'no-store', headers:data ? {'Content-Type':'application/json'} : {}, body:JSON.stringify(data)
+const liveDesk = DeskLive.connect('admin',$('platform'),() => saving || $('detail').open || $('decision').open);
+const request = liveDesk.track(async (path, method = 'GET', data) => {
+    const response = await fetch(path === 'identity' ? '/api/me' : '/api/admin/' + path, {
+        method, cache:'no-store', headers:{...liveDesk.headers(),...(data ? {'Content-Type':'application/json'} : {})},
+        body:JSON.stringify(data)
     });
     if ([401,403].includes(response.status)) {
-        $('platform').hidden = true;
-        $('login').hidden = false;
-        $('detail').close();
-        $('decision').close();
+        liveDesk.deny(response.status);
         dashboard = null;
         throw new Error('请使用平台管理员账号登录。');
     }
@@ -62,7 +65,7 @@ async function request(path, method = 'GET', data) {
         throw new Error(problem.detail || '操作失败，请刷新后重试。');
     }
     if (method === 'GET') return response.json();
-}
+});
 
 // 链接携带筛选和页码，从店铺进入商品监管后可用浏览器后退回到原列表。
 function go(tab, filters={}, replace=false) {
@@ -71,33 +74,16 @@ function go(tab, filters={}, replace=false) {
     const hash = '#' + tab + (params.size ? '?' + params : '');
     const switching = route()[0] !== tab;
     if (location.hash !== hash) history[replace ? 'replaceState' : 'pushState'](null, '', hash);
+    if (switching) window.scrollTo(0,0);
     render(switching);
 }
 
 function route() {
     const [tab, query] = location.hash.slice(1).split('?');
-    return [tabs.find(t => t.id === tab)?.id || 'applications', new URLSearchParams(query)];
+    return [tabs.find(t => t.id === tab)?.id || 'overview', new URLSearchParams(query)];
 }
 
-function table(headers, rows) {
-    const grid = el('table');
-    const header = grid.createTHead().insertRow();
-    for (const label of headers) {
-        const th = el('th', label);
-        th.scope = 'col';
-        header.append(th);
-    }
-    const body = grid.createTBody();
-    for (const row of rows) {
-        const tr = body.insertRow();
-        row.forEach((value, i) => {
-            const td = tr.insertCell();
-            td.dataset.label = headers[i];
-            td.append(value);
-        });
-    }
-    return grid;
-}
+const table = Desk.table;
 
 function listing(id, title, headers, rows, total, page, filters) {
     const holder = $(id);
@@ -224,20 +210,7 @@ function productDetail(p) {
 }
 
 function photo(p) {
-    const box = el('div',null,'photo');
-    if (p.hasImage) {
-        const img = el('img');
-        img.alt = p.productName;
-        img.loading = 'lazy';
-        img.src = '/api/admin/products/' + p.productId + '/image';
-        box.append(img);
-    } else {
-        box.dataset.product = p.productId;
-        const index = p.productId >= 1001 && p.productId <= 1008 ? p.productId-1001 : 8;
-        box.style.setProperty('--x', (index%3)*50 + '%');
-        box.style.setProperty('--y', Math.floor(index/3)*50 + '%');
-    }
-    return box;
+    return Gogo.picture(p,'/api/admin/products/' + p.productId + '/image');
 }
 
 function productList(result, params) {
@@ -282,12 +255,16 @@ function applicationRow(a) {
     return item;
 }
 
+function productChoices(live) {
+    const fields = forms.products.elements;
+    const shops = options(fields.shopId,'全部店铺',dashboard.shops.map(s=>[s.shopId,s.shopName]),live);
+    const categories = options(fields.categoryId,'全部分类',dashboard.categories.map(c=>[c.categoryId,c.categoryName]),live);
+    if (shops === false || categories === false) return false;
+}
 function fillFilters(tab, params) {
     if (tab === 'products') {
-        const form = forms.products;
-        options(form.elements.shopId,'全部店铺',dashboard.shops.map(s=>[s.shopId,s.shopName]));
-        options(form.elements.categoryId,'全部分类',dashboard.categories.map(c=>[c.categoryId,c.categoryName]));
-        options(form.elements.status,'全部商品状态',Object.entries(productStatusLabels));
+        productChoices(false);
+        options(forms.products.elements.status,'全部商品状态',Object.entries(productStatusLabels));
     }
     if (tab === 'logs') options(forms.logs.elements.namedItem('action'),'全部操作',Object.entries(actions));
     for (const field of forms[tab]?.elements || []) {
@@ -295,55 +272,240 @@ function fillFilters(tab, params) {
     }
 }
 
-async function render(refresh=false, message='') {
-    const current = ++sequence;
-    const [tab, params] = route();
+// 保留当前队列和标签节点。只有正在查看争议时才获取争议详情。
+let inboxView;
+function inbox(data) {
+    const bar = el('div',null,'queue-tabs');
+    const box = Desk.panel(bar,'#applications','查看全部');
+    box.classList.add('inbox');
+    const list = el('div');
+    list.setAttribute('aria-live','polite');
+    box.append(list);
+    const entries = button('入驻审核', () => select(false),'');
+    const appeals = button('售后争议', () => select(true),'');
+    entries.append(el('span',data.pendingApplicationCount));
+    appeals.append(el('span',data.pendingDisputeCount));
+    bar.append(entries,appeals);
+    const view = {entries,appeals,list,disputes:false};
+    inboxView = view;
+    let generation = 0;
+    async function select(disputes) {
+        const current = ++generation;
+        view.disputes = disputes;
+        entries.setAttribute('aria-pressed',String(!disputes));
+        appeals.setAttribute('aria-pressed',String(disputes));
+        box.querySelector('.more').href = disputes ? '#disputes' : '#applications';
+        DeskLive.forget(list);
+        list.replaceChildren(Desk.empty('正在读取…'));
+        try {
+            const rows = disputes ? await request('disputes') : dashboard.applications;
+            if (current === generation && inboxView === view) renderInbox(rows,false);
+        } catch {
+            if (current === generation) list.replaceChildren(Desk.empty('读取失败，请刷新重试。'));
+        }
+    }
+    select(false);
+    return box;
+}
+
+function renderInbox(rows,live) {
+    const {disputes,list} = inboxView;
+    const tab = disputes ? 'disputes' : 'applications';
+    const pending = rows.filter(row => row.status === 'PENDING').slice(0,3);
+    return DeskLive.render(list,[disputes,pending],live,() => {
+        const display = pending.map(row => {
+            const cell = el('div',row.shopName,'pending-shop');
+            cell.prepend(Desk.disc(disputes ? 'scale' : 'shop','amber'));
+            const key = disputes ? 'disputeId' : 'applicationId';
+            const action = Gogo.link('#' + tab + '?' + key + '=' + row[key],disputes ? '去处理' : '去审核',null,'outline-link');
+            const applicant = el('span',row.loginName,'applicant-name');
+            applicant.title = row.loginName || '';
+            return [cell,disputes ? row.orderId : applicant,Desk.stamp(row.requestedAt),action];
+        });
+        const headers = disputes ? ['相关店铺','订单号','介入时间','操作'] : ['申请店铺','申请人','申请时间','操作'];
+        list.replaceChildren(display.length ? table(headers,display) :
+            Desk.empty(disputes ? '暂无待处理争议。' : '暂无待审核申请。'));
+    });
+}
+
+function ranking(shops) {
+    const panel = Desk.panel('店铺净销售额','#statistics','销售统计','累计');
+    if (!shops.length) {
+        panel.append(Desk.empty('暂无店铺数据。'));
+        return panel;
+    }
+    const chart = el('div',null,'ranking');
+    const peak = Math.max(0,...shops.map(s => s.netSales));
+    for (const shop of shops) {
+        const row = el('div',null,'rank-row');
+        const track = el('span',null,'track');
+        const fill = el('i');
+        fill.style.width = (peak > 0 ? Math.max(0,shop.netSales) / peak * 100 : 0) + '%';
+        track.append(fill);
+        const money = Desk.money(shop.netSales).replace(/\.00$/,'');
+        row.append(Gogo.link('#products?shopId=' + shop.shopId,shop.shopName),track,el('b',money));
+        chart.append(row);
+    }
+    panel.append(chart);
+    return panel;
+}
+
+function recentLogs(logs) {
+    const panel = Desk.panel('近期操作','#logs','全部日志');
+    panel.classList.add('activity');
+    const rows = logs.map(entry => {
+        const action = entry.actionType;
+        const tone = ['PRODUCT_BLOCK','SHOP_PAUSE','APPLICATION_REJECT'].includes(action) ? 'negative' :
+            action === 'CATEGORY_CREATE' ? '' : 'positive';
+        return [Desk.stamp(entry.createdAt),entry.loginName,el('span',actions[action] || action,'log-label ' + tone),
+            entry.targetName,entry.reason || '—'];
+    });
+    panel.append(rows.length ? table(['操作时间','管理员','操作类型','操作对象','原因或备注'],rows) :
+        Desk.empty('暂无操作记录。'));
+    return panel;
+}
+
+function overview(data,live,disputes) {
+    const root = $('overview');
+    if (!live || !inboxView) {
+        const pair = el('div',null,'overview-pair');
+        pair.append(inbox(data),el('section'));
+        root.replaceChildren(el('div'),pair,el('section'));
+        live = false;
+    }
+    const pair = root.children[1];
+    const counts = [data.pendingApplicationCount,data.pendingDisputeCount,data.enabledShopCount,data.onSaleCount];
+    const metrics = DeskLive.render(root.firstElementChild,counts,live,() => {
+        const cards = Desk.metrics([
+            ['待审入驻',data.pendingApplicationCount,'applications','orange','#applications?status=PENDING'],
+            ['待处理争议',data.pendingDisputeCount,'scale','red','#disputes?status=PENDING'],
+            ['营业中店铺',data.enabledShopCount,'shop','blue','#shops?enabled=1'],
+            ['在售商品',data.onSaleCount,'box','green','#products?status=ON_SALE']
+        ],'admin-cards');
+        root.firstElementChild.className = cards.className;
+        root.firstElementChild.replaceChildren(...cards.children);
+        inboxView.entries.lastElementChild.textContent = data.pendingApplicationCount;
+        inboxView.appeals.lastElementChild.textContent = data.pendingDisputeCount;
+    });
+    const rows = inboxView.disputes ? disputes : dashboard.applications;
+    const queue = live && rows ? renderInbox(rows,true) : undefined;
+    const chart = DeskLive.render(pair.lastElementChild,data.topShops,live,() => {
+        const panel = ranking(data.topShops);
+        pair.lastElementChild.className = panel.className;
+        pair.lastElementChild.replaceChildren(...panel.children);
+    });
+    const logs = DeskLive.render(root.lastElementChild,data.recentLogs,live,() => {
+        const panel = recentLogs(data.recentLogs);
+        root.lastElementChild.className = panel.className;
+        root.lastElementChild.replaceChildren(...panel.children);
+    });
+    if ([metrics,queue,chart,logs].includes(false)) return false;
+}
+
+function selectCases(tab,params,rows) {
+    const orderId = params.get('orderId');
+    if (tab === 'disputes' && /^\d+$/.test(orderId || '')) {
+        if (!$(tab).querySelector('.active-filter')) $(tab).prepend(Desk.filterLabel(tab,'订单 ' + orderId + ' 的争议'));
+        return rows.filter(row => String(row.orderId) === orderId);
+    }
+    const key = tab === 'applications' ? 'applicationId' : 'disputeId';
+    const value = params.get(key);
+    if (value) {
+        if (!$(tab).querySelector('.active-filter')) $(tab).prepend(Desk.filterLabel(tab,(tab === 'applications' ? '入驻申请 ' : '售后争议 ') + value));
+        return rows.filter(r => String(r[key]) === value);
+    }
+    if (params.get('status') === 'PENDING') {
+        if (!$(tab).querySelector('.active-filter')) $(tab).prepend(Desk.filterLabel(tab,tab === 'applications' ? '待审入驻' : '待处理争议'));
+        return rows.filter(r => r.status === 'PENDING');
+    }
+    return rows;
+}
+
+const holders = {overview:'overview',shops:'shop-list',products:'product-list',logs:'log-list',
+    applications:'applications',categories:'category-list',disputes:'disputes',statistics:'statistics',messages:'messages'};
+
+function activeView() {
+    const [tab,params] = route();
     const page = Math.max(1,parseInt(params.get('page'),10) || 1);
-    const holder = {shops:'shop-list',products:'product-list',logs:'log-list',applications:'applications',categories:'category-list',disputes:'disputes',statistics:'statistics'}[tab];
+    let path;
+    if (tab === 'products' || tab === 'logs') {
+        const query = new URLSearchParams(params);
+        query.set('page',page);
+        query.set('pageSize',pageSize);
+        path = tab + '?' + query;
+    } else if (['overview','disputes','statistics'].includes(tab)) path = tab;
+    return {tab,params,page,path,holder:$(holders[tab])};
+}
+
+function renderContent(view,data,live,disputes) {
+    const {tab,params,page,holder} = view;
+    // 最后一页清空时列表会回退页码。先等用户提交筛选，避免回退覆盖尚未提交的查询。
+    if (live && page > 1 && forms[tab] && [...forms[tab].elements].some(field =>
+        field.name && (field === document.activeElement || field.value !== (params.get(field.name) || '')))) return false;
+    if (tab === 'overview') return overview(data,live,disputes);
+    if (tab === 'disputes') {
+        let cases = holder.querySelector('.dispute-list');
+        if (!cases) {
+            cases = el('div',null,'dispute-list');
+            holder.replaceChildren(cases);
+        }
+        const rows = selectCases(tab,params,data);
+        return DeskLive.queue(cases,rows,true,() => render(true,'已更新争议记录。'),null,live);
+    }
+    const value = {shops:dashboard.shops,categories:dashboard.categories,applications:dashboard.applications}[tab] ?? data;
+    return DeskLive.render(holder,[location.hash,value],live,() => {
+        if (tab === 'shops') shopList(params,page);
+        if (tab === 'categories') {
+            const rows = dashboard.categories.map(c => [c.categoryId,c.categoryName]);
+            holder.replaceChildren(table(['分类编号','分类名称'],rows));
+        }
+        if (tab === 'applications') {
+            holder.replaceChildren();
+            const cards = selectCases(tab,params,dashboard.applications).map(applicationRow);
+            holder.append(...(cards.length ? cards : [el('p','暂无匹配的入驻申请。','empty')]));
+        }
+        if (tab === 'statistics') afterSale.statistics(holder,data,true);
+        if (tab === 'products') productList(data,params);
+        if (tab === 'logs') logList(data);
+    });
+}
+
+async function render(refresh=false, message='') {
+    liveDesk.invalidate();
+    const current = ++sequence;
+    const view = activeView();
+    const {tab,params,holder,path} = view;
     $('message').textContent = '';
     $('detail').close();
     $('decision').close();
-    for (const section of tabs) section.hidden = section.id !== tab;
-    for (const link of document.querySelectorAll('.work-tabs a'))
-        link.setAttribute('aria-current', link.hash === '#' + tab ? 'page' : 'false');
-    $(holder).replaceChildren(el('p','正在读取…','empty'));
+    Desk.activate(tab);
+    inboxView = null;
+    if (tab !== 'messages') liveDesk.leaveMessages();
+    if (tab === 'messages' && dashboard) return liveDesk.openMessages();
+    DeskLive.forget(holder);
+    holder.replaceChildren(el('p','正在读取…','empty'));
     try {
         if (refresh || !dashboard) {
-            const data = await request('platform');
+            const [data,identity] = await Promise.all([request('platform'),!dashboard && request('identity')]);
             if (sequence !== current) return;
+            if (identity) {
+                liveDesk.identify(identity.userId);
+                Desk.account(identity);
+            }
             dashboard = data;
         }
         $('login').hidden = true;
         $('platform').hidden = false;
+        $('account-menu').hidden = false;
+        if (tab === 'messages') return liveDesk.openMessages();
         fillFilters(tab,params);
-        if (tab === 'shops') shopList(params,page);
-        if (tab === 'categories') {
-            const rows = dashboard.categories.map(c => [c.categoryId,c.categoryName]);
-            $(holder).replaceChildren(table(['分类编号','分类名称'],rows));
-        }
-        if (tab === 'applications') {
-            const cards = dashboard.applications.map(applicationRow);
-            $(holder).replaceChildren(...(cards.length ? cards : [el('p','暂无入驻申请。','empty')]));
-        }
-        if (tab === 'disputes' || tab === 'statistics') {
-            const rows = await request(tab);
-            if (sequence !== current) return;
-            if (tab === 'statistics') afterSale.statistics($(holder),rows,true);
-            else afterSale.queue($(holder),rows,true,() => render(true,'已更新争议记录。'));
-        }
-        if (tab === 'products' || tab === 'logs') {
-            const query = new URLSearchParams(params);
-            query.set('page',page);
-            query.set('pageSize',pageSize);
-            const data = await request(tab + '?' + query);
-            if (sequence !== current) return;
-            if (tab === 'products') productList(data,params);
-            else logList(data);
-        }
+        const data = path && await request(path);
+        if (sequence !== current) return;
+        renderContent(view,data,false);
         if (sequence === current) $('message').textContent = message;
     } catch (error) {
         if (sequence !== current) return;
-        $(holder).replaceChildren();
+        holder.replaceChildren();
         $('message').textContent = message + (error instanceof TypeError ? '连接中断，请刷新。' : error.message);
     }
 }
@@ -403,12 +565,41 @@ for (const link of document.querySelectorAll('.work-tabs a')) {
     };
 }
 $('refresh').onclick = () => render(true);
-window.addEventListener('hashchange', () => render(true));
+window.addEventListener('hashchange', () => {
+    window.scrollTo(0,0);
+    render(true);
+});
 window.addEventListener('pageshow', () => render(true));
 window.addEventListener('pagehide', () => {
     ++sequence;
     dashboard = null;
     $('detail').close();
     $('decision').close();
-    $('platform').hidden = true;
+    $('account-menu').hidden = $('platform').hidden = true;
+});
+
+liveDesk.watch(topics => {
+    const view = activeView();
+    const {tab,path} = view;
+    const platform = topics.has('*') || topics.has('platform');
+    const orders = topics.has('*') || topics.has('orders');
+    const products = topics.has('*') || topics.has('products');
+    const relevant = {
+        overview:platform || products || orders,
+        applications:platform, shops:platform || products, categories:platform,
+        products:platform || products, logs:platform, disputes:orders, statistics:orders || platform
+    };
+    if (!relevant[tab]) return;
+    const paths = {
+        platform:(tab === 'shops' || ['categories','applications'].includes(tab) ||
+            (platform && ['overview','products'].includes(tab))) && 'platform',
+        content:path,
+        disputes:tab === 'overview' && inboxView?.disputes && orders && 'disputes'
+    };
+    return {paths,apply(data) {
+        if (data.platform) dashboard = data.platform;
+        const choices = tab === 'products' && data.platform ? productChoices(true) : undefined;
+        const content = renderContent(view,data.content,true,data.disputes);
+        if (choices === false || content === false) return false;
+    }};
 });

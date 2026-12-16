@@ -38,6 +38,7 @@ public class RefundService {
             throw conflict("订单已有退款记录，请刷新进度。");
         }
         changed(refunds.apply(order, key, text));
+        sales.orderChanged(order);
     }
 
     public void withdraw(long user, long order, long id) {
@@ -46,6 +47,7 @@ public class RefundService {
         if (previous == null) throw missing();
         if ("WITHDRAWN".equals(previous)) return;
         changed(refunds.withdraw(id));
+        sales.orderChanged(order);
     }
 
     public void review(long shop, long reviewer, long order, Long id, Decision decision, String rejectionReason) {
@@ -62,5 +64,6 @@ public class RefundService {
         changed(refunds.decide(row.refundId(), reviewer, decision.name(), note));
         if (decision == Decision.APPROVED)
             sales.settle(shop, order, reviewer, state, row.refundAmount(), true);
+        else sales.orderChanged(order);
     }
 }

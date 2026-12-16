@@ -64,7 +64,10 @@ GOODS = '/api/merchant/products'
 
 
 def new_user(port):
-    session = Session(port, 'buyer_lin')
+    return register_user(Session(port, 'buyer_lin'))
+
+
+def register_user(session):
     login = 'test_' + uuid4().hex[:12]
     session.check('/api/accounts', dict(loginName=login, password='ShopLab2026!'))
     session.user = login

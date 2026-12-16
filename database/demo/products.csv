@@ -1,0 +1,101 @@
+dummyjson_id,login_name,category_name,product_name,unit_price,stock_qty
+40,demo_qinghe,生鲜食品,鲜甜红草莓 250g,19.90,46
+30,demo_qinghe,生鲜食品,绿心猕猴桃 6 枚装,16.80,99
+16,demo_qinghe,生鲜食品,脆甜红苹果 1kg,12.80,8
+17,demo_qinghe,生鲜食品,原切西冷牛排 200g,39.90,36
+29,demo_qinghe,生鲜食品,冷藏橙汁 300ml,8.90,50
+23,demo_qinghe,生鲜食品,农场鲜鸡蛋 10 枚装,13.50,9
+31,demo_qinghe,生鲜食品,黄柠檬 4 枚装,9.90,31
+34,demo_qinghe,生鲜食品,雀巢经典速溶黑咖啡 100g,36.90,57
+21,demo_qinghe,生鲜食品,爽脆青黄瓜 500g,5.80,84
+24,demo_qinghe,生鲜食品,冷冻三文鱼切片 250g,46.80,24
+27,demo_qinghe,生鲜食品,百花蜂蜜 500g,32.90,34
+32,demo_qinghe,生鲜食品,玻璃瓶装鲜牛奶 500ml,9.80,27
+33,demo_qinghe,生鲜食品,黑桑葚鲜果 125g,15.90,18
+25,demo_qinghe,生鲜食品,青甜椒 500g,7.50,33
+28,demo_qinghe,生鲜食品,杏仁巧克力冰淇淋 1 杯,22.90,27
+38,demo_qinghe,生鲜食品,东北粳米 2.5kg,29.80,59
+37,demo_qinghe,生鲜食品,紫皮洋葱 500g,4.50,82
+19,demo_qinghe,生鲜食品,冷鲜整鸡 约 1.2kg,45.90,16
+35,demo_qinghe,生鲜食品,黄心土豆 1kg,6.90,13
+20,demo_qinghe,生鲜食品,家用葵花籽油 1L,23.90,10
+46,demo_shiguang,日用百货,圆盆桌面绿植摆件,26.90,59
+68,demo_shiguang,厨房用品,黑色不粘平底煎锅 24cm,89.00,38
+47,demo_shiguang,日用百货,复古暖光床头台灯,129.00,9
+73,demo_shiguang,厨房用品,旋转调料架套装,59.90,79
+52,demo_shiguang,厨房用品,木柄碳钢炒锅 32cm,119.00,40
+45,demo_shiguang,日用百货,铁艺高脚花架绿植组合,79.90,28
+65,demo_shiguang,厨房用品,三层不锈钢提篮饭盒,69.00,24
+54,demo_shiguang,厨房用品,手动柠檬榨汁器,16.90,22
+61,demo_shiguang,厨房用品,樱桃红手持料理棒,139.00,34
+53,demo_shiguang,厨房用品,原木长方形切菜板,36.00,14
+44,demo_shiguang,日用百货,家庭树相框墙组合,65.00,27
+62,demo_shiguang,厨房用品,冰蓝色方格制冰模具,12.90,13
+71,demo_shiguang,厨房用品,玻璃盖双耳不锈钢汤锅,98.00,40
+67,demo_shiguang,厨房用品,树形挂杯沥水架,28.90,48
+56,demo_shiguang,厨房用品,触控面板单灶电磁炉,189.00,21
+49,demo_shiguang,厨房用品,哑光黑挂扣露营杯,24.90,75
+48,demo_shiguang,厨房用品,长柄竹制锅铲,9.90,37
+66,demo_shiguang,厨房用品,白色台式微波炉 20L,359.00,15
+57,demo_shiguang,厨房用品,不锈钢细网滤勺,19.80,85
+50,demo_shiguang,厨房用品,黑柄手动打蛋器,13.90,73
+101,demo_pixel,数码配件,AirPods Max 银色头戴耳机,3499.00,12
+123,demo_pixel,手机电脑,iPhone 13 Pro 远峰蓝,3299.00,8
+103,demo_pixel,数码配件,HomePod mini 智能音箱,649.00,27
+78,demo_pixel,手机电脑,MacBook Pro 14 英寸深空灰,8999.00,6
+107,demo_pixel,数码配件,Beats Flex 颈挂式蓝牙耳机,329.00,50
+159,demo_pixel,手机电脑,iPad mini 6 星光色平板,2699.00,17
+108,demo_pixel,数码配件,iPhone 12 梅紫色硅胶手机壳,69.00,69
+109,demo_pixel,数码配件,桌面手机三脚架,35.90,48
+100,demo_pixel,数码配件,AirPods 真无线蓝牙耳机,799.00,37
+80,demo_pixel,手机电脑,华为 MateBook X Pro 轻薄本,6399.00,5
+105,demo_pixel,数码配件,MagSafe 磁吸充电宝,369.00,1
+106,demo_pixel,数码配件,Apple Watch S4 金色智能手表,999.00,13
+128,demo_pixel,手机电脑,真我 C35 浅绿色智能手机,899.00,28
+110,demo_pixel,数码配件,直播环形补光灯含支架,89.00,58
+79,demo_pixel,手机电脑,华硕灵耀双屏笔记本电脑,7399.00,4
+104,demo_pixel,数码配件,iPhone 充电头与数据线套装,119.00,31
+99,demo_pixel,数码配件,Echo Plus 灰色智能音箱,459.00,21
+160,demo_pixel,手机电脑,三星 Galaxy Tab S8+ 平板,3499.00,12
+111,demo_pixel,数码配件,便携伸缩手机自拍杆,29.90,11
+82,demo_pixel,手机电脑,戴尔 XPS 13 轻薄笔记本电脑,5299.00,7
+140,demo_yuedong,运动装备,室内外训练篮球 7 号,89.00,75
+90,demo_yuedong,运动装备,彪马 Future Rider 休闲鞋,369.00,29
+152,demo_yuedong,运动装备,红框初学者网球拍,159.00,6
+147,demo_yuedong,运动装备,黑白拼色训练足球 5 号,79.90,96
+156,demo_yuedong,运动装备,薄荷绿户外太阳镜,69.90,24
+146,demo_yuedong,运动装备,训练用羽毛球 12 只装,58.00,95
+88,demo_yuedong,运动装备,Air Jordan 1 红黑高帮篮球鞋,899.00,7
+153,demo_yuedong,运动装备,蓝白软式排球 5 号,68.00,42
+139,demo_yuedong,运动装备,棕色棒球接球手套,129.00,22
+151,demo_yuedong,运动装备,高弹训练网球 3 只装,25.90,28
+137,demo_yuedong,运动装备,美式橄榄球训练款,119.00,53
+154,demo_yuedong,运动装备,复古黑框偏光太阳镜,89.90,60
+91,demo_yuedong,运动装备,米白红箭头休闲运动鞋,259.00,17
+141,demo_yuedong,运动装备,加厚篮球框含球网,149.00,43
+148,demo_yuedong,运动装备,高尔夫练习球 6 只装,39.90,84
+89,demo_yuedong,运动装备,耐克绿白棒球钉鞋,449.00,12
+138,demo_yuedong,运动装备,红线缝制硬式棒球,22.00,64
+155,demo_yuedong,运动装备,渐变灰飞行员太阳镜,109.00,1
+149,demo_yuedong,运动装备,高尔夫入门练习铁杆,229.00,30
+144,demo_yuedong,运动装备,带面罩板球运动头盔,199.00,10
+174,demo_huajian,美妆配饰,湖蓝色双提手通勤包,239.00,25
+10,demo_huajian,美妆配饰,古驰 Bloom 花悦女士香水,569.00,19
+184,demo_huajian,美妆配饰,金色龟背叶耳环,39.90,12
+118,demo_huajian,美妆配饰,柑橘香氛泡沫洗手液,32.90,64
+193,demo_huajian,美妆配饰,蓝盘金色钢带腕表,299.00,18
+173,demo_huajian,美妆配饰,焦糖棕手提斜挎包,189.00,39
+6,demo_huajian,美妆配饰,CK One 中性淡香水,199.00,29
+1,demo_huajian,美妆配饰,Essence 浓密卷翘睫毛膏,39.00,49
+175,demo_huajian,美妆配饰,简约奶白色双肩背包,169.00,39
+119,demo_huajian,美妆配饰,玉兰油乳木果滋润沐浴露,49.90,34
+8,demo_huajian,美妆配饰,迪奥真我女士香水,699.00,18
+183,demo_huajian,美妆配饰,薄荷绿棋盘格耳环,29.90,73
+172,demo_huajian,美妆配饰,深海蓝大容量手提包,159.00,26
+5,demo_huajian,美妆配饰,樱桃红亮泽指甲油,19.90,79
+194,demo_huajian,美妆配饰,黑盘银色细钢带腕表,229.00,12
+9,demo_huajian,美妆配饰,杜嘉班纳花漾果香香水,469.00,4
+176,demo_huajian,美妆配饰,经典黑色方形通勤包,199.00,11
+120,demo_huajian,美妆配饰,凡士林男士润肤乳,45.90,55
+93,demo_huajian,美妆配饰,棕色皮带计时腕表,329.00,32
+7,demo_huajian,美妆配饰,香奈儿黑色可可女士香水,899.00,18

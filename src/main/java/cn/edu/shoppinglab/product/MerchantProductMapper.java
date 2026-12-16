@@ -40,7 +40,7 @@ public interface MerchantProductMapper {
     int edit(long shopId, long id, String name, long category, BigDecimal price,
              long version, boolean replaceImage, byte[] image);
 
-    @Update("UPDATE product SET is_active=#{active} WHERE shop_id=#{shopId} AND product_id=#{id}")
+    @Update("UPDATE product SET is_active=#{active} WHERE shop_id=#{shopId} AND product_id=#{id} AND is_active<>#{active}")
     int publish(long shopId, long id, boolean active);
 
     @Select("SELECT image_data FROM product WHERE shop_id=#{shop} AND product_id=#{id}")

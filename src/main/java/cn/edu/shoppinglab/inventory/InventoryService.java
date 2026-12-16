@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.inventory;
 
+import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.common.exception.BusinessException;
 import cn.edu.shoppinglab.shop.ShopMapper;
 import org.springframework.dao.DuplicateKeyException;
@@ -10,9 +11,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class InventoryService {
+    private final ChangeEvents changes;
     private final InventoryMapper ledger;
 
-    public InventoryService(InventoryMapper ledger) { this.ledger = ledger; }
+    public InventoryService(InventoryMapper ledger, ChangeEvents changes) {
+        this.changes = changes;
+        this.ledger = ledger;
+    }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void adjust(ShopMapper.Store store, long id, int delta, String key, String reason) {
@@ -64,5 +69,6 @@ public class InventoryService {
         if (ledger.update(shop, id, (int) after) != 1)
             throw new BusinessException(HttpStatus.CONFLICT, "库存更新失败。");
         ledger.append(shop, id, actor, type, before, delta, (int) after, reason, orderId, key);
+        changes.product(shop, id, ChangeEvents.ProductChange.STOCK);
     }
 }

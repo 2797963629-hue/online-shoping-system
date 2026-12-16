@@ -1,20 +1,4 @@
-import {el} from './request.js';
-
-export function photo(item) {
-    const box = el('div', null, 'photo');
-    if (item.hasImage) {
-        const img = el('img');
-        img.alt = '';
-        img.src = '/products/' + item.productId + '/image?v=' + item.editVersion;
-        box.append(img);
-    } else {
-        box.dataset.product = item.productId;
-        const cell = item.productId >= 1001 && item.productId <= 1008 ? item.productId - 1001 : 8;
-        box.style.setProperty('--x', (cell % 3) * 50 + '%');
-        box.style.setProperty('--y', Math.floor(cell / 3) * 50 + '%');
-    }
-    return box;
-}
+export const photo = item => Gogo.picture(item);
 
 export const cents = item => BigInt(Math.round(item.unitPrice * 100)) * BigInt(item.quantity);
 export const sum = items => items.reduce((total,p) => total + cents(p), 0n);

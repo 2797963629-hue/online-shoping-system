@@ -6,7 +6,7 @@
 
 ## 启动及演示
 
-1. 旧库完成 09 后，在 DataGrip 整文件运行 [10_admin_moderation.sql](../../database/migrations/10_admin_moderation.sql)。应用账号需要对新表进行 SELECT、INSERT。新实例可直接用[整库脚本](../../database/init/shopping_lab_full.sql)。重启服务后到[个人信息](http://127.0.0.1:8080/profile.html)登录管理员。
+1. 旧库完成 09 后，在 DataGrip 整文件运行 [10_admin_moderation.sql](../../database/migrations/10_admin_moderation.sql)。应用账号需要对新表进行 SELECT、INSERT。新实例可直接用[整库脚本](../../database/init/shopping_lab_full.sql)。重启服务后到[平台管理中心](http://127.0.0.1:8080/admin.html)登录管理员。
 2. 在[店铺管理](http://127.0.0.1:8080/admin.html#shops)按店名、店主登录名或编号搜索，也可按营业状态筛选。查看详情可核对开店时间、简介、商品总数、顾客可见数和平台下架数。点击“查看商品”会打开已选中该店的监管页面，浏览器后退可回到原筛选位置。
 3. 在[商品监管](http://127.0.0.1:8080/admin.html#products)组合筛选关键词、店铺、分类和状态。编号精确匹配，名称按字面子串匹配。点店铺筛选标签的叉号可清除店铺条件，重置清空全部条件。查看详情可同时看到库存、商家上下架设置和平台限制。
 4. 仅在测试店铺演示暂停或下架。弹窗中核对对象与影响，填写 1 至 200 字原因后确认。用另一个浏览器登录该店的[商家工作台](http://127.0.0.1:8080/merchant.html)，刷新后查看暂停提示或商品下架原因。店铺暂停后商品从顾客目录隐藏，已有订单仍能履约和售后。

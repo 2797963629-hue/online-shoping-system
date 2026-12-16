@@ -2,25 +2,29 @@
 <html lang="zh-CN">
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>购物车 · 日用小铺</title>
+    <title>购物车 · 购go</title>
+    <link rel="icon" href="/assets/images/brand/bag.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/css/common.css">
-<link rel="stylesheet" href="/assets/css/product.css">
+    <script src="/assets/js/common/ui.js" defer></script>
+    <link rel="stylesheet" href="/assets/css/product.css">
     <link rel="stylesheet" href="/assets/css/account.css">
     <link rel="stylesheet" href="/assets/css/checkout.css">
     <script type="module" src="/assets/js/customer/cart.js"></script>
+    <link rel="stylesheet" href="/assets/css/customer.css">
 </head>
 <body>
-<header><div class="mast wrap">
-    <a class="brand" href="/shop.html">日用小铺</a>
-    <nav class="shop-nav" aria-label="主导航">
-        <a href="/shop.html">商品</a><a href="/cart.html" aria-current="page">购物车</a>
-        <a href="/orders.html">我的订单</a><a href="/profile.html">个人信息</a>
-    </nav>
-</div></header>
+<header class="store-top">
+    <div class="mast wrap" data-store-header>
+        <form id="search" class="store-search" action="/shop.html" role="search" data-icon="search">
+            <input type="search" id="keyword" name="keyword" placeholder="搜索商品名称" aria-label="搜索商品名称">
+            <button class="submit">搜索</button>
+        </form>
+    </div>
+</header>
 <main class="wrap">
     <section class="hero"><h1>购物车</h1><a class="back" href="/shop.html">继续选购</a></section>
     <p id="message" role="status">正在读取…</p>
-    <a id="sign-in" class="back" href="/profile.html" hidden>前往登录</a>
+    <a id="sign-in" class="back" href="/login.html" hidden>前往登录</a>
     <section id="basket" hidden>
         <div class="section-head"><label><input type="checkbox" id="all"> 全选可购买商品</label><span id="count"></span></div>
         <div id="items"></div>

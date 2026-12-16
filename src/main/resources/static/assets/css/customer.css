@@ -1,0 +1,27 @@
+body { background:var(--wash) }
+.store-top { background:white;border-bottom:1px solid var(--rule) }
+.mast { border:none }
+main.wrap { width:min(92%,1240px) }
+main.mail-page { max-width:1180px }
+.mail-page .hero h1 { font-size:clamp(24px,2vw,32px) }
+main .hero { padding:clamp(20px,2.25vw,38px) 0 20px;border:0 }
+main :is(.back,.plain,.order-search a) { color:var(--hot) }
+main :is(.back,.plain,.order-search a):hover { text-decoration:underline }
+#message:empty { display:none }
+#basket,#confirm,#book,#success,#pending,.order-row,.payment-panel,.notice {
+    background:#fff;border:1px solid var(--rule);border-radius:16px;padding:clamp(18px,2vw,32px);margin:0 0 20px
+}
+.order-search { margin:0 0 20px }
+.order-search input,.login-form input,.login-form textarea,.refund-form textarea,.shipping-form input { border:1px solid #c9c6c2;border-radius:9px }
+.order-search input { width:min(100%,365px) }
+.order-state { color:var(--hot) }
+.payment-panel { background:#fff4eb;border-color:#ffe2cc }
+.payment-panel .submit { min-height:44px }
+#confirm .summary-bar,#basket .summary-bar { border-color:var(--rule);border-width:1px }
+#basket .summary-bar { position:sticky;bottom:0;background:white;box-shadow:0 -15px 20px -18px #25140525;z-index:1 }
+.summary-bar button { min-width:150px;font-size:1.08rem }
+.basket-row .photo,.confirm-row .photo { border-radius:12px;aspect-ratio:1.5 }
+.step,.step button,#quantity { border-radius:8px }
+.address:has(:checked) { background:#fff7f1;border-color:#ffd9be;padding-inline:16px;border-radius:10px }
+.address label { cursor:pointer }
+#address-form { border-color:var(--rule) }

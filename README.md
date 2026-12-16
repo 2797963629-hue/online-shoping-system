@@ -1,8 +1,10 @@
-# 日用小铺多商家购物系统
+# 购go 多商家购物系统
 
 数据库系统综合实验，使用 Java 21、Spring Boot、Spring MVC、MyBatis、MySQL 8.4 和 DataGrip。当前版本支持商家入驻、商品图管理、库存流水、购物车、地址簿、按店拆单、模拟付款、分店履约、整单退货退款、平台介入、按店销售统计和商品监管。
 
-[商品目录](http://127.0.0.1:8080/shop.html) · [代码导航](docs/design/code-structure.md) · [本机运行与验证](docs/guides/local-development.md) · [交易设计及双店演示](docs/design/transactions.md) · [多商家开发方案](docs/development/多商家平台升级开发方案.docx)
+[商城首页](http://127.0.0.1:8080/shop.html) · [账号登录](http://127.0.0.1:8080/login.html) · [代码导航](docs/design/code-structure.md) · [本机运行与验证](docs/guides/local-development.md) · [交易设计及双店演示](docs/design/transactions.md) · [多商家开发方案](docs/development/多商家平台升级开发方案.docx)
+
+购go 是平台品牌。演示店铺仍叫「日用小铺」，已有店铺和历史订单的名称保持原样。新版消息中心需要第 13 号迁移，已有库无需重新导入样例。
 
 ## 目录导航
 
@@ -18,8 +20,8 @@
 
 ## 启动应用
 
-1. 已完成 11 的实验库暂停写入并备份后运行 [12 平台裁决与时限](database/migrations/12_arbitration.sql)，补齐店铺退货地址表和视图权限。新实例运行 [整库脚本](database/init/shopping_lab_full.sql)。旧库先按[数据库说明](database/README.md)备份、升级并核对权限。
-2. 在 DataGrip 中运行 [当前库核验](database/verification/verify_current_schema.sql)，确认表、视图和履约字段数量分别为 21、3、3，十项异常数均为 0。
+1. 空实例运行 [整库脚本](database/init/shopping_lab_full.sql)。已有库先停写并备份，若已完成 12，执行 [13 客服会话与消息](database/migrations/13_conversations.sql)。更早版本按[数据库说明](database/README.md)依次升级到 13。核对应用账号对新表的权限。
+2. 在 DataGrip 中运行 [当前库核验](database/verification/verify_current_schema.sql)，确认表、视图和履约字段数量分别为 23、3、3，十项交易异常和四项客服异常均为 0。
 3. 用 IntelliJ IDEA 打开仓库根目录的 [pom.xml](pom.xml)，选择 JDK 21。配置 `SHOP_DB_USER` 和 `SHOP_DB_PASSWORD` 后运行 `ShoppingLabApplication`。默认连接本机 MySQL 3306，其他地址可设置 `SHOP_DB_URL`。
 4. 也可以在仓库根目录用 PowerShell 启动，按提示输入数据库账号和密码。服务启动后访问 [商品目录](http://127.0.0.1:8080/shop.html)。
 
@@ -33,9 +35,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
 
 | 角色 | 入口 | 验收操作 |
 | --- | --- | --- |
-| 顾客 buyer_lin、buyer_zhou 或新注册账号 | [个人信息](http://127.0.0.1:8080/profile.html) | 申请开店、刷新进度、重新申请。按订单号查询本人订单。 |
-| 平台管理员 shop_admin | [平台后台](http://127.0.0.1:8080/admin.html) | 审批入驻、管理店铺、按店或全站监管商品、维护分类和查看操作日志。 |
-| 演示店主 shop_owner 或新获批顾客 | [商家工作台](http://127.0.0.1:8080/merchant.html) | 维护本店商品、调整库存、查本店订单和审核退款，点“切换到顾客端”到其他店购物。 |
+| 顾客 buyer_lin、buyer_zhou 或新注册账号 | [商城首页](http://127.0.0.1:8080/shop.html) · [个人中心](http://127.0.0.1:8080/profile.html) | 筛选有货商品、快捷加购、查询本人订单。在个人中心申请开店和查看进度。 |
+| 平台管理员 shop_admin | [平台管理中心](http://127.0.0.1:8080/admin.html) | 从总览处理入驻和争议，查看店铺净销售额、商品监管和近期操作。 |
+| 演示店主 shop_owner 或新获批顾客 | [商家工作台](http://127.0.0.1:8080/merchant.html) | 从待办查看可发货订单、待审退款、待验收退货和缺货商品。点「切换到顾客端」可到其他店购物。 |
+
+## 个人中心与咨询
+
+[个人中心](http://127.0.0.1:8080/profile.html)默认打开「我的订单」，可以按状态或订单号筛选。左侧管理地址、查看资料和申请开店。店主的个人购物记录和店铺订单分开显示。店主和管理员都可从后台右上角「我的账户」查看当前身份。
+
+- 想了解商品、物流或售后，在商品详情或订单卡片上点「联系商家」。对应店主从[顾客消息](http://127.0.0.1:8080/merchant.html#messages)回复。
+- 遇到操作问题，在商城顶部点「联系客服」，或在订单详情点「联系平台客服」。平台管理员从[客服管理](http://127.0.0.1:8080/admin.html#messages)回复并标记已解决。
+- 登录后可在[消息中心](http://127.0.0.1:8080/messages.html)继续两类会话。咨询不会发起退款、退货或争议申请，这些操作仍在订单中完成。
+
+## 跨页面自动更新
+
+在不同浏览器会话中分别登录顾客和商家。顾客提交订单并模拟付款后，商家的「本店订单」会自动更新。商家发货后，顾客能在原订单页看到物流单号。库存、购物车、售后和入驻审批也会同步。页面保留手动刷新入口，网络恢复或切回前台时会重新核对数据。
+
+已有服务需要重新构建并启动一次以加载推送接口，无需数据库迁移。详见[实现与限制](docs/design/code-structure.md#实时更新)和[联动验收](docs/guides/local-development.md#实时更新验收)。
 
 ## 第五轮 · 售后与统计
 

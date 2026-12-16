@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.refund;
 
+import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.common.security.MerchantAccess;
 import cn.edu.shoppinglab.common.security.SessionAccess;
 import cn.edu.shoppinglab.order.dto.OrderDetail;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 public class ReturnController {
+    private final ChangeEvents changes;
     private final SessionAccess access;
     private final MerchantAccess merchant;
     private final ReturnService service;
@@ -25,7 +27,8 @@ public class ReturnController {
     private final ReturnDeadlineScheduler scheduler;
 
     public ReturnController(SessionAccess access, MerchantAccess merchant, ReturnService service, OrderQueryService orders,
-                            ReturnAddressMapper addresses, ReturnDeadlineScheduler scheduler) {
+                            ReturnAddressMapper addresses, ReturnDeadlineScheduler scheduler, ChangeEvents changes) {
+        this.changes = changes;
         this.addresses = addresses;
         this.scheduler = scheduler;
         this.access = access;
@@ -57,6 +60,7 @@ public class ReturnController {
         if (!phone.matches("[+]?[0-9][0-9 -]{5,22}[0-9]") || phone.replaceAll("[^0-9]", "").length() < 7)
             throw AfterSaleService.invalid("联系电话至少包含 7 位数字，可使用区号、空格和短横线。");
         addresses.save(shop, recipient, phone, location);
+        changes.settings(shop);
         scheduler.addressSaved(shop);
     }
 

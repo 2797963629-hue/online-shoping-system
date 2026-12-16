@@ -66,7 +66,7 @@ const afterSale = (() => {
             feedback.textContent = '正在提交…';
             try {
                 const response = await fetch('/api/' + path, {
-                    method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,...choice.data})
+                    method:'PUT',headers:{...Gogo.userHeaders(),'Content-Type':'application/json'},body:JSON.stringify({...data,...choice.data})
                 });
                 if (!response.ok) {
                     const problem = await response.json().catch(() => ({}));

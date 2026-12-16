@@ -48,18 +48,19 @@ $('picture').onchange = () => {
 let categories = [];
 let busy = false;
 
-async function request(path, method = 'GET', data) {
+const liveDesk = DeskLive.connect('merchant',$('manage'),() => busy || $('refresh').disabled);
+const request = liveDesk.track(async (path, method = 'GET', data) => {
     const response = await fetch('/api/merchant/' + path, {method, cache:'no-store',
-        headers:data ? {'Content-Type':'application/json'} : {}, body:data ? JSON.stringify(data) : undefined});
+        headers:{...liveDesk.headers(),...(data ? {'Content-Type':'application/json'} : {})},
+        body:data ? JSON.stringify(data) : undefined});
     if (response.ok) return method === 'GET' ? response.json() : null;
     if ([401,403].includes(response.status)) {
-        $('manage').hidden = true;
-        $('login').hidden = false;
-        throw new Error(response.status === 401 ? '请先登录商家账户。' : '请先在个人信息中申请开店。');
+        liveDesk.deny(response.status);
+        throw new Error(response.status === 401 ? '请先登录商家账户。' : '请使用已开店的顾客账号，或前往个人中心申请开店。');
     }
     const error = await response.json().catch(() => ({}));
-    throw Object.assign(new Error(error.detail || '操作失败，请检查数据库连接及写入权限。'), {status:response.status});
-}
+    throw Object.assign(new Error(error.detail || '操作未完成，请稍后重试。'), {status:response.status});
+});
 
 function edit(item) {
     ++imageRead;
@@ -81,28 +82,46 @@ function edit(item) {
 }
 $('cancel').onclick = () => edit(null);
 
+let catalogGeneration = 0, catalogDirty = false;
+const usesCatalog = tab => ['products','overview','inventory'].includes(tab);
 async function load() {
+    const current = ++catalogGeneration;
     const [data, address] = await Promise.all([request('catalog'), request('return-address')]);
+    if (current !== catalogGeneration) return;
     $('address-reminder').hidden = Boolean(address.recipient);
-    $('store-name').textContent = data.shop.shopName + (data.shop.enabled ? '' : '（已暂停营业）');
-    if (store && store.shopId !== data.shop.shopId) edit(null);
-    store = data.shop;
-    $('pause-reason').hidden = Boolean(store.enabled);
-    $('pause-reason').textContent = store.enabled ? '' :
-        '暂停原因：' + (data.pauseReason || '此前未记录原因') + '　暂停期间请继续处理已有订单和售后。';
-    products = data.products;
-    const filter = $('log-product');
-    const previous = filter.value;
-    filter.replaceChildren(new Option('全部商品', ''), ...products.map(p =>
-        new Option(p.productName + ' · ' + p.productId, p.productId)));
-    if (products.some(p => String(p.productId) === previous)) filter.value = previous;
-    categories = data.categories;
-    const selected = editor.elements.categoryId.value;
-    editor.elements.categoryId.replaceChildren(...categories.map(c => new Option(c.categoryName, c.categoryId)));
-    if (categories.some(c => String(c.categoryId) === selected)) editor.elements.categoryId.value = selected;
-    $('items').replaceChildren(...data.products.map(row));
+    applyCatalog(data,false);
+    $('account-menu').hidden = false;
     $('manage').hidden = false;
     $('login').hidden = true;
+}
+
+function syncOptions(select, entries, live) {
+    return DeskLive.render(select,entries,live,() => {
+        const selected = select.value;
+        select.replaceChildren(...entries.map(([label,id]) => new Option(label,id)));
+        if (entries.some(([,id]) => String(id) === selected)) select.value = selected;
+    });
+}
+
+function applyCatalog(data,live) {
+    liveDesk.identify(data.shop.ownerId);
+    catalogDirty = false;
+    store = data.shop;
+    DeskLive.render($('store-state'),[store,data.pauseReason],live,() => {
+        Desk.account(store);
+        $('store-state').textContent = store.enabled ? '营业中' : '已暂停营业';
+        $('store-state').classList.toggle('paused',!store.enabled);
+        $('pause-reason').hidden = Boolean(store.enabled);
+        $('pause-reason').textContent = store.enabled ? '' :
+            '暂停原因：' + (data.pauseReason || '此前未记录原因') + '　暂停期间请继续处理已有订单和售后。';
+    });
+    products = data.products;
+    categories = data.categories;
+    const logs = syncOptions($('log-product'),[['全部商品',''],...products.map(p =>
+        [p.productName + ' · ' + p.productId,p.productId])],live);
+    const choices = syncOptions(editor.elements.categoryId,categories.map(c => [c.categoryName,c.categoryId]),live);
+    const list = route().tab === 'products' ? renderProducts(live) : undefined;
+    if ([logs,choices,list].includes(false)) return false;
 }
 
 async function change(button, path, method, data, message, onSuccess) {
@@ -140,11 +159,7 @@ function row(item) {
     note.hidden = !item.blocked;
     note.textContent = item.blocked ? '平台下架原因：' + (item.blockReason || '此前未记录原因') : '';
     const path = 'products/' + item.productId;
-    if (item.hasImage) {
-        const img = node.querySelector('img');
-        img.src = imageUrl(item);
-        img.hidden = false;
-    }
+    node.querySelector('.item-info').prepend(Gogo.picture(item,imageUrl(item)));
     node.querySelector('.edit').onclick = () => { if (!busy) edit(item); };
     const toggle = node.querySelector('.visibility');
     toggle.disabled = Boolean(item.blocked);
@@ -173,13 +188,22 @@ async function loadRefunds() {
     try {
         const rows = await request('refunds');
         if (generation !== refundGeneration) return;
-        list.replaceChildren(...rows.map(refundRow));
-        $('refund-message').textContent = rows.length ? '' : '暂无退款申请。';
+        renderRefunds(rows,false);
     } catch (error) {
         if (generation !== refundGeneration) return;
         list.replaceChildren();
         $('refund-message').textContent = error.message;
     }
+}
+
+function renderRefunds(rows,live) {
+    if (route().state === 'PENDING') rows = rows.filter(row => row.status === 'PENDING');
+    const result = DeskLive.rows($('refund-list'),rows,'refundId',refundRow,null,live);
+    const text = rows.length ? '' : '暂无退款申请。';
+    if (!live || $('refund-message').textContent === '暂无退款申请。' || !$('refund-message').textContent) {
+        if ($('refund-message').textContent !== text) $('refund-message').textContent = text;
+    }
+    return result;
 }
 
 function refundRow(refund) {
@@ -197,9 +221,8 @@ function refundRow(refund) {
             (refund.decisionNote ? ' · ' + refund.decisionNote : ''));
     }
     const details = document.createElement('a');
-    details.href = '#sales';
+    details.href = '#sales?orderId=' + refund.orderId;
     details.textContent = '查看本店订单明细';
-    details.onclick = () => { $('sales-filter').elements.orderId.value = refund.orderId; };
     node.querySelector('.refund-order').append('　', details);
     const form = node.querySelector('form');
     form.hidden = refund.status !== 'PENDING';
@@ -214,6 +237,7 @@ function refundRow(refund) {
             reason.setCustomValidity('');
             return;
         }
+        if (decision === 'APPROVED' && !confirm('确认将订单 ' + refund.orderId + ' 整单退款 ' + Desk.money(refund.refundAmount) + ' 并回补库存？')) return;
         form.dataset.saving = '1';
         const buttons = form.querySelectorAll('button');
         buttons.forEach(button => button.disabled = true);
@@ -234,6 +258,7 @@ function refundRow(refund) {
 $('refresh-refunds').onclick = loadRefunds;
 window.addEventListener('pageshow', async () => {
     $('manage').hidden = true;
+    $('account-menu').hidden = true;
     try {
         await load();
         $('message').textContent = '';
@@ -247,69 +272,102 @@ async function loadSales() {
     const generation = ++orderGeneration;
     const list = $('sale-list');
     list.textContent = '正在查询订单…';
-    const id = $('sales-filter').elements.orderId.value;
     try {
-        const sales = await request('orders' + (id ? '?orderId=' + encodeURIComponent(id) : ''));
+        const sales = await request(salesPath());
         if (generation !== orderGeneration) return;
-        list.replaceChildren();
-        if (!sales.length) list.textContent = '没有找到本店订单。';
-        for (const sale of sales) {
-            const row = document.createElement('article');
-            row.className = 'order-row';
-            const meta = document.createElement('div');
-            meta.className = 'order-meta';
-            const time = document.createElement('time');
-            time.textContent = sale.createdAt.replace('T', ' ').slice(0, 19);
-            meta.append('订单号 ' + sale.orderId + ' · ' + sale.loginName, time);
-            const item = document.createElement('div');
-            const state = {PENDING:'退款待审核', APPROVED:'已退款', REJECTED:'退款已拒绝'};
-            for (const line of sale.items) {
-                const detail = document.createElement('p');
-                detail.textContent = line.productName + ' × ' + line.quantity + ' · ¥' + Number(line.salePrice).toFixed(2);
-                item.append(detail);
-            }
-            item.append(orderFlow.labels[sale.orderStatus]);
-            if (sale.returnRequest) {
-                const link = document.createElement('a');
-                link.href = '#returns';
-                link.textContent = afterSale.labels[sale.returnRequest.status];
-                item.append(' · ', link);
-            } else if (sale.refundStatus && sale.refundStatus !== 'APPROVED') item.append(' · ' + state[sale.refundStatus]);
-            if (sale.recipient) {
-                const address = document.createElement('p');
-                address.textContent = [sale.recipient, sale.phone, sale.location].join('　');
-                item.append(address);
-            }
-            const total = document.createElement('strong');
-            total.className = 'price';
-            total.textContent = '¥' + Number(sale.orderAmount).toFixed(2);
-            row.append(meta, item, total, orderFlow.details(sale, true, loadSales));
-            if (sale.dispute) item.append(afterSale.dispute(sale,'merchant',loadSales));
-            list.append(row);
+        renderSales(sales,false);
+        if (route().ship && route().tab === 'sales') {
+            list.querySelector('.shipping-form input')?.focus();
         }
     } catch (error) {
         if (generation === orderGeneration) list.textContent = error.message;
     }
 }
-$('sales-filter').onsubmit = event => { event.preventDefault(); loadSales(); };
-$('sales-filter').onreset = () => setTimeout(loadSales, 0);
+function salesPath() {
+    // 未提交的搜索框内容不参与后台同步。
+    const {orderId} = route();
+    return 'orders' + (orderId ? '?orderId=' + orderId : '');
+}
+
+function renderSales(sales,live) {
+    if (route().state === 'TO_SHIP') {
+        sales = sales.filter(s => s.orderStatus === 'TO_SHIP' && s.refundStatus !== 'PENDING' && s.dispute?.status !== 'PENDING');
+    }
+    return DeskLive.rows($('sale-list'),sales,'orderId',saleRow,'没有找到本店订单。',live);
+}
+
+function saleRow(sale,previous) {
+    const row = document.createElement('article');
+    row.className = 'order-row';
+    const meta = document.createElement('div');
+    meta.className = 'order-meta';
+    const time = document.createElement('time');
+    time.textContent = sale.createdAt.replace('T', ' ').slice(0, 19);
+    meta.append('订单号 ' + sale.orderId + ' · ' + sale.loginName, time);
+    const item = document.createElement('div');
+    const state = {PENDING:'退款待审核', APPROVED:'已退款', REJECTED:'退款已拒绝'};
+    for (const line of sale.items) {
+        const detail = document.createElement('p');
+        detail.textContent = line.productName + ' × ' + line.quantity + ' · ¥' + Number(line.salePrice).toFixed(2);
+        item.append(detail);
+    }
+    item.append(orderFlow.labels[sale.orderStatus]);
+    if (sale.returnRequest) {
+        const link = document.createElement('a');
+        link.href = '#returns';
+        link.textContent = afterSale.labels[sale.returnRequest.status];
+        item.append(' · ', link);
+    } else if (sale.refundStatus && sale.refundStatus !== 'APPROVED') item.append(' · ' + state[sale.refundStatus]);
+    if (sale.recipient) {
+        const address = document.createElement('p');
+        address.textContent = [sale.recipient, sale.phone, sale.location].join('　');
+        item.append(address);
+    }
+    const total = document.createElement('strong');
+    total.className = 'price';
+    total.textContent = '¥' + Number(sale.orderAmount).toFixed(2);
+    row.append(meta, item, total, orderFlow.details(sale, true, loadSales));
+    if (previous?.querySelector('.order-events[open]')) row.querySelector('.order-events').open = true;
+    if (sale.dispute) item.append(afterSale.dispute(sale,'merchant',loadSales));
+    return row;
+}
+
+$('sales-filter').onsubmit = event => {
+    event.preventDefault();
+    const id = event.target.elements.orderId.value;
+    const hash = '#sales' + (id ? '?orderId=' + id : '');
+    if (location.hash === hash) loadSales();
+    else location.hash = hash;
+};
+$('sales-filter').onreset = () => {
+    if (location.hash !== '#sales') location.hash = 'sales';
+    else setTimeout(loadSales, 0);
+};
 
 let afterGeneration = 0;
 async function loadAfterSale(tab) {
     const current = ++afterGeneration;
     const holder = $(tab === 'returns' ? 'return-list' : 'stat-list');
+    DeskLive.forget(holder);
     holder.textContent = '正在读取…';
     try {
         const [rows, address] = await Promise.all([request(tab),tab === 'returns' ? request('return-address') : null]);
         if (current !== afterGeneration) return;
-        if (tab === 'statistics') afterSale.statistics(holder,rows,false);
-        else afterSale.queue(holder,rows,false,async () => {
-            await loadAfterSale('returns');
-            try { await load(); } catch (error) { $('message').textContent = error.message; }
-        },address);
+        renderAfterSale(tab,rows,address,false);
     } catch (error) {
         if (current === afterGeneration) holder.textContent = error.message;
     }
+}
+function renderAfterSale(tab,rows,address,live) {
+    if (tab === 'statistics') {
+        const holder = $('stat-list');
+        return DeskLive.render(holder,rows,live,() => afterSale.statistics(holder,rows,false));
+    }
+    const visible = route().state === 'RECEIVED' ? rows.filter(r => r.returnRequest?.status === 'RECEIVED') : rows;
+    return DeskLive.queue($('return-list'),visible,false,async () => {
+        await loadAfterSale('returns');
+        try { await load(); } catch (error) { $('message').textContent = error.message; }
+    },address,live);
 }
 $('refresh-returns').onclick = () => loadAfterSale('returns');
 $('refresh-statistics').onclick = () => loadAfterSale('statistics');
@@ -319,6 +377,7 @@ let settingsGeneration = 0;
 
 async function readSettings() {
     const current = ++settingsGeneration;
+    DeskLive.forget(settings);
     settings.reset();
     settings.inert = true;
     settings.querySelector('button').disabled = true;
@@ -326,13 +385,24 @@ async function readSettings() {
     try {
         const address = await request('return-address');
         if (current !== settingsGeneration) return;
-        for (const key of ['recipient','phone','location']) settings.elements.namedItem(key).value = address[key];
-        $('settings-feedback').textContent = address.recipient ? '' : '还没有设置退货地址。';
-        settings.inert = false;
-        settings.querySelector('button').disabled = false;
+        renderSettings(address,false);
     } catch (error) {
         if (current === settingsGeneration) $('settings-feedback').textContent = error.message;
     }
+}
+
+function renderSettings(address,live) {
+    const keys = ['recipient','phone','location'];
+    const values = keys.map(key => address[key] || '');
+    return DeskLive.render(settings,values,live,() => {
+        keys.forEach((key,index) => {
+            const input = settings.elements.namedItem(key);
+            input.value = input.defaultValue = values[index];
+        });
+        $('settings-feedback').textContent = address.recipient ? '' : '还没有设置退货地址。';
+        settings.inert = false;
+        settings.querySelector('button').disabled = false;
+    });
 }
 
 settings.onsubmit = async event => {
@@ -346,7 +416,11 @@ settings.onsubmit = async event => {
     try {
         await request('return-address','PUT',data);
         $('address-reminder').hidden = true;
-        if (current === settingsGeneration) $('settings-feedback').textContent = '已保存默认退货地址。';
+        if (current === settingsGeneration) {
+            for (const key of Object.keys(data)) settings.elements.namedItem(key).defaultValue = data[key];
+            DeskLive.forget(settings);
+            $('settings-feedback').textContent = '已保存默认退货地址。';
+        }
     } catch (error) {
         if (current === settingsGeneration) $('settings-feedback').textContent = error.message;
     } finally {
@@ -354,18 +428,141 @@ settings.onsubmit = async event => {
     }
 };
 
-function showTab() {
-    $('message').textContent = '';
-    const tab = ['#sales', '#refunds', '#inventory', '#returns', '#statistics', '#settings'].includes(location.hash) ? location.hash : '#products';
-    for (const section of document.querySelectorAll('[data-tab]')) section.hidden = '#' + section.id !== tab;
-    for (const link of document.querySelectorAll('.work-tabs a')) link.setAttribute('aria-current', link.hash === tab ? 'page' : 'false');
-    if (tab === '#settings') readSettings();
-    if (tab === '#inventory') loadLogs();
-    if (tab === '#sales') loadSales();
-    if (tab === '#refunds') loadRefunds();
-    if (tab === '#returns' || tab === '#statistics') loadAfterSale(tab.slice(1));
+// hash 仍兼容旧入口，工作台待办附带筛选或定位到一笔订单。
+function route() {
+    const [id,query] = location.hash.slice(1).split('?');
+    const tab = document.querySelectorAll('[data-tab]');
+    const params = new URLSearchParams(query);
+    const order = params.get('orderId');
+    return {
+        tab:[...tab].some(section => section.id === id) ? id : 'overview',
+        state:params.get('state'),
+        orderId:/^\d{1,18}$/.test(order || '') ? order : '',
+        ship:params.get('ship') === '1'
+    };
 }
-window.addEventListener('hashchange', showTab);
+
+function renderProducts(live=false) {
+    const {tab,state} = route();
+    const visible = tab === 'products' && state === 'SOLD_OUT' ? products.filter(p => p.status === state) : products;
+    const empty = state === 'SOLD_OUT' ? '暂无缺货商品。' : '暂无商品，可点击新增商品开始发布。';
+    return DeskLive.rows($('items'),visible,'productId',row,empty,live);
+}
+
+function shippingRow(order, catalog) {
+    const {node,link,picture} = Gogo;
+    const lines = node('div');
+    for (const item of order.items) {
+        const line = node('div',null,'order-product');
+        const desc = node('div');
+        const p = catalog.get(item.productId) || item;
+        desc.append(node('b',item.productName),node('small','× ' + item.quantity));
+        line.append(picture(p,imageUrl(p)),desc);
+        lines.append(line);
+    }
+    const details = '#sales?orderId=' + order.orderId;
+    const actions = node('div',null,'quick-actions');
+    actions.append(link(details + '&ship=1','去发货',null,'outline-link'),link(details,'详情'));
+    return [lines,order.orderId,Desk.stamp(order.createdAt),Desk.money(order.orderAmount),
+        node('span','待发货','to-ship'),actions];
+}
+
+let overviewGeneration = 0;
+async function overview() {
+    const current = ++overviewGeneration;
+    const holder = $('overview');
+    DeskLive.forget(holder);
+    holder.replaceChildren(Desk.empty('正在读取经营数据…'));
+    try {
+        const data = await request('overview');
+        if (current !== overviewGeneration) return;
+        renderOverview(data,false);
+    } catch (error) {
+        if (current === overviewGeneration) holder.replaceChildren(Desk.empty(error instanceof TypeError ?
+            '无法读取经营数据，请刷新重试。' : error.message));
+    }
+}
+
+function renderOverview(data,live) {
+    const holder = $('overview');
+    const images = products.map(p => [p.productId,p.hasImage,p.editVersion]);
+    return DeskLive.render(holder,[data,images],live,() => {
+        const summary = data.summary;
+        if (summary.shopId !== store.shopId) throw new Error('店铺已切换，请刷新后查看。');
+        const totals = Desk.panel('经营概况','#statistics','销售统计','累计');
+        totals.append(Desk.metrics([
+            ['净销售额',Desk.money(summary.netSales),'coins','orange'],
+            ['成交订单',summary.paidOrders,'orders','amber'],
+            ['销售额',Desk.money(summary.sales),'bag','green'],
+            ['退款额',Desk.money(summary.refunds),'undo','red']
+        ],'totals'));
+        const todos = Desk.metrics([
+            ['待发货',data.toShipCount,'box','orange','#sales?state=TO_SHIP'],
+            ['待审退款',data.pendingRefundCount,'refunds','gold','#refunds?state=PENDING'],
+            ['待验收',data.pendingInspectionCount,'box','blue','#returns?state=RECEIVED'],
+            ['缺货商品',data.soldOutCount,'alert','red','#products?state=SOLD_OUT']
+        ],'todos');
+        const ship = Desk.panel('待发货订单','#sales','全部订单');
+        ship.classList.add('shipping');
+        const catalog = new Map(products.map(product => [product.productId,product]));
+        const rows = data.toShipOrders.map(order => shippingRow(order,catalog));
+        ship.append(rows.length ? Desk.table(['商品信息','订单号','下单时间','订单金额','状态','操作'],rows) :
+            Desk.empty('暂无待发货订单。'));
+        holder.replaceChildren(totals,todos,ship);
+    });
+}
+
+function showTab() {
+    liveDesk.invalidate();
+    if ($('manage').hidden) return;
+    const {tab,state,orderId} = route();
+    ++overviewGeneration;
+    $('message').textContent = '';
+    Desk.activate(tab);
+    if (tab === 'messages') liveDesk.openMessages();
+    else liveDesk.leaveMessages();
+    if (catalogDirty && usesCatalog(tab)) updates.request(['products']);
+    $('new-product').hidden = tab !== 'products';
+    document.querySelector('.active-filter')?.remove();
+    const labels = {sales:['TO_SHIP','待发货'],refunds:['PENDING','待审退款'],
+        returns:['RECEIVED','待验收'],products:['SOLD_OUT','缺货商品']};
+    if (state && labels[tab]?.[0] === state) $(tab).prepend(Desk.filterLabel(tab,labels[tab][1]));
+    if (tab === 'overview') overview();
+    if (tab === 'products') renderProducts();
+    if (tab === 'settings') readSettings();
+    if (tab === 'inventory') loadLogs();
+    if (tab === 'sales') {
+        $('sales-filter').elements.orderId.value = orderId;
+        loadSales();
+    }
+    if (tab === 'refunds') loadRefunds();
+    if (tab === 'returns' || tab === 'statistics') loadAfterSale(tab);
+}
+window.addEventListener('hashchange', () => {
+    showTab();
+    window.scrollTo(0,0);
+});
+window.addEventListener('pagehide', () => {
+    ++catalogGeneration;
+    ++overviewGeneration;
+    $('account-menu').hidden = $('manage').hidden = true;
+});
+$('refresh').onclick = async () => {
+    if (busy) return;
+    $('refresh').disabled = true;
+    try { await load(); showTab(); }
+    catch (error) { $('message').textContent = error.message; }
+    finally { $('refresh').disabled = false; }
+};
+$('new-product').onclick = () => {
+    if (busy) return;
+    if (editing && !confirm('放弃正在编辑的商品资料，改为新增商品？')) return;
+    if (location.hash !== '#products') history.pushState(null,'','#products');
+    showTab();
+    edit(null);
+    $('editor').open = true;
+    editor.elements.productName.focus();
+};
 
 function imageUrl(item) {
     return '/api/merchant/products/' + item.productId + '/image?v=' + item.editVersion;
@@ -434,42 +631,94 @@ function bindStock(form, path) {
     };
 }
 
-let logGeneration = 0;
-async function loadLogs(before) {
-    const generation = ++logGeneration;
-    const list = $('log-list');
-    const more = $('log-more');
+let logGeneration = 0, ledger = [];
+function logPath(before) {
     const params = new URLSearchParams();
     if ($('log-product').value) params.set('productId', $('log-product').value);
-    if (before) params.set('before', before);
-    else list.replaceChildren();
-    more.hidden = true;
+    if (before) params.set('before',before);
+    return 'stock-logs?' + params;
+}
+
+function logRow(row) {
+    const sources = {OPENING:'期初', MANUAL:'手动调整', SALE:'历史销售', REFUND:'退款回补', RESERVE:'下单预占', RELEASE:'释放预占'};
+    const article = document.createElement('article');
+    const title = document.createElement('h3');
+    title.textContent = row.productName + ' · ' + sources[row.changeType];
+    const amount = document.createElement('strong');
+    amount.textContent = (row.delta > 0 ? '+' : '') + row.delta + ' 件';
+    const info = document.createElement('p');
+    info.append(amount, '　库存 ' + row.beforeQty + ' → ' + row.afterQty + '　' + row.reason);
+    const meta = document.createElement('small');
+    meta.textContent = row.createdAt.replace('T', ' ').slice(0, 19) + ' · ' + (row.loginName || '系统') +
+        (row.orderId ? ' · 订单 ' + row.orderId : row.requestId ? ' · 请求号 ' + row.requestId : '');
+    article.append(title, info, meta);
+    return article;
+}
+
+function renderLogs(rows,live,before) {
+    const more = $('log-more');
+    // 流水按编号倒序。同步第一页时保留“加载更早记录”已经展开的历史和游标。
+    if (live && rows.length === 50 && ledger.some(item => item.logId === rows.at(-1).logId)) {
+        ledger = rows.concat(ledger.filter(item => item.logId < rows.at(-1).logId));
+    } else {
+        ledger = before ? ledger.concat(rows) : rows;
+        more.hidden = rows.length < 50;
+    }
+    DeskLive.rows($('log-list'),ledger,'logId',logRow,null,live || Boolean(before));
+    const text = ledger.length ? '' : '暂无库存流水。';
+    if ($('log-status').textContent !== text) $('log-status').textContent = text;
+    more.onclick = () => loadLogs(ledger.at(-1).logId);
+}
+
+async function loadLogs(before) {
+    const generation = ++logGeneration;
+    if (!before) {
+        ledger = [];
+        $('log-list').replaceChildren();
+    }
+    $('log-more').hidden = true;
     $('log-status').textContent = '正在读取…';
     try {
-        const rows = await request('stock-logs?' + params);
-        if (generation !== logGeneration) return;
-        const sources = {OPENING:'期初', MANUAL:'手动调整', SALE:'历史销售', REFUND:'退款回补', RESERVE:'下单预占', RELEASE:'释放预占'};
-        for (const row of rows) {
-            const article = document.createElement('article');
-            const title = document.createElement('h3');
-            title.textContent = row.productName + ' · ' + sources[row.changeType];
-            const amount = document.createElement('strong');
-            amount.textContent = (row.delta > 0 ? '+' : '') + row.delta + ' 件';
-            const info = document.createElement('p');
-            info.append(amount, '　库存 ' + row.beforeQty + ' → ' + row.afterQty + '　' + row.reason);
-            const meta = document.createElement('small');
-            meta.textContent = row.createdAt.replace('T', ' ').slice(0, 19) + ' · ' + (row.loginName || '系统') +
-                (row.orderId ? ' · 订单 ' + row.orderId : row.requestId ? ' · 请求号 ' + row.requestId : '');
-            article.append(title, info, meta);
-            list.append(article);
-        }
-        $('log-status').textContent = list.children.length ? '' : '暂无库存流水。';
-        more.hidden = rows.length < 50;
-        more.onclick = () => loadLogs(rows.at(-1).logId);
+        const rows = await request(logPath(before));
+        if (generation === logGeneration) renderLogs(rows,false,before);
     } catch (error) {
         if (generation !== logGeneration) return;
         $('log-status').textContent = '流水读取失败，请重试。';
-        more.hidden = !before;
+        $('log-more').hidden = !before;
     }
 }
 $('log-product').onchange = $('log-refresh').onclick = () => loadLogs();
+
+const updates = liveDesk.watch(topics => {
+    const {tab} = route();
+    const all = topics.has('*');
+    const shop = all || topics.has('shop');
+    const orders = all || topics.has('orders');
+    const stock = all || topics.has('products');
+    const returns = tab === 'returns' && (orders || shop);
+    if (stock) catalogDirty = true;
+    const paths = {
+        catalog:(shop || (stock && usesCatalog(tab))) && 'catalog',
+        address:(shop || returns) && 'return-address',
+        overview:tab === 'overview' && (stock || orders || shop) && 'overview',
+        ledger:tab === 'inventory' && stock && logPath(),
+        sales:tab === 'sales' && orders && salesPath(),
+        refunds:tab === 'refunds' && orders && 'refunds',
+        after:returns || (tab === 'statistics' && (orders || shop)) ? tab : null
+    };
+    if (!Object.values(paths).some(Boolean)) return;
+    return {paths,apply(data) {
+        const results = [];
+        if (data.catalog) results.push(applyCatalog(data.catalog,true));
+        if (data.address) {
+            $('address-reminder').hidden = Boolean(data.address.recipient);
+            if (tab === 'settings') results.push(renderSettings(data.address,true));
+        }
+        if (data.overview) results.push(renderOverview(data.overview,true));
+        if (data.ledger) renderLogs(data.ledger,true);
+        if (data.sales) results.push(renderSales(data.sales,true));
+        if (data.refunds) results.push(renderRefunds(data.refunds,true));
+        if (data.after) results.push(renderAfterSale(tab,data.after,data.address,true));
+        if (results.includes(false)) return false;
+    }};
+});

@@ -26,7 +26,7 @@ const orderFlow = (() => {
         feedback.textContent = '正在处理…';
         try {
             const response = await fetch('/api/' + path, {
-                method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+                method:'PUT', headers:{...Gogo.userHeaders(),'Content-Type':'application/json'}, body:JSON.stringify(data)
             });
             if (response.ok) {
                 await refresh();
@@ -45,7 +45,7 @@ const orderFlow = (() => {
         feedback.append('　',retry);
     }
 
-    function payment(orders, refresh, clockOffset) {
+    function payment(orders, refresh, clockOffset, onDeadline) {
         const first = orders[0];
         const box = node('section',null,'payment-panel');
         const info = node('div');
@@ -78,6 +78,7 @@ const orderFlow = (() => {
             }
             time.textContent = '付款时间已到';
             pay.hidden = cancel.hidden = true;
+            onDeadline?.();
             const reload = node('button','刷新订单','action');
             reload.onclick = refresh;
             box.append(reload);
@@ -94,7 +95,7 @@ const orderFlow = (() => {
             if (!details.open) return;
             list.textContent = '读取中…';
             try {
-                const response = await fetch('/api/' + path + '/events',{cache:'no-store'});
+                const response = await fetch('/api/' + path + '/events',{cache:'no-store',headers:Gogo.userHeaders()});
                 if (!response.ok) throw new Error();
                 const entries = await response.json();
                 list.replaceChildren(...entries.map(event => {
@@ -107,10 +108,10 @@ const orderFlow = (() => {
         return details;
     }
 
-    function details(order, merchant, refresh) {
+    function details(order, merchant, refresh, info) {
         const panel = node('div',null,'order-flow');
         const path = (merchant ? 'merchant' : 'me') + '/orders/' + order.orderId;
-        if (order.paidAt) panel.append(node('span','模拟支付于 ' + stamp(order.paidAt)));
+        if (order.paidAt) (info || panel).append(node('span','模拟支付于 ' + stamp(order.paidAt)));
         if (order.trackingNo) panel.append(node('strong','物流单号 ' + order.trackingNo + '　' + stamp(order.shippedAt) + ' 发货'));
         if (merchant && order.orderStatus === 'TO_SHIP') {
             if (order.refundStatus === 'PENDING' || order.dispute?.status === 'PENDING') {

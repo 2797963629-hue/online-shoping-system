@@ -11,6 +11,7 @@ public interface OrderQueryMapper {
     record Row(long groupId, String source, long orderId, LocalDateTime createdAt, String loginName,
                long shopId, String shopName, String recipient, String phone, String location,
                long productId, String productName, String nameSource, int quantity, BigDecimal salePrice,
+               boolean hasImage, long editVersion,
                Long refundId, String refundStatus, String refundReason, String rejectionReason, BigDecimal refundAmount,
                String payStatus, String orderStatus, Long deadlineMs, LocalDateTime paidAt,
                String trackingNo, LocalDateTime shippedAt,
@@ -27,6 +28,7 @@ public interface OrderQueryMapper {
     @Select("""
         SELECT d.group_id,d.source,d.order_id,d.created_at,u.login_name,d.shop_id,d.shop_name,
                d.recipient,d.phone,d.location,d.product_id,d.product_name,d.name_source,d.quantity,d.sale_price,
+               COALESCE(v.has_image,0) AS has_image,COALESCE(v.edit_version,0) AS edit_version,
                r.refund_id,IF(o.order_status='REFUNDED','APPROVED',r.status) AS refund_status,
                IF(o.order_status='REFUNDED',COALESCE(t.reason,r.reason),r.reason) AS refund_reason,
                IF(t.return_id IS NULL,r.rejection_reason,NULL) AS rejection_reason,
@@ -41,6 +43,7 @@ public interface OrderQueryMapper {
                a.opened_by_role,a.proof_request,a.proof_deadline,IFNULL(a.proof_deadline>NOW(6),0) AS proof_open,
                a.buyer_proof,a.merchant_proof
         FROM v_order_detail d JOIN user_account u ON u.user_id=d.user_id
+        LEFT JOIN v_active_product v ON v.product_id=d.product_id
         JOIN sales_order o ON o.order_id=d.order_id JOIN checkout_group g ON g.group_id=d.group_id
         LEFT JOIN payment_record p ON p.group_id=d.group_id LEFT JOIN shipment s ON s.order_id=d.order_id
         LEFT JOIN order_refund r ON r.active_order=d.order_id

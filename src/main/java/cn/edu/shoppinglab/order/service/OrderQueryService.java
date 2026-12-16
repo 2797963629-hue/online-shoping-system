@@ -31,7 +31,7 @@ public class OrderQueryService {
         return grouped.values().stream().map(lines -> {
             var first = lines.getFirst();
             var items = lines.stream().map(r -> new OrderLine(r.productId(), r.productName(), r.nameSource(),
-                                                       r.quantity(), r.salePrice())).toList();
+                    r.quantity(), r.salePrice(), r.hasImage(), r.editVersion())).toList();
             BigDecimal amount = items.stream().map(i -> i.salePrice().multiply(BigDecimal.valueOf(i.quantity())))
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             boolean showAddress = shop == null || switch (first.orderStatus()) {

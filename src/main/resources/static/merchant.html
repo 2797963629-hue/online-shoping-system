@@ -1,34 +1,75 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>商家工作台 · 日用小铺</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>商家工作台 · 购go</title>
+    <link rel="icon" href="/assets/images/brand/bag.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/css/common.css">
-<link rel="stylesheet" href="/assets/css/product.css"><link rel="stylesheet" href="/assets/css/account.css">
-    <link rel="stylesheet" href="/assets/css/merchant.css"><link rel="stylesheet" href="/assets/css/fulfillment.css">
+    <script src="/assets/js/common/ui.js" defer></script>
+    <link rel="stylesheet" href="/assets/css/product.css">
+    <link rel="stylesheet" href="/assets/css/account.css">
+    <link rel="stylesheet" href="/assets/css/merchant.css">
+    <link rel="stylesheet" href="/assets/css/fulfillment.css">
     <link rel="stylesheet" href="/assets/css/after-sale.css?v=12">
+    <link rel="stylesheet" href="/assets/css/desk.css">
+    <link rel="stylesheet" href="/assets/css/inbox.css">
+    <script src="/assets/js/common/inbox.js" defer></script>
+    <script src="/assets/js/common/desk.js" defer></script>
+    <script src="/assets/js/common/desk-live.js" defer></script>
     <script src="/assets/js/common/after-sale.js?v=12" defer></script>
     <script src="/assets/js/common/fulfillment.js?v=12" defer></script>
     <script src="/assets/js/common/product-status.js" defer></script>
-    <script src="/assets/js/merchant/merchant-dashboard.js?v=12" defer></script>
+    <script src="/assets/js/merchant/merchant-dashboard.js" defer></script>
 </head>
-<body>
-<header><div class="mast wrap">
-    <a class="brand" href="/shop.html">日用小铺</a>
-    <nav class="shop-nav" aria-label="主导航"><a href="/shop.html">切换到顾客端</a><a href="/orders.html">我的订单</a><a href="/profile.html">个人信息</a></nav>
-</div></header>
-<main class="wrap"><section class="hero"><h1>商家工作台</h1></section>
-<p id="message" role="status">正在读取…</p>
-<a href="/profile.html" id="login" hidden>前往个人信息登录</a>
-<div id="manage" hidden>
-<h2 id="store-name"></h2>
-<p id="address-reminder" hidden>尚未设置默认退货地址。平台支持退货后，请在 24 小时内补齐。 <a href="#settings">设置退货地址</a></p>
-<p id="pause-reason" class="moderation-note" hidden></p>
-<nav class="work-tabs" aria-label="商家功能">
-    <a href="#products">本店商品</a><a href="#inventory">库存流水</a><a href="#sales">本店订单</a><a href="#refunds">退款审核</a>
-    <a href="#returns">退货验收</a><a href="#statistics">销售统计</a><a href="#settings">店铺设置</a>
-</nav>
-<section data-tab hidden id="settings">
+<body class="desk merchant-desk">
+<header class="desk-head">
+    <a class="brand" href="/shop.html">购go</a>
+    <strong>商家中心</strong>
+    <a class="to-store" href="/shop.html" data-icon="switch">切换到顾客端</a>
+    <details id="account-menu" hidden>
+        <summary><span class="store-avatar"></span>我的账户<span data-icon="down"></span></summary>
+        <div class="menu">
+            <div class="desk-account">
+                <span class="account-role">商家</span>
+                <strong id="account-name"></strong>
+                <span id="account-id"></span>
+                <strong id="store-name"></strong>
+                <span id="account-store"></span>
+            </div>
+            <a href="#settings" data-icon="settings">店铺设置</a>
+            <a href="/profile.html" data-icon="orders">个人购物订单</a>
+            <button data-logout data-icon="logout">退出登录</button>
+        </div>
+    </details>
+</header>
+<main class="workspace">
+    <p id="message" role="status">正在读取…</p>
+    <a href="/login.html" class="action" id="login" hidden>前往登录</a>
+    <div id="manage" hidden>
+        <nav class="work-tabs" aria-label="商家中心导航">
+            <a href="#overview" data-icon="overview">工作台</a>
+            <a href="#products" data-icon="box">商品管理</a>
+            <a href="#inventory" data-icon="inventory">库存流水</a>
+            <a href="#sales" data-icon="orders">本店订单</a>
+            <a href="#messages" data-icon="messages"><span>顾客消息</span><span id="desk-unread" hidden></span></a>
+            <a href="#refunds" data-icon="refunds">退款审核</a>
+            <a href="#returns" data-icon="returns">退货验收</a>
+            <a href="#statistics" data-icon="statistics">销售统计</a>
+            <a href="#settings" data-icon="settings">店铺设置</a>
+            <button data-logout data-icon="logout">退出登录</button>
+        </nav>
+        <div class="desk-title">
+            <h1 id="desk-title">商家工作台</h1>
+            <span id="store-state"></span>
+            <button class="action" id="refresh" data-icon="refresh">刷新</button>
+            <button class="submit" id="new-product" data-icon="plus" hidden>新增商品</button>
+        </div>
+        <p id="pause-reason" class="moderation-note" hidden></p>
+        <p id="address-reminder" hidden>尚未设置默认退货地址。平台支持退货后，请在 24 小时内补齐。 <a href="#settings">设置退货地址</a></p>
+        <section id="messages" data-tab hidden aria-label="顾客消息"></section>
+        <section id="overview" data-tab hidden aria-label="商家工作台"></section>
+        <section data-tab hidden id="settings">
     <h2>默认退货地址</h2>
     <p>同意退货或平台支持顾客寄回时，系统会将此地址提供给顾客。已通知顾客的地址保持不变。</p>
     <form id="return-settings" class="address-settings">
@@ -39,7 +80,7 @@
     </form>
     <p id="settings-feedback" role="status"></p>
 </section>
-<section id="products" data-tab>
+<section id="products" data-tab hidden>
 <details id="editor"><summary>新增或编辑商品</summary>
 <form id="product" class="login-form">
     <h2 id="editor-title">新增商品</h2>
@@ -81,7 +122,7 @@
     <div id="stat-list" aria-live="polite"></div>
 </section>
 <section data-tab hidden id="refunds" aria-labelledby="refunds-title">
-    <h2 id="refunds-title">退款审核</h2>
+    <h2 id="refunds-title" class="sr-only">退款审核</h2>
     <button type="button" class="action" id="refresh-refunds">刷新申请</button>
     <p id="refund-message" role="status"></p>
     <div id="refund-list"></div>
@@ -91,12 +132,12 @@
     <h3></h3><p class="refund-order"></p><p class="refund-reason"></p><p class="refund-status"></p>
     <form class="refund-form">
         <label>拒绝原因（拒绝时必填）<textarea maxlength="200"></textarea></label>
-        <div><button type="submit" value="APPROVED" class="action">同意退款</button>
+        <div><button type="submit" value="APPROVED" class="submit">同意退款</button>
         <button type="submit" value="REJECTED" class="action">拒绝退款</button></div>
     </form>
 </article></template>
 <template id="item"><article class="manage-row">
-    <div class="item-info"><img hidden alt="" loading="lazy"><div><h3></h3><p class="metadata"></p><p class="moderation-note" hidden></p></div></div>
+    <div class="item-info"><div><h3></h3><p class="metadata"></p><p class="moderation-note" hidden></p></div></div>
     <div class="manage-actions"><button type="button" class="action edit">编辑资料</button><button class="action visibility" type="button"></button></div>
     <form class="adjust"><label>库存调整量<input type="number" name="delta" step="1" required placeholder="如 5 或 -2"></label><label>原因（选填）<input name="reason" maxlength="200" placeholder="补货或盘减"></label>
         <button class="action">调整</button>

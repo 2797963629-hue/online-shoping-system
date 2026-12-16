@@ -3,45 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>我的订单 · 日用小铺</title>
-    <link rel="stylesheet" href="/assets/css/common.css">
-<link rel="stylesheet" href="/assets/css/product.css">
-    <link rel="stylesheet" href="/assets/css/account.css">
-    <link rel="stylesheet" href="/assets/css/fulfillment.css">
-    <link rel="stylesheet" href="/assets/css/after-sale.css?v=12">
-    <script src="/assets/js/common/after-sale.js?v=12" defer></script>
-    <script src="/assets/js/common/fulfillment.js?v=12" defer></script>
-    <script src="/assets/js/customer/account.js?v=12" defer></script>
+    <title>我的订单 · 购go</title>
+    <link rel="icon" href="/assets/images/brand/bag.svg" type="image/svg+xml">
+    <script>location.replace('/profile.html' + location.search + location.hash);</script>
 </head>
-<body data-page="orders">
-<header>
-    <div class="mast wrap">
-        <a class="brand" href="/shop.html">日用小铺</a>
-        <nav class="shop-nav" aria-label="主导航">
-            <a href="/shop.html">商品</a>
-            <a href="/cart.html">购物车</a>
-            <a href="/orders.html" aria-current="page">我的订单</a>
-            <a href="/profile.html">个人信息</a>
-        </nav>
-    </div>
-</header>
-<main class="wrap">
-    <section class="hero"><h1>我的订单</h1></section>
-    <section id="account-content" aria-live="polite"><p>正在读取…</p></section>
-    <noscript>请启用 JavaScript 以访问此页面。</noscript>
-</main>
-<template id="order-filter">
-    <form class="order-search"><input name="orderId" aria-label="订单号" placeholder="输入订单号" pattern="[0-9]{1,18}" inputmode="numeric">
-        <button class="action">查询订单</button>
-            <a href="/orders.html">全部订单</a></form>
-</template>
-<template id="login-template">
-    <form class="login-form">
-        <h2>登录后查看我的订单</h2>
-        <label>登录名<input name="loginName" autocomplete="username" maxlength="64" required></label>
-        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
-        <p class="feedback" role="alert" hidden></p>
-        <button class="submit" type="submit">登录</button>
-    </form>
-</template>
-</body></html>
+<body><a href="/profile.html">进入个人中心</a></body>
+</html>

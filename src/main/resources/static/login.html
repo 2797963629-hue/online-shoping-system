@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>账号登录 · 购go</title>
+    <link rel="icon" href="/assets/images/brand/bag.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/css/common.css">
+    <script src="/assets/js/common/ui.js" defer></script>
+    <link rel="stylesheet" href="/assets/css/login.css">
+    <script src="/assets/js/customer/login.js" defer></script>
+</head>
+<body>
+<main>
+    <div class="scene">
+        <a class="brand" href="/shop.html">购go</a>
+        <h1 class="slogan">日常好物，轻松购</h1>
+    </div>
+    <a id="back" href="/shop.html" data-icon="home">返回商城</a>
+    <div class="access">
+        <div class="tabs" role="tablist" aria-label="账号操作">
+            <button type="button" role="tab" id="login-tab" aria-controls="auth-panel" aria-selected="true">账号登录</button>
+            <button type="button" role="tab" id="register-tab" aria-controls="auth-panel" aria-selected="false" tabindex="-1">顾客注册</button>
+        </div>
+        <div id="auth-panel" role="tabpanel" aria-labelledby="login-tab">
+            <form id="auth">
+                <label for="loginName">登录名</label>
+                <div class="field" data-icon="user">
+                    <input id="loginName" name="loginName" autocomplete="username" maxlength="64" placeholder="请输入登录名" required>
+                </div>
+                <label for="password">密码</label>
+                <div class="field" data-icon="lock">
+                    <input type="password" id="password" name="password" autocomplete="current-password" maxlength="1024" placeholder="请输入密码" required>
+                    <button type="button" id="reveal" aria-label="显示密码" aria-pressed="false" data-icon="hide"></button>
+                </div>
+                <div id="confirm-field" hidden>
+                    <label for="confirmation">确认密码</label>
+                    <div class="field" data-icon="lock">
+                        <input type="password" id="confirmation" autocomplete="new-password" maxlength="1024" placeholder="请再次输入密码" disabled>
+                    </div>
+                </div>
+                <button type="submit" class="submit">登录</button>
+                <p id="error" role="alert" hidden></p>
+            </form>
+        </div>
+    </div>
+</main>
+</body></html>

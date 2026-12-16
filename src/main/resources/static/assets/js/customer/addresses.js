@@ -1,8 +1,8 @@
-import {$, el, api, customer, feedback} from '../common/request.js';
+import {$, el, api, feedback} from '../common/request.js';
 
 export async function addressBook(choosing=false) {
     const form = $('address-form');
-    let editing, selected, busy = false;
+    let editing, selected, snapshot, busy = false, version = 0;
     const status = $('address-status');
     function open(value) {
         form.reset();
@@ -16,6 +16,7 @@ export async function addressBook(choosing=false) {
 
     async function change(action, preferred) {
         if (busy) return;
+        ++version;
         $('book').inert = busy = true;
         try {
             await action();
@@ -26,9 +27,19 @@ export async function addressBook(choosing=false) {
         } finally { $('book').inert = busy = false; }
     }
 
-    async function load(preferred) {
+    async function load(preferred, silent = false) {
+        const current = version;
+        if (silent && busy) return false;
         const entries = await api('me/addresses');
-        selected = entries.find(a => a.addressId === preferred) ?? entries[0];
+        if (silent && (current !== version || busy || $('book').inert)) return false;
+        if (silent && ($('book').hidden || !form.hidden)) return;
+        const signature = JSON.stringify(entries);
+        if (silent && signature === snapshot) return;
+        snapshot = signature;
+        // 结算途中地址被另一窗口修改时，需要本人重新选定，不能自动改送其他地址。
+        selected = silent && choosing ?
+            entries.find(a => a.addressId === selected?.addressId && a.revision === selected.revision) :
+            entries.find(a => a.addressId === preferred) ?? entries[0];
         $('address-list').replaceChildren();
         for (const address of entries) {
             const row = el('article', null, 'address');
@@ -38,7 +49,7 @@ export async function addressBook(choosing=false) {
                 radio.type = 'radio';
                 radio.name = 'destination';
                 radio.checked = address === selected;
-                radio.onchange = () => { selected = address; };
+                radio.onchange = () => { selected = address; status.textContent = ''; };
                 label.append(radio);
             }
             const text = el('span');
@@ -57,12 +68,16 @@ export async function addressBook(choosing=false) {
             $('address-list').append(row);
         }
         $('book').hidden = false;
-        status.textContent = '';
-        if (!entries.length) open(null);
+        status.textContent = choosing && !selected ? '收货地址已变更，请重新选择。' : '';
+        if (!entries.length && !silent) open(null);
     }
 
     $('new-address').onclick = () => open(null);
-    $('cancel-address').onclick = () => { form.hidden = true; status.textContent = ''; };
+    $('cancel-address').onclick = async () => {
+        form.hidden = true;
+        status.textContent = '';
+        try { await load(null,true); } catch (error) { feedback(error); }
+    };
     form.onsubmit = event => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(form));
@@ -71,13 +86,12 @@ export async function addressBook(choosing=false) {
         change(() => api(id ? 'me/addresses/' + id : 'me/addresses', id ? 'PUT' : 'POST',data), id);
     };
     await load();
-    return () => {
+    function selection() {
         if (busy || !form.hidden || !selected) {
             $('book').scrollIntoView({block:'center'});
             throw new Error('请先保存或取消编辑，再选择收货地址。');
         }
         return selected;
-    };
+    }
+    return {selection,sync:() => load(null,true)};
 }
-
-if (location.pathname === '/addresses.html') customer('next=addresses').then(() => addressBook()).catch(feedback);

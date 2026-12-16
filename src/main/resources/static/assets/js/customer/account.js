@@ -1,130 +1,117 @@
-const content = document.getElementById('account-content');
-const viewingOrders = document.body.dataset.page === 'orders';
-const money = new Intl.NumberFormat('zh-CN', {style: 'currency', currency: 'CNY'});
-let generation = 0;
+import {$, api, customer, el, feedback} from '../common/request.js';
+import {addressBook} from './addresses.js';
 
-function el(tag, text, className) {
-    const node = document.createElement(tag);
-    if (text !== undefined) node.textContent = text;
-    if (className) node.className = className;
-    return node;
-}
+const money = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'});
+const query = new URLSearchParams(location.search);
+const view = ['account','addresses','shop'].includes(query.get('view')) ? query.get('view') : 'orders';
+const orderId = query.get('orderId'), groupId = query.get('groupId');
+const filter = orderId ? '?orderId=' + encodeURIComponent(orderId) :
+    groupId ? '?groupId=' + encodeURIComponent(groupId) : '';
+const content = $('account-content');
+let account, book, subscription, progress, version = 0;
+let orders = [], clockOffset = 0;
+const states = new Map([['ALL','全部订单'],['UNPAID','待付款'],['TO_SHIP','待发货'],
+    ['SHIPPED','待收货'],['COMPLETED','已完成'],['AFTER','退款售后']]);
+const state = states.has(query.get('state')) ? query.get('state') : 'ALL';
 
-function errorMessage(status) {
-    return status === 404 ? '账户接口尚未加载。请重新启动更新后的 Spring Boot 项目，再刷新页面。'
-                          : '暂时无法连接账户服务，请稍后重试。';
-}
-
-function showAuthForm(registering = false, loginName = '') {
-    const form = document.getElementById('login-template').content.firstElementChild.cloneNode(true);
-    content.replaceChildren(form);
-    const button = form.querySelector('button[type="submit"]');
-    const feedback = form.querySelector('.feedback');
-    const password = form.elements.password;
-    form.elements.loginName.value = loginName;
-    if (registering) {
-        form.querySelector('h2').textContent = '注册顾客账号';
-        button.textContent = '注册并登录';
-        password.autocomplete = 'new-password';
-        password.minLength = 8;
-        password.maxLength = 1024;
-        password.placeholder = '至少 8 位';
-        const label = el('label', '确认密码');
-        const confirmation = el('input');
-        confirmation.name = 'confirmation';
-        confirmation.type = 'password';
-        confirmation.autocomplete = 'new-password';
-        confirmation.required = true;
-        label.append(confirmation);
-        feedback.before(label);
+// 保留原有加购、立即购买、购物车和地址簿链接的登录回跳。
+function legacyTarget() {
+    const add = query.get('add'), buy = query.get('buy');
+    if (/^\d+$/.test(add || '')) {
+        query.delete('add');
+        query.set('detail',add);
+        return '/shop.html?' + query;
     }
-    const toggle = el('button', registering ? '已有账号，去登录' : '注册顾客账号', 'auth-switch');
-    toggle.type = 'button';
-    toggle.onclick = () => {
-        showAuthForm(!registering, form.elements.loginName.value);
-        content.querySelector('input').focus();
-    };
-    button.after(toggle);
-    form.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (button.disabled) return;
-        button.disabled = toggle.disabled = true;
-        feedback.hidden = true;
-        const fields = new FormData(form);
-        try {
-            if (registering && fields.get('password') !== fields.get('confirmation'))
-                throw new Error('两次输入的密码不一致。');
-            const response = await fetch(registering ? '/api/accounts' : '/api/session', {
-                method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({loginName: fields.get('loginName'), password: fields.get('password')})
-            });
-            if (registering && response.status === 409) throw new Error('登录名已被使用，请换一个或使用已有账号登录。');
-            if (registering && response.status === 400) throw new Error('请检查登录名和密码。登录名须为 1 至 64 位可显示字符，密码须为 8 至 1024 位且不能全为空白。');
-            if (!response.ok) throw new Error(response.status === 401 ? '登录名或密码不正确。' : errorMessage(response.status));
-            form.reset();
-            await load();
-        } catch (error) {
-            if (registering && error instanceof TypeError)
-                feedback.textContent = '未收到注册结果。网络恢复后，可先用刚填写的账号登录。';
-            else feedback.textContent = error instanceof TypeError ? errorMessage(0) : error.message;
-            feedback.hidden = false;
-        } finally {
-            button.disabled = toggle.disabled = false;
-        }
-    });
+    if (/^\d+$/.test(buy || '')) return '/checkout.html?productId=' + buy;
+    if (query.get('next') === 'cart') return '/cart.html';
+    if (query.get('next') === 'addresses') return '/profile.html?view=addresses';
 }
 
-async function signOut(button) {
-    button.disabled = true;
+$('logout').onclick = async () => {
+    $('logout').disabled = true;
     try {
-        const response = await fetch('/api/session', {method: 'DELETE'});
-        if (!response.ok) throw new Error();
-        await load();
+        await api('session','DELETE');
+        location.replace('/shop.html');
     } catch {
-        const message = content.querySelector('.feedback') || el('p', '', 'feedback');
-        message.textContent = '退出失败，请重试。';
-        content.append(message);
-        button.disabled = false;
+        $('message').textContent = '退出失败，请重试。';
+        $('logout').disabled = false;
+    }
+};
+
+function identity(data) {
+    $('login-name').textContent = account.loginName;
+    $('avatar').textContent = Array.from(account.loginName)[0].toUpperCase();
+    $('role').textContent = data.shop ? '顾客 · 店主' : '顾客账号';
+    const fields = document.querySelector('.profile-fields');
+    fields.replaceChildren();
+    for (const [label,value] of [['登录名',account.loginName],['用户编号',account.userId],
+        ['账户角色',data.shop ? '顾客、商家' : '顾客']]) {
+        fields.append(el('dt',label),el('dd',value));
+    }
+    for (const item of document.querySelectorAll('.center-nav [data-view]')) {
+        if (item.dataset.view === view) item.setAttribute('aria-current','page');
     }
 }
 
-function accountInfo(account) {
-    const params = new URLSearchParams(location.search);
-    const buy = params.get('buy');
-    if (account.roleCode === 'customer') {
-        if (/^\d+$/.test(params.get('add') || '')) return location.replace('/shop.html?detail=' + params.get('add'));
-        if (['cart','addresses'].includes(params.get('next'))) return location.replace('/' + params.get('next') + '.html');
-    }
-    if (account.roleCode === 'customer' && /^\d+$/.test(buy || '')) {
-        location.replace('/checkout.html?productId=' + buy);
+function showShop(data) {
+    const {shop,application} = data;
+    progress = JSON.stringify(data);
+    identity(data);
+    const banner = $('shop-banner'), area = $('shop-progress');
+    const entry = $('shop-entry');
+    entry.hidden = Boolean(shop) && view !== 'shop';
+    entry.replaceChildren(Gogo.icon('shop'),document.createTextNode(
+        shop ? '我的店铺' : application?.status === 'PENDING' ? '入驻进度' : '商家入驻'));
+    banner.hidden = !shop && (!application || view === 'shop');
+    banner.replaceChildren();
+    area.hidden = view !== 'shop';
+    area.replaceChildren();
+    if (shop) {
+        const intro = el('div');
+        const status = el('span',shop.enabled ? '营业中' : '已暂停营业',shop.enabled ? 'open' : 'paused');
+        const title = el('h3',shop.shopName);
+        title.append(status);
+        intro.append(title,el('small',shop.enabled ? '我的店铺 · 管理商品、发货和售后' : '仍可处理已有订单和售后'));
+        const enter = Gogo.link('/merchant.html','进入商家工作台',null,'submit');
+        enter.append(Gogo.icon('right'));
+        banner.append(Gogo.icon('shop'),intro,enter);
+        if (view === 'shop') {
+            area.append(el('h2','入驻已通过'),el('p','商家工作台可处理店铺订单和顾客消息。个人购物记录仍在「我的订单」中。'),
+                Gogo.link('/profile.html','返回我的订单',null,'action'));
+        }
         return;
     }
-    const panel = el('section', undefined, 'profile-panel');
-    panel.append(el('h2', '账户资料'));
-    const fields = el('dl', undefined, 'profile-fields');
-    for (const [label, value] of [['登录名', account.loginName], ['用户编号', account.userId],
-            ['账户角色', account.roleCode === 'admin' ? '管理员' : '顾客']]) {
-        fields.append(el('dt', label), el('dd', value));
+    if (application) {
+        const pending = application.status === 'PENDING';
+        banner.append(Gogo.icon('shop'),el('strong',application.shopName + (pending ? ' · 入驻待审核' : ' · 申请未通过')),
+            Gogo.link('/profile.html?view=shop',pending ? '查看进度' : '查看原因',null,'action'));
+        if (pending) {
+            area.append(el('h2','入驻待审核'),el('p',application.shopName),el('p',application.introduction));
+            return;
+        }
     }
-    const actions = el('div', undefined, 'profile-actions');
-    const link = el('a', '查看我的订单');
-    link.href = '/orders.html';
-    if (account.roleCode === 'admin') {
-        link.textContent = '进入平台后台';
-        link.href = '/admin.html';
+    area.append(el('h2',application ? '修改资料并重新申请' : '申请开店'));
+    const form = $('application-form').content.firstElementChild.cloneNode(true);
+    if (application) {
+        area.append(el('p','申请未通过，原因：' + application.rejectionReason,'feedback'));
+        form.elements.shopName.defaultValue = application.shopName;
+        form.elements.introduction.defaultValue = application.introduction;
     }
-    const button = el('button', '退出登录', 'action');
-    button.onclick = () => signOut(button);
-    actions.append(link);
-    if (account.roleCode === 'customer') {
-        const address = el('a', '收货地址');
-        address.href = '/addresses.html';
-        actions.append(address);
-    }
-    actions.append(button);
-    panel.append(fields, actions);
-    content.replaceChildren(panel);
-    if (account.roleCode === 'customer') showShop(panel);
+    const requestId = crypto.randomUUID();
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const button = form.querySelector('button');
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+            await api('me/shop-applications','POST',{...Object.fromEntries(new FormData(form)),requestId});
+            await load();
+        } catch (error) {
+            if (!denied(error)) form.querySelector('.feedback').textContent = error instanceof TypeError ?
+                '未收到结果，请先核对进度。' : error.message;
+        } finally { button.disabled = false; }
+    };
+    area.append(form);
 }
 
 function refundPanel(order) {
@@ -155,157 +142,225 @@ function refundPanel(order) {
         if (submit.disabled) return;
         submit.disabled = true;
         try {
-            const response = await fetch('/api/me/orders/' + order.orderId + '/refund', {
-                method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({requestId,reason:reason.value.trim()})
-            });
-            if (response.status === 401) { await load(); return; }
-            if (!response.ok) {
-                const problem = await response.json().catch(() => ({}));
-                throw new Error(problem.detail || '退款申请未完成，请刷新订单查看。');
-            }
+            await api('me/orders/' + order.orderId + '/refund','PUT',{requestId,reason:reason.value.trim()});
             await load();
         } catch (error) {
-            feedback.textContent = error instanceof TypeError ? '暂时无法确认提交结果，请刷新订单查看。' : error.message;
+            if (!denied(error)) feedback.textContent = error instanceof TypeError ? '暂时无法确认提交结果，请刷新订单查看。' : error.message;
         } finally { submit.disabled = false; }
     };
     details.append(form);
     return details;
 }
 
-function showOrders(orders, singleOrder, clockOffset) {
-    if (!orders.length) {
-        const panel = el('div', undefined, 'notice');
-        const link = el('a', '浏览商品', 'action');
-        link.href = '/shop.html';
-        panel.append(el('p', '暂无订单'), link);
-        content.replaceChildren(panel);
-        return;
+function orderRow(order,previous) {
+    const row = el('article',null,'order-row');
+    const meta = el('header',null,'order-meta');
+    const shop = el('strong',order.shopName);
+    shop.prepend(Gogo.icon('shop'));
+    const stamp = el('time',order.createdAt.replace('T',' ').slice(0,16));
+    const stateLabel = order.refundStatus === 'PENDING' ? '退款待审核' :
+        order.dispute?.status === 'PENDING' ? '平台处理中' : orderFlow.labels[order.orderStatus];
+    meta.append(shop,el('span','订单号 ' + order.orderId),stamp,el('strong',stateLabel,'order-state'));
+
+    const items = el('div',null,'order-lines');
+    for (const line of order.items) {
+        const part = el('div',null,'order-line');
+        const description = el('div');
+        const note = line.nameSource === 'BACKFILL' ? ' · 名称由迁移时补录' : '';
+        description.append(el('h3',line.productName),el('small',money.format(line.salePrice)+'　× '+line.quantity+note));
+        part.append(Gogo.picture(line),description);
+        items.append(part);
     }
-    const list = el('div');
-    const pending = new Map();
-    for (const order of orders) {
-        if (order.payStatus !== 'UNPAID') continue;
-        if (!pending.has(order.groupId)) pending.set(order.groupId, []);
-        pending.get(order.groupId).push(order);
+    const amount = el('div',null,'order-amount');
+    amount.append(el('small','共 '+order.quantity+' 件'),el('strong',money.format(order.orderAmount),'price'));
+    const actions = el('div',null,'order-actions');
+    const group = Gogo.link('/profile.html?groupId=' + order.groupId,'查看同组订单');
+    const contact = Gogo.link('/messages.html?channel=MERCHANT&orderId=' + order.orderId,'联系商家','messages','action');
+    const info = el('details',null,'order-info');
+    const summary = el('summary','订单详情');
+    info.append(summary);
+    if (order.recipient) info.append(el('p','收货人　' + order.recipient + '　' + order.phone + '　' + order.location));
+    const links = el('div',null,'order-extra');
+    links.append(el('span','结算组 '+order.groupId));
+    if (order.source === 'LEGACY') links.append(el('span','历史成交'));
+    else if (orderId || !groupId) links.append(group);
+    links.append(Gogo.link('/messages.html?channel=PLATFORM&orderId=' + order.orderId,'联系平台客服','headset'));
+    info.append(links);
+    if (orderId && order.payStatus === 'UNPAID') {
+        group.textContent = '查看整组并付款';
+        group.className = 'submit';
+        actions.append(group);
     }
-    for (const order of orders) {
-        if (pending.has(order.groupId) && !singleOrder) {
-            list.append(orderFlow.payment(pending.get(order.groupId), load, clockOffset));
-            pending.delete(order.groupId);
+    actions.append(contact);
+    const flow = orderFlow.details(order,false,load,info);
+    flow.prepend(info);
+    row.append(meta,items,amount,actions,flow);
+    const shipped = order.returnRequest || ['SHIPPED','COMPLETED'].includes(order.orderStatus);
+    if (!shipped && (order.refundStatus || ['LEGACY','TO_SHIP'].includes(order.orderStatus))) {
+        const parent = order.refundStatus ? row : flow;
+        parent.append(refundPanel(order));
+    }
+    if (shipped || order.refundStatus === 'REJECTED' || order.dispute)
+        row.append(afterSale.customer(order, load));
+    for (const cls of ['order-info','order-events']) {
+        if (previous?.querySelector('.'+cls+'[open]')) row.querySelector('.'+cls).open = true;
+    }
+    return row;
+}
+
+function matches(order,status) {
+    if (status === 'ALL') return true;
+    if (status === 'AFTER') return Boolean(order.refundStatus || order.returnRequest || order.dispute || order.orderStatus === 'REFUNDED');
+    if (status === 'COMPLETED') return ['COMPLETED','LEGACY'].includes(order.orderStatus);
+    if (status === 'TO_SHIP' && (order.refundStatus === 'PENDING' || order.dispute?.status === 'PENDING')) return false;
+    return order.orderStatus === status;
+}
+
+function showFilters() {
+    const nav = $('order-states');
+    for (const [id,label] of states) {
+        let link = nav.querySelector('[data-state="'+id+'"]');
+        if (!link) {
+            const params = new URLSearchParams(filter);
+            if (id !== 'ALL') params.set('state',id);
+            link = Gogo.link('/profile.html'+(params.size ? '?'+params : ''),label);
+            link.dataset.state = id;
+            if (state === id) link.setAttribute('aria-current','page');
+            nav.append(link);
         }
-        const row = el('article', undefined, 'order-row');
-        const meta = el('div', undefined, 'order-meta');
-        meta.append(el('strong', order.shopName), el('span', '订单号 ' + order.orderId), el('time', order.createdAt.replace('T', ' ').slice(0, 19)));
-        const item = el('div');
-        const group = el('a', '结算组 ' + order.groupId + (order.source === 'LEGACY' ? ' · 历史成交' : ' · 查看同组订单'));
-        group.href = '/orders.html?groupId=' + order.groupId;
-        if (singleOrder && order.payStatus === 'UNPAID') group.textContent = '查看整组并付款';
-        meta.append(group);
-        for (const line of order.items) {
-            item.append(el('h2', line.productName), el('p', '成交单价 ' + money.format(line.salePrice) + ' × ' +
-                line.quantity + ' 件' + (line.nameSource === 'BACKFILL' ? ' · 名称由迁移时补录' : '')));
-        }
-        if (order.recipient) item.append(el('p', '收货人 ' + order.recipient + '　' + order.phone + '　' + order.location));
-        const amount = el('div', undefined, 'order-amount');
-        amount.append(el('span', '订单金额'), el('strong', money.format(order.orderAmount), 'price'));
-        amount.append(el('strong', orderFlow.labels[order.orderStatus], 'order-state'));
-        row.append(meta, item, amount, orderFlow.details(order, false, load));
-        const shipped = order.returnRequest || ['SHIPPED','COMPLETED'].includes(order.orderStatus);
-        if (!shipped && (order.refundStatus || ['LEGACY','TO_SHIP'].includes(order.orderStatus)))
-            row.append(refundPanel(order));
-        if (shipped || order.refundStatus === 'REJECTED' || order.dispute)
-            row.append(afterSale.customer(order, load));
-        list.append(row);
+        const count = orders.filter(order=>matches(order,id)).length;
+        let badge = link.querySelector('small');
+        if (count && ['UNPAID','TO_SHIP','SHIPPED'].includes(id)) {
+            if (!badge) { badge = el('small'); link.append(badge); }
+            badge.textContent = String(count);
+        } else badge?.remove();
     }
-    content.replaceChildren(el('p', '共 ' + orders.length + ' 笔订单'), list);
+}
+
+// 每个待付结算组只展示一个付款区。单笔查询无法知道整组金额，保留跳转整组的操作。
+function showOrders(silent) {
+    showFilters();
+    const pending = new Map(), entries = [];
+    for (const order of orders.filter(o=>matches(o,state))) {
+        if (order.payStatus === 'UNPAID' && !orderId) {
+            if (!pending.has(order.groupId)) {
+                const payment = {key:'group-' + order.groupId, orders:[]};
+                pending.set(order.groupId,payment);
+                entries.push(payment);
+            }
+            pending.get(order.groupId).orders.push(order);
+        }
+        entries.push({key:'order-' + order.orderId,order});
+    }
+    if (!entries.length) entries.push({key:'empty'});
+    return Gogo.reconcile(content,entries,entry=>entry.key,(entry,previous)=>{
+        if (entry.orders) return orderFlow.payment(entry.orders,load,clockOffset,
+            () => subscription?.request(['orders']));
+        if (entry.order) return orderRow(entry.order,previous);
+        const empty = el('div',null,'empty-orders');
+        const filtered = filter || state !== 'ALL';
+        empty.append(Gogo.icon('orders'),el('p',filtered ? '没有符合条件的订单' : '暂无订单'),
+            Gogo.link(filtered ? '/profile.html' : '/shop.html',filtered ? '查看全部订单' : '去商城逛逛',null,'action'));
+        return empty;
+    },row=>silent && editing(row));
+}
+
+function editing(row) {
+    return Boolean(row.querySelector('[data-busy],form button:disabled,form :focus')) ||
+        [...row.querySelectorAll('textarea,input')].some(field=>field.value !== field.defaultValue);
+}
+
+async function readOrders() {
+    const response = await fetch('/api/me/orders' + filter,{cache:'no-store',headers:Gogo.userHeaders()});
+    if (!response.ok) throw Object.assign(new Error('订单读取失败，请核对订单号后重试。'),{status:response.status});
+    const date = Date.parse(response.headers.get('Date'));
+    const rows = await response.json();
+    return {rows,offset:date ? date-Date.now() : 0};
+}
+
+function denied(error) {
+    if (![401,403].includes(error.status)) return false;
+    subscription?.stop();
+    $('center').hidden = true;
+    Gogo.count();
+    Gogo.unread(0);
+    $('message').textContent = '登录状态已变化，请重新登录。';
+    $('sign-in').hidden = false;
+    if (error.status === 401) location.replace(Gogo.login());
+    return true;
+}
+
+async function sync(topics) {
+    const token = version;
+    const all = topics.has('*');
+    const profile = all || topics.has('profile');
+    if (all || topics.has('cart')) Gogo.syncCart(account.userId);
+    try {
+        const [result,details] = await Promise.all([
+            view === 'orders' && (all || topics.has('orders')) ? readOrders() : null,
+            profile ? api('me/shop') : null
+        ]);
+        if (token !== version || document.hidden) return;
+        let done = true;
+        if (result) {
+            orders = result.rows;
+            clockOffset = result.offset;
+            const expiring = orders.some(o=>o.payStatus === 'UNPAID' && o.deadlineMs &&
+                Math.abs(o.deadlineMs-Date.now()-clockOffset)<15000);
+            done = showOrders(true) && !expiring;
+        }
+        if (details && JSON.stringify(details) !== progress) {
+            if (editing($('shop-progress'))) done = false;
+            else showShop(details);
+        }
+        if (book && profile && await book.sync() === false) done = false;
+        return done;
+    } catch (error) {
+        if (token === version) return denied(error);
+    }
 }
 
 async function load() {
-    const request = ++generation;
-    content.replaceChildren(el('p', '正在读取…'));
+    const token = ++version;
+    $('retry-account').hidden = true;
     try {
-        const params = new URLSearchParams(location.search);
-        const orderId = params.get('orderId'), groupId = params.get('groupId');
-        const filter = orderId ? '?orderId=' + encodeURIComponent(orderId) :
-            groupId ? '?groupId=' + encodeURIComponent(groupId) : '';
-        const response = await fetch(viewingOrders ? '/api/me/orders' + filter : '/api/me', {cache:'no-store'});
-        if (request !== generation) return;
-        if (response.status === 401) { showAuthForm(); return; }
-        if (!response.ok) throw new Error(errorMessage(response.status));
-        const data = await response.json();
-        if (request !== generation) return;
-        if (viewingOrders) {
-            const serverTime = Date.parse(response.headers.get('Date'));
-            showOrders(data, Boolean(orderId), serverTime ? serverTime - Date.now() : 0);
-            const search = document.getElementById('order-filter').content.cloneNode(true);
-            search.querySelector('input').value = orderId || '';
-            if (orderId && !data.length) content.querySelector('p').textContent = '没有找到这笔订单。';
-            if (groupId && !orderId) content.querySelector('p').textContent =
-                '结算组 ' + groupId + '，共 ' + data.length + ' 笔订单';
-            content.prepend(search);
-        } else accountInfo(data);
+        if (!account) {
+            const target = legacyTarget();
+            if (target) return location.replace(target);
+            account = await customer(true);
+            Gogo.syncCart(account.userId);
+        }
+        const [data,result] = await Promise.all([api('me/shop'),view === 'orders' ? readOrders() : null]);
+        if (token !== version) return;
+        showShop(data);
+        $('account').hidden = view !== 'account';
+        $('order-panel').hidden = view !== 'orders';
+        $('center').hidden = false;
+        if (view === 'addresses' && !book) book = await addressBook();
+        if (result) {
+            orders = result.rows;
+            clockOffset = result.offset;
+            showOrders(false);
+        }
+        $('message').textContent = '';
+        subscription ??= Gogo.live('customer',sync);
     } catch (error) {
-        if (request !== generation) return;
-        const retry = el('button', '重试', 'action');
-        retry.onclick = load;
-        content.replaceChildren(el('p', error instanceof TypeError ? errorMessage(0) : error.message), retry);
+        if (token !== version || denied(error)) return;
+        feedback(error);
+        $('retry-account').hidden = false;
+        if (filter) $('message').append('　',Gogo.link('/profile.html','查看全部订单',null,'back'));
     }
 }
-window.addEventListener('pageshow', load);
-window.addEventListener('pagehide', () => { generation++; content.replaceChildren(); });
-
-async function showShop(panel) {
-    const area = el('section', undefined, 'shop-progress');
-    panel.append(area);
-    try {
-        const response = await fetch('/api/me/shop', {cache:'no-store'});
-        if (!response.ok) throw new Error();
-        const {shop, application} = await response.json();
-        if (shop) {
-            panel.querySelector('.profile-fields dd:last-child').textContent = '顾客、商家';
-            const link = el('a', '进入商家工作台', 'action');
-            link.href = '/merchant.html';
-            area.append(el('h2', shop.shopName), el('p', shop.enabled ? '商家身份已开通' : '店铺已暂停营业'), link);
-            return;
-        }
-        if (application?.status === 'PENDING') {
-            const refresh = el('button', '刷新进度', 'action');
-            refresh.onclick = load;
-            area.append(el('h2', '入驻待审核'), el('p', application.shopName), refresh);
-            return;
-        }
-        const details = el('details');
-        details.append(el('summary', application ? '修改资料并重新申请' : '申请开店'));
-        const form = document.getElementById('application-form').content.firstElementChild.cloneNode(true);
-        if (application) {
-            area.append(el('p', '申请已拒绝，原因：' + application.rejectionReason));
-            form.elements.shopName.value = application.shopName;
-            form.elements.introduction.value = application.introduction;
-        }
-        const requestId = crypto.randomUUID();
-        form.onsubmit = async event => {
-            event.preventDefault();
-            const button = form.querySelector('button');
-            if (button.disabled) return;
-            button.disabled = true;
-            try {
-                const result = await fetch('/api/me/shop-applications', {
-                    method:'POST', headers:{'Content-Type':'application/json'},
-                    body:JSON.stringify({...Object.fromEntries(new FormData(form)), requestId})
-                });
-                if (result.status === 401) { await load(); return; }
-                if (!result.ok) {
-                    const error = await result.json().catch(() => ({}));
-                    throw new Error(error.detail || '提交失败，请刷新查看进度。');
-                }
-                await load();
-            } catch (error) {
-                form.querySelector('.feedback').textContent = error instanceof TypeError ? '未收到结果，请刷新查看进度。' : error.message;
-            } finally { button.disabled = false; }
-        };
-        details.append(form);
-        area.append(details);
-    } catch {
-        area.textContent = '暂时无法读取开店进度，请刷新重试。';
-    }
+if (filter) {
+    document.querySelector('.order-search input').value = orderId || '';
+    $('order-filter').hidden = false;
+    $('order-filter').append(orderId ? '订单号 '+orderId : '结算组 '+groupId,
+        Gogo.link('/profile.html','全部订单','close'));
 }
+$('retry-account').onclick = load;
+window.addEventListener('pagehide',()=>{
+    ++version;
+    subscription?.stop();
+    $('center').hidden = true;
+});
+load();

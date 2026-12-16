@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.order.service;
 
+import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.address.AddressMapper;
 import cn.edu.shoppinglab.cart.CartMapper;
 import cn.edu.shoppinglab.common.exception.BusinessException;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CheckoutService {
     private record Intent(int quantity, BigDecimal price) {}
 
+    private final ChangeEvents changes;
     private final CheckoutMapper checkout;
     private final CartMapper cartItems;
     private final AddressMapper addresses;
@@ -36,7 +38,8 @@ public class CheckoutService {
 
     public CheckoutService(CheckoutMapper checkout, CartMapper cartItems, AddressMapper addresses,
                            OrderQueryService query, InventoryService inventory,
-                           OrderStatusMapper flow) {
+                           OrderStatusMapper flow, ChangeEvents changes) {
+        this.changes = changes;
         this.flow = flow;
         this.checkout = checkout;
         this.cartItems = cartItems;
@@ -124,6 +127,7 @@ public class CheckoutService {
             checkout.addOrder(groupId, shopId, shop.getFirst().shopName());
             long orderId = checkout.orderId();
             flow.log(orderId, user, null, "UNPAID");
+            changes.purchase(user, shopId);
             for (var item : shop) {
                 int qty = intents.get(item.productId()).quantity();
                 checkout.addItem(orderId, item, qty);
@@ -132,6 +136,7 @@ public class CheckoutService {
                     throw new BusinessException(HttpStatus.CONFLICT, "购物车已变更，请重新确认。");
             }
         }
+        if (cart) changes.cart(user);
         return result(groupId, query.orders(user, null, null, groupId));
     }
 

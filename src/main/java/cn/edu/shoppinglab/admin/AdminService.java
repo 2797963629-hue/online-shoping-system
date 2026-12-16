@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.admin;
 
+import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.admin.AdminLogMapper.Action;
 import cn.edu.shoppinglab.category.CategoryMapper;
 import cn.edu.shoppinglab.common.exception.BusinessException;
@@ -14,12 +15,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdminService {
+    private final ChangeEvents changes;
     private final AdminMapper admin;
     private final AdminLogMapper logs;
     private final CategoryMapper categories;
     private final ShopService shops;
 
-    public AdminService(AdminMapper admin, AdminLogMapper logs, CategoryMapper categories, ShopService shops) {
+    public AdminService(AdminMapper admin, AdminLogMapper logs, CategoryMapper categories, ShopService shops, ChangeEvents changes) {
+        this.changes = changes;
         this.admin = admin;
         this.logs = logs;
         this.categories = categories;
@@ -68,6 +71,7 @@ public class AdminService {
             throw new BusinessException(HttpStatus.CONFLICT, "分类名称已存在。");
         }
         logs.recordAction(actor, Action.CATEGORY_CREATE, null, null, null, admin.createdId(), name, null);
+        changes.platform();
     }
 
     private String reason(String input, boolean required) {
@@ -96,6 +100,7 @@ public class AdminService {
         admin.enable(id, enabled);
         logs.recordAction(actor, enabled ? Action.SHOP_RESUME : Action.SHOP_PAUSE, id, null,
                 null, null, shop.name(), note);
+        changes.shopState(id);
     }
 
     @Transactional
@@ -109,5 +114,6 @@ public class AdminService {
         admin.moderate(id, blocked);
         logs.recordAction(actor, blocked ? Action.PRODUCT_BLOCK : Action.PRODUCT_UNBLOCK,
                 product.shopId(), id, null, null, product.name(), note);
+        changes.product(product.shopId(), id, ChangeEvents.ProductChange.MODERATION);
     }
 }

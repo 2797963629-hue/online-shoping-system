@@ -1,7 +1,8 @@
 import {$, el, api, customer, feedback} from '../common/request.js';
 import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js';
 
-let items = [], busy = false;
+let items = [], busy = false, revision = 0;
+const emptyMessage = '购物车是空的，去商品目录挑选喜欢的商品吧。';
 const selected = new Set();
 const orderable = p => p.available && p.quantity <= p.stockQty;
 const selectedItems = () => items.filter(p => selected.has(p.productId) && orderable(p));
@@ -20,6 +21,7 @@ function update() {
 
 async function change(p, quantity) {
     if (busy) return;
+    ++revision;
     busy = true;
     $('basket').inert = true;
     try {
@@ -79,16 +81,26 @@ function row(p) {
     return node;
 }
 
-async function load() {
-    items = await api('me/cart');
+async function load(silent = false) {
+    const version = revision;
+    const editing = () => busy || $('basket').inert || document.activeElement?.matches('.step input');
+    if (silent && editing()) return false;
+    const latest = await api('me/cart');
+    if (version !== revision || (silent && editing())) return false;
+    if (silent && JSON.stringify(latest) === JSON.stringify(items)) return;
+    items = latest;
+    const valid = new Set(items.filter(orderable).map(p => p.productId));
+    for (const id of selected) if (!valid.has(id)) selected.delete(id);
+    Gogo.count(items);
     $('basket').hidden = !items.length;
-    if (!items.length) $('message').textContent = '购物车是空的，去商品目录挑选喜欢的商品吧。';
-    $('items').replaceChildren();
-    for (const products of groupByShop(items).values()) {
+    if (!items.length) $('message').textContent = emptyMessage;
+    else if ($('message').textContent === emptyMessage) $('message').textContent = '';
+    if (!silent) $('items').replaceChildren();
+    Gogo.reconcile($('items'),[...groupByShop(items).values()],group => group[0].shopId,products => {
         const section = el('section',null,'store');
         section.append(el('h2',products[0].shopName), ...products.map(row));
-        $('items').append(section);
-    }
+        return section;
+    });
     update();
 }
 
@@ -108,7 +120,7 @@ $('pay').onclick = () => {
     if (ids.length) location.href = '/checkout.html?cart=' + ids.join(',');
 };
 
-customer('next=cart').then(async user => {
+customer().then(async user => {
     await load();
     if (sessionStorage.getItem('shopping.pending.' + user + '.cart')) {
         $('message').textContent = '上次购物车结算尚未确认。';
@@ -116,5 +128,20 @@ customer('next=cart').then(async user => {
         resume.href = '/checkout.html?cart=pending';
         $('message').append(resume);
         $('basket').inert = true;
+        return;
     }
+    const cartStream = Gogo.live('customer',async topics => {
+        if (!topics.has('cart') && !topics.has('*')) return;
+        try { return await load(true); }
+        catch (error) {
+            if (![401,403].includes(error.status)) throw error;
+            cartStream.stop();
+            stockStream.stop();
+            $('basket').hidden = true;
+            Gogo.count();
+            feedback(error);
+            $('sign-in').hidden = false;
+        }
+    });
+    const stockStream = Gogo.live('catalog',() => cartStream.request(['cart']));
 }).catch(feedback);

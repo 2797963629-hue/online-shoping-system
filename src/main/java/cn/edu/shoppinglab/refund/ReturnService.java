@@ -42,6 +42,7 @@ public class ReturnService {
             throw conflict("仅已发货或已完成的订单可以申请整单退货。");
         if (returns.active(order) != null) throw conflict("该订单已有退货记录，请查看售后进度。");
         changed(returns.apply(order, key, text));
+        sales.orderChanged(order);
     }
 
     private ReturnMapper.Request request(long order, long id) {
@@ -55,6 +56,7 @@ public class ReturnService {
         var row = request(order, id);
         if ("WITHDRAWN".equals(row.status())) return;
         changed(returns.withdraw(id));
+        sales.orderChanged(order);
     }
 
     public void review(Store shop, long order, long id, RefundService.Decision decision, String reason) {
@@ -70,6 +72,7 @@ public class ReturnService {
         String rejection = agreed ? null : required(reason, 200, "拒绝原因");
         if (!agreed && rejection.equals(row.rejectionReason())) return;
         changed(returns.review(id, shop.ownerId(), target, destination, rejection));
+        sales.orderChanged(order);
     }
 
     public void send(long user, long order, long id, String carrier, String trackingNo) {
@@ -81,12 +84,14 @@ public class ReturnService {
             throw invalid("寄回单号须以字母或数字开头，可含短横线和下划线。");
         if (company.equals(row.carrier()) && number.equals(row.trackingNo())) return;
         changed(returns.send(id, company, number));
+        sales.orderChanged(order);
     }
 
     public void receive(Store shop, long order, long id) {
         sales.lock(order, null, shop.shopId());
         if (request(order, id).receivedAt() != null) return;
         changed(returns.receive(id));
+        sales.orderChanged(order);
     }
 
     public void inspect(Store shop, long order, long id, RefundService.Decision decision, String note) {
@@ -104,6 +109,7 @@ public class ReturnService {
         } else {
             // 收到破损等异常只触发复核。店主不能自行推翻平台已生效的寄回裁定。
             changed(disputes.reportDamage(order, id, result));
+            sales.disputeChanged(order);
         }
     }
 
@@ -113,13 +119,14 @@ public class ReturnService {
         var row = deadlines.lock(task);
         if (row == null) return;
         if ("AWAITING_RETURN".equals(row.status())) {
-            deadlines.close(task.returnId());
+            if (deadlines.close(task.returnId()) == 1) sales.orderChanged(task.orderId());
             return;
         }
         if ("WAIT_ADDRESS".equals(row.status())) {
             var saved = addresses.snapshot(order.shopId());
             if (saved != null && !saved.updatedAt().isAfter(row.deadlineAt())) {
                 changed(deadlines.provide(task.returnId(), saved.snapshot()));
+                sales.orderChanged(task.orderId());
                 return;
             }
         }

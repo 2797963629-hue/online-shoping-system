@@ -5,7 +5,8 @@ import {addressBook} from './addresses.js';
 const params = new URLSearchParams(location.search);
 const cart = params.has('cart');
 const id = params.get('productId');
-let user, storageKey, pending, selectedAddress, items, busy = false;
+let user, storageKey, pending, book, items, busy = false;
+let confirmedGroup, blocked = false, stockStream;
 
 function render() {
     const shops = groupByShop(items);
@@ -15,6 +16,7 @@ function render() {
         store.append(el('h3', products[0].shopName));
         for (const p of products) {
             const row = el('article', null, 'confirm-row');
+            row.dataset.productId = p.productId;
             const detail = el('div',null,'item-text');
             detail.append(el('h3',p.productName),el('span','单价 ' + unit(p) + '　库存 ' + p.stockQty + ' 件','muted'));
             row.append(photo(p),detail);
@@ -29,7 +31,8 @@ function render() {
                 input.value = p.quantity;
                 input.setAttribute('aria-label','购买数量');
                 input.oninput = () => {
-                    $('submit').disabled = !input.validity.valid;
+                    $('submit').disabled = blocked || !input.validity.valid;
+                    if (!blocked) $('stock-status').textContent = '';
                     if (!input.validity.valid) {
                         $('total').textContent = '—';
                         row.querySelector('.line-total').textContent = '—';
@@ -51,6 +54,48 @@ function render() {
     $('confirm').hidden = false;
 }
 
+// 只刷新库存，不能把新价格、其他标签页的购物车数量悄悄写进已经核对的订单。
+async function checkStock() {
+    if (busy || pending || $('confirm').hidden) return;
+    const fresh = cart ? await api('me/cart') :
+        await api('/products/' + id).then(p => [p]).catch(error => {
+            if (error.status !== 404) throw error;
+            return [];
+        });
+    if (busy || pending || $('confirm').hidden) return;
+    const products = new Map(fresh.map(p => [p.productId,p]));
+    blocked = false;
+    for (const item of items) {
+        const p = products.get(item.productId);
+        const row = $('items').querySelector('[data-product-id="' + item.productId + '"]');
+        const available = p && p.available !== false;
+        const stock = available ? p.stockQty : 0;
+        if (!available || p.unitPrice !== item.unitPrice ||
+                (cart && (p.quantity !== item.quantity || stock < item.quantity))) blocked = true;
+        const input = row.querySelector('input');
+        if (input) input.max = stock;
+        const status = available ? '库存 ' + stock + ' 件' : '暂不可购买';
+        row.querySelector('.muted').textContent = '单价 ' + unit(item) + '　' + status;
+    }
+    const invalid = $('quantity') && !$('quantity').validity.valid;
+    $('submit').disabled = blocked || Boolean(invalid);
+    $('stock-status').textContent = blocked ? '商品、价格或购物车已变化，请返回重新核对。' :
+        invalid ? '请按最新库存调整购买数量。' : '';
+}
+
+async function syncCheckout(topics) {
+    if (busy) return false;
+    if (topics.has('*') || topics.has('cart')) Gogo.syncCart(user);
+    if (confirmedGroup) {
+        if (!topics.has('*') && !topics.has('orders')) return;
+        const orders = await api('me/orders?groupId=' + confirmedGroup);
+        if (orders.length) showPayment(orders[0].payStatus);
+    } else if (!pending && !$('confirm').hidden) {
+        if (topics.has('*') || topics.has('catalog') || (cart && topics.has('cart'))) await checkStock();
+        if (topics.has('profile') || topics.has('*')) return book.sync();
+    }
+}
+
 async function prepare() {
     if (cart) {
         const ids = new Set(params.get('cart').split(',').map(Number));
@@ -62,7 +107,7 @@ async function prepare() {
         if (!product.stockQty) throw new Error('此商品暂时缺货。');
         items = [{...product, quantity:1}];
     }
-    selectedAddress = await addressBook(true);
+    book = await addressBook(true);
     render();
 }
 
@@ -76,16 +121,22 @@ function waiting(message) {
         '。查询不会下单。重新提交会沿用原请求号，若上次已提交，将返回原订单。';
 }
 
+function showPayment(payStatus) {
+    const status = {UNPAID:'订单已提交，等待付款', PAID:'已付款', CANCELLED:'订单已取消',
+        EXPIRED:'订单已超时关闭', LEGACY:'历史订单'};
+    $('result-title').textContent = status[payStatus] ?? '订单已提交';
+    $('pay-group').hidden = payStatus !== 'UNPAID';
+}
+
 function complete(result) {
+    if (cart) Gogo.syncCart(user);
     sessionStorage.removeItem(storageKey);
     pending = null;
     $('book').hidden = $('confirm').hidden = $('pending').hidden = true;
     $('message').textContent = '';
-    const first = result.orders[0];
-    const status = {UNPAID:'订单已提交，等待付款', PAID:'已付款', CANCELLED:'订单已取消',
-        EXPIRED:'订单已超时关闭', LEGACY:'历史订单'};
-    $('result-title').textContent = status[first.payStatus] ?? '订单已提交';
-    $('pay-group').hidden = first.payStatus !== 'UNPAID';
+    stockStream?.stop();
+    confirmedGroup = result.groupId;
+    showPayment(result.orders[0].payStatus);
     $('pay-group').href = '/orders.html?groupId=' + result.groupId;
     const amount = result.totalAmount ?? result.orders[0].orderAmount;
     $('receipt').replaceChildren(el('p','结算组 ' + result.groupId + '　共 ' + result.orders.length + ' 笔订单　合计 ' +
@@ -108,7 +159,7 @@ async function submit(lookup) {
     $('book').inert = $('confirm').inert = $('pending').inert = true;
     try {
         if (!pending) {
-            const address = selectedAddress();
+            const address = book.selection();
             const lines = items.map(p => ({productId:p.productId,quantity:p.quantity,confirmedPrice:p.unitPrice}));
             const payload = {requestId:crypto.randomUUID(),expectedUserId:user,addressId:address.addressId,
                 revision:address.revision,...(cart ? {items:lines} : lines[0])};
@@ -147,11 +198,23 @@ async function submit(lookup) {
 async function load() {
     $('return-cart').hidden = !cart;
     if (!cart && !/^\d+$/.test(id || '')) throw new Error('请从商品详情选择要购买的商品。');
-    user = await customer(cart ? 'next=cart' : 'buy=' + id);
+    user = await customer();
     storageKey = 'shopping.pending.' + user + '.' + (cart ? 'cart' : id);
     pending = JSON.parse(sessionStorage.getItem(storageKey));
-    if (pending) return waiting('上次购买尚未确认，请先查询订单。');
-    await prepare();
+    if (pending) waiting('上次购买尚未确认，请先查询订单。');
+    else await prepare();
+    const updates = Gogo.live('customer',async topics => {
+        try { return await syncCheckout(topics); }
+        catch (error) {
+            if (![401,403].includes(error.status)) throw error;
+            updates.stop();
+            stockStream?.stop();
+            $('book').hidden = $('confirm').hidden = $('success').hidden = $('pending').hidden = true;
+            $('sign-in').hidden = false;
+            feedback(error);
+        }
+    });
+    if (!pending) stockStream = Gogo.live('catalog',() => updates.request(['catalog']));
 }
 
 $('submit').onclick = () => submit(false);

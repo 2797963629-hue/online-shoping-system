@@ -1,0 +1,62 @@
+body {
+    display:grid;place-items:center;min-height:100dvh;padding:24px 0;
+    background:#f1f3f5
+}
+main {
+    position:relative;display:grid;grid-template-columns:49.2% 1fr;
+    width:min(88vw,56.4em);min-height:30.8em;padding:0;
+    font-size:clamp(16px,min(1.42vw,2.65dvh),24px);background:white;border-radius:1.42em;
+    overflow:hidden;box-shadow:0 6px 24px #18222f1a
+}
+.scene {
+    background:#eadbc9 url('/assets/images/brand/login-scene.jpg') center / cover no-repeat;
+    padding:5.6% 0 0 8.8%
+}
+.scene .brand { display:flex;width:fit-content;font-size:1.96em }
+.scene .slogan { font-size:min(2.36em,3.92vw);margin-top:.46em;white-space:nowrap }
+#back { position:absolute;right:4.2%;top:1em;display:flex;align-items:center;gap:.65em }
+#back:hover { color:var(--hot);text-decoration:underline }
+.access { padding:4.72em 9.8% 0 11%;min-width:0 }
+.tabs { display:flex;gap:12.5%;border-bottom:1px solid #ced1d5 }
+.tabs button,.field button { padding:0;border:0;background:none }
+.tabs button {
+    position:relative;font-size:1.55em;font-weight:700;line-height:1.4;padding-bottom:.7em;
+    white-space:nowrap;color:#686868
+}
+.tabs button:hover { color:var(--hot) }
+.tabs button[aria-selected=true] { color:#101010 }
+.tabs button[aria-selected=true]::after {
+    content:"";position:absolute;left:0;bottom:.38em;width:62%;height:.18em;
+    border-radius:1em;background:var(--orange)
+}
+#auth label { display:block;font-weight:700;margin:1.45em 0 .35em }
+#auth:not(.register) > label:first-child { margin-top:2.4em }
+#auth.register label { margin:.78em 0 .24em }
+.field {
+    display:flex;align-items:center;gap:.8em;height:3.05em;padding:0 1em;
+    border:1px solid #bfc3c8;border-radius:.55em;color:#353535
+}
+.register .field { height:2.68em }
+.field:focus-within { border-color:var(--accent);box-shadow:0 0 0 3px #f2450d14 }
+.field input { padding:0;flex:1;background:none;outline:none;border:0;min-width:0;height:100%;font-size:.96em;color:var(--ink) }
+#reveal { height:100%;color:#686361 }
+#auth .submit {
+    border-radius:.36em;margin-top:1.5em;width:100%;height:2.1em;padding:0;
+    font-size:1.47em;font-weight:700;background:#f34806
+}
+#auth .submit:hover:not(:disabled) { background:#d83b04 }
+#auth.register .submit { margin-top:1.08em }
+#error { font-size:.8em;line-height:1.3;color:#bd3011;margin:.55em 0 0;overflow-wrap:anywhere }
+@media(min-width:681px) and (max-width:900px) {
+    main { width:min(92vw,792px);font-size:clamp(14px,1.9vw,16px) }
+}
+@media(max-width:680px) {
+    main { display:block;width:min(92vw,500px);min-height:31em;border-radius:18px }
+    .scene { background:none;padding:20px 6% 0 }
+    .scene .brand { font-size:26px }
+    .scene .slogan { display:none }
+    #back { top:25px;right:6%;gap:.4em;font-size:15px }
+    .access { padding:1.5em 6% 0 }
+    .tabs button { font-size:clamp(19px,5.6vw,24px) }
+    .field { padding-inline:.7em;gap:.5em }
+}

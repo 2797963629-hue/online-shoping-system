@@ -3,40 +3,66 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>平台后台 · 日用小铺</title>
+    <title>平台总览 · 购go</title>
+    <link rel="icon" href="/assets/images/brand/bag.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/css/common.css">
+    <script src="/assets/js/common/ui.js" defer></script>
     <link rel="stylesheet" href="/assets/css/product.css">
     <link rel="stylesheet" href="/assets/css/account.css">
     <link rel="stylesheet" href="/assets/css/admin.css">
     <link rel="stylesheet" href="/assets/css/after-sale.css?v=12">
+    <link rel="stylesheet" href="/assets/css/desk.css">
+    <link rel="stylesheet" href="/assets/css/inbox.css">
+    <script src="/assets/js/common/inbox.js" defer></script>
+    <script src="/assets/js/common/desk.js" defer></script>
+    <script src="/assets/js/common/desk-live.js" defer></script>
     <script src="/assets/js/common/after-sale.js?v=12" defer></script>
     <script src="/assets/js/common/product-status.js" defer></script>
-    <script src="/assets/js/admin/admin-dashboard.js?v=12" defer></script>
+    <script src="/assets/js/admin/admin-dashboard.js" defer></script>
 </head>
-<body>
-<header><div class="mast wrap">
-    <a class="brand" href="/shop.html">日用小铺</a>
-    <nav class="shop-nav" aria-label="主导航">
-        <a href="/shop.html">商品</a><a href="/admin.html" aria-current="page">平台后台</a>
-        <a href="/profile.html">个人信息</a>
-    </nav>
-</div></header>
-<main class="wrap">
-    <section class="hero">
-        <h1>平台后台</h1>
-        <button class="action" id="refresh">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                <path d="M20 10a8.2 8.2 0 1 0-.8 6M20 4v6h-6"/>
-            </svg>刷新数据
-        </button>
-    </section>
+<body class="desk admin-desk">
+<header class="desk-head">
+    <a class="brand" href="/shop.html">购go</a>
+    <strong>平台管理中心</strong>
+    <a class="to-store" href="/shop.html" data-icon="shop">返回商城</a>
+    <details id="account-menu" hidden>
+        <summary><span class="disc blue" data-icon="shield"></span>我的账户<span data-icon="down"></span></summary>
+        <div class="menu">
+            <div class="desk-account">
+                <span class="account-role">平台管理员</span>
+                <strong id="account-name"></strong>
+                <span id="account-id"></span>
+                <p>负责入驻审核、店铺与商品监管、平台客服和售后争议处理。</p>
+            </div>
+            <a href="#messages" data-icon="headset">客服管理</a>
+            <a href="#logs" data-icon="logs">操作日志</a>
+            <a href="/login.html?next=%2Fadmin.html" data-icon="switch">切换账号</a>
+            <button data-logout data-icon="logout">退出登录</button>
+        </div>
+    </details>
+</header>
+<main class="workspace">
     <p id="message" role="status">正在读取…</p>
-    <a id="login" href="/profile.html" hidden>前往个人信息登录</a>
+    <a href="/login.html" class="action" id="login" hidden>前往登录</a>
     <div id="platform" hidden>
-        <nav class="work-tabs" aria-label="平台功能">
-            <a href="#applications">入驻审核</a><a href="#shops">店铺管理</a>
-            <a href="#products">商品监管</a><a href="#categories">商品分类</a><a href="#disputes">售后争议</a><a href="#statistics">销售统计</a><a href="#logs">操作日志</a>
+        <nav class="work-tabs" aria-label="平台管理中心导航">
+            <a href="#overview" data-icon="overview">平台总览</a>
+            <a href="#applications" data-icon="applications">入驻审核</a>
+            <a href="#shops" data-icon="shop">店铺管理</a>
+            <a href="#products" data-icon="box">商品监管</a>
+            <a href="#categories" data-icon="categories">商品分类</a>
+            <a href="#messages" data-icon="headset"><span>客服管理</span><span id="desk-unread" hidden></span></a>
+            <a href="#disputes" data-icon="disputes">售后争议</a>
+            <a href="#statistics" data-icon="statistics">销售统计</a>
+            <a href="#logs" data-icon="logs">操作日志</a>
+            <button data-logout data-icon="logout">退出登录</button>
         </nav>
+        <div class="desk-title">
+            <h1 id="desk-title">平台总览</h1>
+            <button class="action" id="refresh" data-icon="refresh">刷新数据</button>
+        </div>
+        <section id="messages" data-tab hidden aria-label="客服管理"></section>
+        <section id="overview" data-tab hidden aria-label="平台总览"></section>
         <section id="applications" data-tab hidden></section>
         <section id="shops" data-tab hidden>
             <form class="filters" id="shop-filter" role="search" aria-label="查找店铺">

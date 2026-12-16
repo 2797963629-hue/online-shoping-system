@@ -1,0 +1,282 @@
+// 共享导航、商品图与登录返回地址。接口文字只作为文本插入。
+const Gogo = (() => {
+    function node(tag, text, cls) {
+        const elem = document.createElement(tag);
+        if (text != null) elem.textContent = text;
+        if (cls) elem.className = cls;
+        return elem;
+    }
+    function icon(name) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('class','icon');
+        svg.setAttribute('aria-hidden','true');
+        const use = document.createElementNS(ns, 'use');
+        use.setAttribute('href', '/assets/images/brand/icons.svg#' + name);
+        svg.append(use);
+        return svg;
+    }
+    function link(href, label, symbol, cls) {
+        const a = node('a', label, cls);
+        a.href = href;
+        if (symbol) a.prepend(icon(symbol));
+        return a;
+    }
+    function picture(p, source, box = node('div', null, 'photo')) {
+        const id = Number(p.productId);
+        box.dataset.product = id;
+        const cell = id >= 1001 && id <= 1008 ? id - 1001 : 8;
+        box.style.setProperty('--x', (cell % 3) * 50 + '%');
+        box.style.setProperty('--y', Math.floor(cell / 3) * 50 + '%');
+        if (p.hasImage) {
+            const img = node('img');
+            img.alt = '';
+            img.loading = 'lazy';
+            img.onerror = () => img.remove();
+            img.src = source || '/products/' + id + '/image?v=' + p.editVersion;
+            box.append(img);
+        }
+        return box;
+    }
+
+    const here = () => location.pathname + location.search + location.hash;
+    const login = (path = here()) => '/login.html?' + new URLSearchParams({next:path});
+    function destination(raw) {
+        const allowed = ['/shop.html','/profile.html','/cart.html','/checkout.html','/addresses.html',
+            '/orders.html','/merchant.html','/admin.html','/messages.html'];
+        try {
+            const url = new URL(raw || '/profile.html', location.origin);
+            if (url.origin === location.origin && allowed.includes(url.pathname)) return url;
+        } catch { /* 无效的链接返回个人中心 */ }
+        return new URL('/profile.html', location.origin);
+    }
+
+    // 交易页面沿用首次读取到的身份，供共用的履约和售后表单校验。
+    let expectedUser;
+    function bindUser(id) {
+        if (expectedUser !== id) unread(0);
+        expectedUser = id;
+    }
+    function userHeaders(id = expectedUser) {
+        return id ? {'X-Expected-User':String(id)} : {};
+    }
+
+    let cartSequence = 0;
+    const badge = node('span', '', 'cart-badge');
+    function count(items = []) {
+        ++cartSequence;
+        const total = items.reduce((n, item) => n + item.quantity, 0);
+        badge.hidden = !total;
+        badge.textContent = total > 99 ? '99+' : String(total);
+        badge.setAttribute('aria-label', '共 ' + total + ' 件');
+    }
+    async function syncCart(userId) {
+        const token = ++cartSequence;
+        try {
+            const headers = userHeaders(userId);
+            const response = await fetch('/api/me/cart',{headers,cache:'no-store'});
+            const items = response.ok ? await response.json() : null;
+            if (token !== cartSequence) return;
+            count(items || []);
+            return items;
+        } catch {
+            if (token !== cartSequence) return;
+            count();
+            return null;
+        }
+    }
+
+    // 消息只标记需要重读的业务数据。首次连接和恢复前台均补读一次，覆盖断线期间的变化。
+    function live(scope, refresh) {
+        let stream, retry, poll, timer, running = false, active = false, connected = false;
+        let attempts = 0, changes = new Set(), deferred = false;
+        const listen = new AbortController();
+
+        function schedule(delay) {
+            if (!active || running || !changes.size) return;
+            if (timer && (!deferred || delay > 120)) return;
+            clearTimeout(timer);
+            deferred = delay > 120;
+            timer = setTimeout(flush, delay);
+        }
+        function request(topics = ['*']) {
+            for (const topic of topics) changes.add(topic);
+            schedule(120);
+        }
+        async function flush() {
+            timer = null;
+            if (!active || running) return;
+            const batch = changes;
+            changes = new Set();
+            running = true;
+            let defer = false;
+            try {
+                if (scope === 'customer' && mast && location.pathname !== '/messages.html' &&
+                    (batch.has('messages') || batch.has('*'))) syncUnread();
+                defer = await refresh(batch) === false;
+            } catch {
+                // 网络中断时保留旧画面和待刷新主题，不把读取失败渲染为空列表。
+                defer = true;
+            } finally {
+                running = false;
+                const fresh = changes.size > 0;
+                if (defer) for (const topic of batch) changes.add(topic);
+                schedule(fresh ? 120 : 2000);
+            }
+        }
+        function calibrate() {
+            clearTimeout(poll);
+            poll = setTimeout(() => {
+                request();
+                calibrate();
+            }, connected ? 90000 : 10000);
+        }
+        function connect() {
+            if (!active || !window.EventSource) return;
+            let source;
+            try { source = new EventSource('/api/events?scope=' + encodeURIComponent(scope)); }
+            catch { return; } // 浏览器拒绝建立长连接时仍可定时校准。
+            stream = source;
+            source.onopen = () => {
+                if (source !== stream) return;
+                attempts = 0;
+                connected = true;
+                calibrate();
+                request();
+            };
+            source.addEventListener('change', event => {
+                if (source !== stream) return;
+                try {
+                    const {topics} = JSON.parse(event.data);
+                    request(Array.isArray(topics) ? topics : undefined);
+                } catch { request(); }
+            });
+            source.onerror = () => {
+                source.close();
+                if (source !== stream) return;
+                stream = null;
+                if (connected) {
+                    connected = false;
+                    request();
+                    calibrate();
+                }
+                retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** attempts++) + Math.random() * 500);
+            };
+        }
+        function suspend() {
+            active = connected = false;
+            stream?.close();
+            stream = null;
+            clearTimeout(timer);
+            clearTimeout(poll);
+            clearTimeout(retry);
+            timer = null;
+        }
+        function resume() {
+            if (document.hidden || !navigator.onLine) return suspend();
+            if (active) return;
+            active = true;
+            attempts = 0;
+            calibrate();
+            connect();
+            request();
+        }
+        for (const event of ['pagehide','offline'])
+            window.addEventListener(event,suspend,{signal:listen.signal});
+        for (const event of ['pageshow','online'])
+            window.addEventListener(event,resume,{signal:listen.signal});
+        document.addEventListener('visibilitychange',resume,{signal:listen.signal});
+        resume();
+        return {request, stop() { listen.abort(); suspend(); }};
+    }
+
+    // 仅替换发生变化的记录，保留其他记录的焦点、输入、倒计时和图片节点。
+    const snapshots = new WeakMap();
+    function reconcile(parent, items, key, draw, protectedRow = () => false) {
+        const previous = new Map();
+        const ids = new Set(items.map(key));
+        let deferred = false;
+        for (const child of [...parent.children]) {
+            const saved = snapshots.get(child);
+            if (saved && ids.has(saved.id)) previous.set(saved.id,child);
+            else if (saved && protectedRow(child)) deferred = true;
+            else child.remove();
+        }
+        let next = parent.firstElementChild;
+        for (const item of items) {
+            const id = key(item);
+            const signature = JSON.stringify(item);
+            let child = previous.get(id);
+            if (!child || snapshots.get(child).signature !== signature) {
+                if (child && protectedRow(child)) deferred = true;
+                else {
+                    const updated = draw(item,child);
+                    snapshots.set(updated,{id,signature});
+                    if (child === next) next = updated;
+                    if (child) child.replaceWith(updated);
+                    child = updated;
+                }
+            }
+            if (child !== next) parent.insertBefore(child,next);
+            next = child.nextElementSibling;
+        }
+        return !deferred;
+    }
+
+    let unreadSequence = 0;
+    const mailBadge = node('span','','cart-badge');
+    function unread(total) {
+        ++unreadSequence;
+        mailBadge.hidden = !total;
+        mailBadge.textContent = total > 99 ? '99+' : String(total);
+        mailBadge.setAttribute('aria-label', total + ' 条未读');
+    }
+    async function syncUnread() {
+        if (!expectedUser) return;
+        const token = ++unreadSequence;
+        try {
+            const result = await fetch('/api/me/conversations/unread',{cache:'no-store',headers:userHeaders()});
+            const data = result.ok ? await result.json() : null;
+            if (token !== unreadSequence) return;
+            if (data) unread(data.unreadCount);
+            else if ([401,403].includes(result.status)) unread(0);
+        } catch { /* 临时断线时保留角标，由下次补读恢复。 */ }
+    }
+
+    const mast = document.querySelector('[data-store-header]');
+    function storeAccount(account) {
+        bindUser(account?.userId);
+        if (!mast) return;
+        const admin = account?.roleCode === 'admin';
+        for (const entry of mast.querySelectorAll('.shop-nav > a')) {
+            entry.hidden = (entry.pathname === '/admin.html') !== admin;
+        }
+    }
+    if (mast) {
+        const brand = link('/shop.html', '购go', null, 'brand');
+        const nav = node('nav',null,'shop-nav');
+        nav.setAttribute('aria-label','主导航');
+        const cart = link('/cart.html','购物车','cart');
+        badge.hidden = true;
+        cart.append(badge);
+        const inbox = link('/messages.html','消息中心','messages');
+        mailBadge.hidden = true;
+        inbox.append(mailBadge);
+        const admin = link('/admin.html','平台管理中心','shield');
+        admin.hidden = true;
+        nav.append(cart,inbox,link('/messages.html?channel=PLATFORM','联系客服','headset'),
+            link('/profile.html','个人中心','user'),admin);
+        const selected = ['/addresses.html','/orders.html'].includes(location.pathname) ? '/profile.html' : location.pathname;
+        for (const a of nav.children) if (a.pathname === selected && !a.search) a.setAttribute('aria-current','page');
+        mast.prepend(brand);
+        mast.append(nav);
+        const search = mast.querySelector('input[type=search]');
+        if (search && location.pathname !== '/shop.html') search.value = new URLSearchParams(location.search).get('keyword') || '';
+    }
+    for (const brand of document.querySelectorAll('.brand')) {
+        brand.setAttribute('aria-label','购go，返回商城');
+        brand.innerHTML = '<img src="/assets/images/brand/bag.svg" alt=""><span>购</span><i>go</i>';
+    }
+    for (const place of document.querySelectorAll('[data-icon]')) place.prepend(icon(place.dataset.icon));
+    return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,storeAccount,unread};
+})();

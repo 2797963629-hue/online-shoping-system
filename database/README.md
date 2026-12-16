@@ -6,15 +6,41 @@
 
 | 当前情况 | 操作 |
 | --- | --- |
-| 已完成 09 | 备份后按顺序执行 [10 平台监管](migrations/10_admin_moderation.sql)、[11 售后与统计](migrations/11_order_returns.sql) 和 [12 平台裁决](migrations/12_arbitration.sql) |
-| 已完成 10 | 停止写入并完成备份，在 DataGrip 中整文件执行 [11 售后与统计](migrations/11_order_returns.sql) 和 [12 平台裁决](migrations/12_arbitration.sql)，核对权限后再启动应用 |
-| 已完成 11 | 停写并备份，整文件执行 [12 平台裁决](migrations/12_arbitration.sql)，核对权限并重启应用 |
-| 已完成 12 | 执行 [当前库核验](verification/verify_current_schema.sql) 即可 |
+| 已完成 09 至 11 | 停写并备份，按下表从下一号依次执行至 13，核对权限后再启动应用 |
+| 已完成 12 | 停写并备份，整文件执行 [13 双客服](migrations/13_conversations.sql)，核对新表权限和当前库核验结果后重启应用 |
+| 已完成 13 | 执行 [当前库核验](verification/verify_current_schema.sql) 即可 |
 | 全新实验实例或空库 | 执行一次 [shopping_lab_full.sql](init/shopping_lab_full.sql)，再核验 |
 | 已有旧版数据 | 停止写入并备份表、数据及视图，按下表补齐缺少的迁移，再核验 |
-| 从头复现第三阶段实验 | 在另一个空实例按 [01 建表](init/01_schema.sql) → [02 样例](init/02_seed.sql) → [03 查询](verification/03_verify.sql) → [04 约束](verification/04_constraints.sql) 执行，然后按顺序完成 05 到 12 |
+| 从头复现第三阶段实验 | 在另一个空实例按 [01 建表](init/01_schema.sql) → [02 样例](init/02_seed.sql) → [03 查询](verification/03_verify.sql) → [04 约束](verification/04_constraints.sql) 执行，然后按顺序完成 05 到 13 |
 
 整库脚本直接创建当前表、索引、约束、视图及演示数据。成功会返回 `INITIALIZED`。库中已有表或视图时返回 `SKIPPED_NONEMPTY`，跳过建表和写入。若此前建库中途中断，应先核对对象和报错，跳过提示不能证明库完整。不要在升级后的库执行 01 或 02，03、04 的预期只适用于早期五表结构。
+
+## 可选的商城展示数据
+
+完成迁移 13 或整库初始化后，可用 [导入脚本](demo/import_catalog.py) 一次追加 5 家店铺，每店 20 件带图在售商品。原有表结构、商品、订单和库存不变。该脚本只用于本机实验库，应用启动时不会自动执行。
+
+| 店铺 | 店主登录名 | 主要商品 |
+| --- | --- | --- |
+| 青禾鲜食铺 | `demo_qinghe` | 水果、粮油、肉蛋和饮品 |
+| 拾光家居 | `demo_shiguang` | 厨具、灯具和家居摆件 |
+| 像素数码 | `demo_pixel` | 手机、电脑、耳机和数码配件 |
+| 跃动运动馆 | `demo_yuedong` | 球类、运动鞋和训练装备 |
+| 花间美妆配饰 | `demo_huajian` | 香氛、洗护、包袋和饰品 |
+
+五个店主的教学口令均为 `ShopLab2026!`，可在[商家工作台](http://127.0.0.1:8080/merchant.html)查看本店商品、期初库存流水和退货地址。展示跨店拆单时，可用顾客账号在[商城](http://127.0.0.1:8080/shop.html)搜索「草莓」和「篮球」，各选一件加入购物车。
+
+### 在另一套实验库复现
+
+在仓库根目录使用 Python 3 运行下列命令。默认连接 `127.0.0.1:3306/shopping_lab`，可用 `--port` 与 `--database` 指定本机的其他实验库。脚本读取 `SHOP_DB_USER`、`SHOP_DB_PASSWORD`，未设置时提示输入 MySQL 凭据。
+
+```powershell
+python -m pip install "PyMySQL[rsa]"
+python database/demo/import_catalog.py
+```
+
+脚本按名称复用分类，新增 100 条期初库存流水和 3,463 件库存，核验通过后一次提交。重复导入会返回 `SKIPPED_ALREADY_LOADED`，保留后续改价、上下架和交易记录。账号或店名冲突、图片缺失等错误会中止整批导入。执行后刷新商城，用[当前库核验](verification/verify_current_schema.sql)检查十项交易异常和四项客服异常均为 0。
+
+[商品清单](demo/products.csv) 的 `dummyjson_id` 对应 [DummyJSON 商品数据集](https://dummyjson.com/docs/products) 的商品编号和[图片包](demo/images.zip)中同名的 JPEG 文件。原图取自对应商品的首张图片，转为 720 × 540 的 JPEG 后写入 `product.image_data`，展示时无需外网。中文商品名、规格、人民币定价、库存及[店铺和退货信息](demo/shops.csv)均按教学场景编排。[DummyJSON 许可说明](demo/DummyJSON-LICENSE.txt)
 
 ## 旧库迁移顺序
 
@@ -28,6 +54,11 @@
 | [10_admin_moderation.sql](migrations/10_admin_moderation.sql) | 只新增平台操作日志表，可重复运行。历史状态保留，早期未记录的原因显示为“此前未记录原因” |
 | [11_order_returns.sql](migrations/11_order_returns.sql) | 调整直接退款的唯一索引及审核约束，保留撤销记录，新增退货、争议表与已退款视图。重复运行后应无重复退款 |
 | [12_arbitration.sql](migrations/12_arbitration.sql) | 新增店铺退货地址，扩展退货状态、双方补证和超时记录，更新退款视图。旧的待裁定申请保持原状态 |
+| [13_conversations.sql](migrations/13_conversations.sql) | 新增客服会话与消息表，可重复运行。已有消息和双方已读位置保留，初次升级时两张表均为空 |
+
+13 中，`support_conversation` 用顾客与店铺的组合唯一键限定每店一个会话。平台会话的店铺编号为 NULL，另用生成列 `platform_customer` 的唯一键限定每位顾客一个平台会话。顾客与客服分别维护已读位置，同一平台收件箱的管理员共用客服侧进度。将平台会话标为已处理后，新消息会重新打开会话。
+
+`support_message` 按发送账号与请求 UUID 去重。每条消息独立保存咨询时的商品名称和可选订单编号。查询历史时按会话和消息编号倒取 50 条，再按编号升序显示。会话列表按最新消息时间倒序排列，未读数只统计己方已读位置之后的对方消息。两张表均不需要应用账号的 DELETE 权限。
 
 12 保留旧订单的地址快照。旧版待寄回的申请从升级时起有 7 天寄回，已寄出的包裹从商家确认签收后开始计时。完成升级后请店主在[店铺设置](http://127.0.0.1:8080/merchant.html#settings)填写默认退货地址。
 
@@ -39,9 +70,10 @@
 
 运行 [verify_current_schema.sql](verification/verify_current_schema.sql)。该脚本只读取元数据和业务数据。
 
-1. 第一组结果依次应为 21 张 InnoDB 表、3 个视图和 3 个履约字段。若缺少字段，在 DataGrip 中刷新数据源并核实迁移执行记录。
+1. 第一组结果依次应为 23 张 InnoDB 表、3 个视图和 3 个履约字段。若缺少字段，在 DataGrip 中刷新数据源并核实迁移执行记录。
 2. 第二组核对库存流水、店铺归属、孤立结算组、支付、订单状态、退款、退货、回补、争议和处理时限，十列都应为 0。
 3. 第三组显示实际业务汇总。刚初始化的样例有 8 件商品、7 件在售、3 笔历史订单，明细总额 123.30 元，库存合计 106 件。产生交易后这些数字会变化。
+4. 第四组核对客服会话归属、消息发送者、商品与订单关联、双方已读位置，四列都应为 0。
 
 ## 权限和维护
 
@@ -50,8 +82,8 @@
 | 操作 | 对象 |
 | --- | --- |
 | SELECT | 全部业务表和三个视图（含 `v_refund_settlement`） |
-| INSERT | `stock_log`、`user_account`、`user_role`、`category`、`order_item`、`payment_record`、`shipment`、`order_status_log`、`admin_action_log` |
-| INSERT、UPDATE | `product`、`shop`、`shop_application`、`order_refund`、`order_return`、`shop_return_address`、`after_sale_dispute`、`checkout_group`、`sales_order` |
+| INSERT | `stock_log`、`user_account`、`user_role`、`category`、`order_item`、`payment_record`、`shipment`、`order_status_log`、`admin_action_log`、`support_message` |
+| INSERT、UPDATE | `product`、`shop`、`shop_application`、`order_refund`、`order_return`、`shop_return_address`、`after_sale_dispute`、`checkout_group`、`sales_order`、`support_conversation` |
 | INSERT、UPDATE、DELETE | `cart_item`、`user_address` |
 
 以后增加迁移时，同步更新整库脚本和只读核验。在两个独立的空实例分别验证整库初始化和按号升级，对比表定义、视图和样例数据。自动分配的下一编号及初始化时间可能不同。
