@@ -8,7 +8,7 @@
 | --- | --- |
 | 已完成 09 至 11 | 停写并备份，按下表从下一号依次执行至 13，核对权限后再启动应用 |
 | 已完成 12 | 停写并备份，整文件执行 [13 双客服](migrations/13_conversations.sql)，核对新表权限和当前库核验结果后重启应用 |
-| 已完成 13 | 执行 [当前库核验](verification/verify_current_schema.sql) 即可 |
+| 已完成 13 | 执行 [当前库核验](verification/verify_current_schema.sql) 和 [逐单库存核验](verification/verify_order_stock.sql)，本轮无需结构迁移 |
 | 全新实验实例或空库 | 执行一次 [shopping_lab_full.sql](init/shopping_lab_full.sql)，再核验 |
 | 已有旧版数据 | 停止写入并备份表、数据及视图，按下表补齐缺少的迁移，再核验 |
 | 从头复现第三阶段实验 | 在另一个空实例按 [01 建表](init/01_schema.sql) → [02 样例](init/02_seed.sql) → [03 查询](verification/03_verify.sql) → [04 约束](verification/04_constraints.sql) 执行，然后按顺序完成 05 到 13 |

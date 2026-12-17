@@ -1,6 +1,29 @@
 # 购go 多商家购物系统
 
-数据库系统综合实验，使用 Java 21、Spring Boot、Spring MVC、MyBatis、MySQL 8.4 和 DataGrip。当前版本支持商家入驻、商品图管理、库存流水、购物车、地址簿、按店拆单、模拟付款、分店履约、整单退货退款、平台介入、按店销售统计和商品监管。
+购go 是用 Java 21、Spring Boot、MyBatis、MySQL 8.4 和原生 JavaScript 实现的多商家交易系统。顾客一次结算可生成多家店铺的子订单，整组模拟付款，各店分别发货、退款和处理退货。平台负责商家入驻、商品监管和售后争议。支付、物流均为演示流程。
+
+**[逐轮开发纪要与实测数据](docs/development/开发纪要.md)** · [测试与故障复现](tests/README.md) · [持续集成](https://github.com/2797963629-hue/online-shoping-system/actions)
+
+| 关注的问题 | 实现与验证 |
+| --- | --- |
+| 并发重试如何避免重复成交 | [交易服务](src/main/java/cn/edu/shoppinglab/order/service/CheckoutService.java) 按顾客和请求号匹配成交快照，按商品编号加锁。预占写入失败时，验证整笔回滚及原请求恢复。 |
+| 商家如何快速查单 | [订单查询](src/main/java/cn/edu/shoppinglab/order/mapper/OrderQueryMapper.java) 先查订单头，再批量取明细。1,000 单样本中，首屏 20 单返回 15,136 字节，50 页与全量接口逐单一致。 |
+| 库存和流水同时少记怎么办 | [逐单核验](database/verification/verify_order_stock.sql) 从订单及售后结果独立推导应有的库存变更，输出店铺、订单、商品和差额依据。 |
+
+## 快速启动
+
+安装带 Compose v2 的 Docker 后，在仓库根目录执行下面的 PowerShell 命令。首次运行会在本地生成两组演示库口令，并在独立数据卷初始化样例库。保留数据卷时请同时保留 `.env`。已有配置可对照 [.env.example](.env.example) 补全。
+
+```powershell
+if (!(Test-Path -LiteralPath .env)) {
+    "GOUGO_DEMO_PASSWORD=$([guid]::NewGuid().ToString('N'))",
+    "GOUGO_ROOT_PASSWORD=$([guid]::NewGuid().ToString('N'))" |
+        Set-Content -Encoding ascii -LiteralPath .env
+}
+docker compose up --build --detach --wait --wait-timeout 240
+```
+
+打开 [容器版商城](http://127.0.0.1:18088/shop.html)，用下表的演示账号登录。数据库不映射宿主机端口。用 `docker compose down` 停止并保留数据卷。下文的 8080 链接供本机 Maven 启动使用。
 
 [商城首页](http://127.0.0.1:8080/shop.html) · [账号登录](http://127.0.0.1:8080/login.html) · [代码导航](docs/design/code-structure.md) · [本机运行与验证](docs/guides/local-development.md) · [交易设计及双店演示](docs/design/transactions.md) · [多商家开发方案](docs/development/多商家平台升级开发方案.docx)
 
@@ -18,10 +41,10 @@
 | `docs` | 设计、使用指南和开发记录 |
 | `实验材料` | 本地课程要求、实验报告、截图和答辩材料，不上传 Git |
 
-## 启动应用
+## 在本机使用 Maven 和 MySQL
 
 1. 空实例运行 [整库脚本](database/init/shopping_lab_full.sql)。已有库先停写并备份，若已完成 12，执行 [13 客服会话与消息](database/migrations/13_conversations.sql)。更早版本按[数据库说明](database/README.md)依次升级到 13。核对应用账号对新表的权限。
-2. 在 DataGrip 中运行 [当前库核验](database/verification/verify_current_schema.sql)，确认表、视图和履约字段数量分别为 23、3、3，十项交易异常和四项客服异常均为 0。
+2. 在 DataGrip 中运行 [当前库核验](database/verification/verify_current_schema.sql)，确认表、视图和履约字段数量分别为 23、3、3，十项交易异常和四项客服异常均为 0。[逐单库存核验](database/verification/verify_order_stock.sql) 应返回空集。
 3. 用 IntelliJ IDEA 打开仓库根目录的 [pom.xml](pom.xml)，选择 JDK 21。配置 `SHOP_DB_USER` 和 `SHOP_DB_PASSWORD` 后运行 `ShoppingLabApplication`。默认连接本机 MySQL 3306，其他地址可设置 `SHOP_DB_URL`。
 4. 也可以在仓库根目录用 PowerShell 启动，按提示输入数据库账号和密码。服务启动后访问 [商品目录](http://127.0.0.1:8080/shop.html)。
 

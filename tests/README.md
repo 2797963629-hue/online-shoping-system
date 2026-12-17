@@ -22,8 +22,10 @@ python tests/run_tests.py --port 8081
 | `overview` | 概览权限与缓存、跨店隔离、可发货队列、退款与验收、商品主状态、净销售额排名、近期日志、重复加购与账户切换 |
 | `events` | SSE 握手与心跳、匿名目录、角色与店铺隔离、审批、库存预占与释放、购物车、售后、异常回滚、重复请求及切换账号断开 |
 | `conversations` | 双客服角色与店铺隔离、关联订单及商品快照、并发首发与重试、已读进度、平台处理与重开、历史翻页和私有 SSE 通知 |
+| `merchant_page` | 游标参数与店铺隔离、跨页多明细、翻页插入新订单、精查及可发货筛选 |
+| `batch_checkout` | 100 种商品逆序并发、重试、保留未选行、释放库存及提交后通知 |
 
-另可在仓库根目录运行 `node --test tests/frontend/live.test.cjs`。此组使用 Node.js 内置测试工具与模拟时钟，覆盖事件合并、读取失败重试、前后台切换、断线恢复及定时补查，无需启动服务或数据库。
+在仓库根目录执行 `mvn -B verify` 和 `node --test tests/frontend/*.test.cjs`。Java 21 测试覆盖游标精度、结算金额、幂等和写入行数。Node.js 24 测试覆盖实时事件合并、断线恢复、翻页与草稿、登录回跳和资源版本。两者均不依赖运行中的服务。
 
 单独验证售后、抢购、事件、双客服或额外等待 15 分钟核对自然超时可运行以下命令。双客服测试要求已完成 [13 号迁移](../database/migrations/13_conversations.sql) 或使用最新整库脚本初始化。
 
@@ -35,4 +37,31 @@ python tests/run_tests.py --port 8081 --suite conversations
 python tests/run_tests.py --port 8081 --suite fulfillment --wait-expiry
 ```
 
-默认依次执行十组，遇到失败退出并保留输出。默认不等待自然超时。运行后可用[只读对账脚本](../database/verification/verify_current_schema.sql)检查异常列。`integration/helpers.py` 封装会话、并发同步、顾客注册、开店与样例商品创建。
+默认依次执行 12 组，遇到失败即退出，默认不等待自然超时。
+
+## 从空库复现故障
+
+按[快速启动](../README.md#快速启动)创建独立 Compose 实例。下列示例使用默认端口。前两条覆盖正常业务和只读核验，第三条会创建并保留合成的正常订单，只能用于可丢弃的测试库。
+
+```powershell
+python tests/run_tests.py --port 18088
+python tests/verify_database.py --compose
+python tests/verify_database.py --compose --fault-test 18088 --isolated-test-db --fail-reservation
+```
+
+- `--fault-test` 创建已批准的两件商品直接退款，在同一连接的事务内同步减库存、删除回补流水，核对前、故障中、回滚后三次结果。随时可中止未提交的交易。若本机有完整 Git 历史，可加 `--compare-old` 并列运行 `161bee5` 的旧脚本。
+- `--fail-reservation` 在测试库额外创建仅匹配本次商品的触发器，令最后一条预占失败。脚本在 `finally` 移除触发器，验证重试。此项需要 DDL 权限，服务日志中会出现一笔预期的 HTTP 500。若进程被强制终止，丢弃该测试卷再重新初始化。
+- 正常核验要求结构为 23 / 3 / 3、14 项计数全零、逐单核验空集。故障中应只命中指定商品。任何不符均返回非零退出码。
+- 本机独立 MySQL 使用 `--client-config C:\临时目录\client.cnf` 替换 `--compose`。文件在仓库外，包含 `[client]` 段的 `user`、`password` 和 `port`，客户端强制连接 127.0.0.1。若 mysql 不在 PATH 中，再加 `--mysql` 指定可执行文件。
+
+## 独立性能复测
+
+使用本机独立 MySQL 8.4，开启 Performance Schema 语句摘要，给监测账号读取权限。测量时停止其他业务流量。以下命令会创建大量测试记录，不加入普通 CI。
+
+```powershell
+python tests/performance/orders.py --port 8081 --isolated-test-db --baseline
+python tests/performance/orders.py --port 8081 --isolated-test-db --seller <上一步输出的店主登录名>
+python tests/performance/checkout_cost.py --port 8081 --isolated-test-db --client-config C:\临时目录\client.cnf --samples 5
+```
+
+保持脚本版本不变。第一条指向旧版 `161bee5`，记录 32 人抢购和 1,000 单全量基线。切换到新版应用，复用同一隔离库后执行第二条，读满 50 页并逐单比较。只测新版可省略第一条和第二条的 `--seller` 参数。第三条在新旧版本分别运行，对已准备好的购物车发起新结算，输出每次 SQL 数量、语句摘要、行锁等待和 HTTP 时间。详情见[本轮实测](../docs/development/开发纪要.md)。
