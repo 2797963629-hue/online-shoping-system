@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.order.service;
 
+import cn.edu.shoppinglab.common.exception.BusinessException;
 import cn.edu.shoppinglab.order.dto.OrderDetail;
 import cn.edu.shoppinglab.order.dto.OrderLine;
 import cn.edu.shoppinglab.order.mapper.OrderQueryMapper;
@@ -7,7 +8,10 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OrderQueryService {
@@ -15,6 +19,27 @@ public class OrderQueryService {
 
     public OrderQueryService(OrderQueryMapper query) {
         this.query = query;
+    }
+
+    public record Page(List<OrderDetail> items, boolean hasMore, String nextCursor) {}
+
+    // 订单头与明细使用同一次一致性读，避免筛选后恰好发货或退款造成页内状态不一致。
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public Page page(long shop, String limit, String state, String cursor) {
+        if (limit != null && (!limit.matches("[1-9][0-9]?") || Integer.parseInt(limit) > 50))
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "每页订单数应为 1 至 50 的整数。");
+        if (state != null && !"TO_SHIP".equals(state))
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "不支持该订单筛选条件。");
+        int size = limit == null ? 20 : Integer.parseInt(limit);
+        boolean ready = state != null;
+        var before = OrderPageCursor.decode(cursor, shop, ready);
+        var headers = query.headers(shop, ready, before, size + 1);
+        if (headers.isEmpty()) return new Page(List.of(), false, null);
+
+        boolean more = headers.size() > size;
+        var ids = headers.stream().limit(size).map(OrderQueryMapper.Header::orderId).toList();
+        String next = more ? OrderPageCursor.encode(headers.get(size - 1), shop, ready) : null;
+        return new Page(assemble(query.pageRows(shop, ids), shop), more, next);
     }
 
     public List<OrderDetail> orders(Long user, Long shop, Long id, Long group) {
@@ -26,7 +51,11 @@ public class OrderQueryService {
     }
 
     private List<OrderDetail> orders(Long user, Long shop, Long id, Long group, boolean returnsOnly) {
-        var grouped = query.rows(user,shop,id,group,returnsOnly).stream().collect(
+        return assemble(query.rows(user, shop, id, group, returnsOnly), shop);
+    }
+
+    private List<OrderDetail> assemble(List<OrderQueryMapper.Row> rows, Long shop) {
+        var grouped = rows.stream().collect(
                 Collectors.groupingBy(OrderQueryMapper.Row::orderId, LinkedHashMap::new, Collectors.toList()));
         return grouped.values().stream().map(lines -> {
             var first = lines.getFirst();

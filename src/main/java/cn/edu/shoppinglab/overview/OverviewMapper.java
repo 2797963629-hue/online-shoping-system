@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.overview;
 
+import cn.edu.shoppinglab.order.mapper.OrderQueryMapper;
 import cn.edu.shoppinglab.product.ProductStatus;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -16,12 +17,7 @@ public interface OverviewMapper {
                 BigDecimal salePrice) {}
 
     // 与 ShipmentService.ship 的状态检查保持一致。实际发货时仍需锁定订单后复核。
-    String READY = """
-        FROM sales_order o
-        WHERE o.shop_id=#{shop} AND o.order_status='TO_SHIP'
-          AND NOT EXISTS (SELECT 1 FROM order_refund r WHERE r.active_order=o.order_id AND r.status='PENDING')
-          AND NOT EXISTS (SELECT 1 FROM after_sale_dispute d WHERE d.order_id=o.order_id AND d.status='PENDING')
-        """;
+    String READY = " FROM sales_order o WHERE o.shop_id=#{shop} AND " + OrderQueryMapper.SHIPPABLE;
 
     @Select("""
         SELECT (SELECT COUNT(*)

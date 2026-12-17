@@ -36,4 +36,12 @@ public class OrderController {
                                              @RequestParam(name="orderId", required=false) Long orderId) {
         return orders.orders(null, merchant.store(request).shopId(), orderId, null);
     }
+
+    @GetMapping("/merchant/orders/page")
+    public OrderQueryService.Page page(HttpServletRequest request,
+                                       @RequestParam(required=false) String limit,
+                                       @RequestParam(required=false) String state,
+                                       @RequestParam(required=false) String cursor) {
+        return orders.page(merchant.store(request).shopId(), limit, state, cursor);
+    }
 }
