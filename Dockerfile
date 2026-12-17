@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY pom.xml .
+COPY src/main/java/ src/main/java/
+COPY src/main/resources/static/ src/main/resources/static/
+COPY src/main/resources/mappers/ src/main/resources/mappers/
+COPY deploy/application.properties src/main/resources/application.properties
+COPY src/test/ src/test/
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp verify
+
+FROM eclipse-temurin:21-jre-jammy
+WORKDIR /app
+COPY --from=build /build/target/shopping-lab-*.jar /app/shop.jar
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["java","-jar","/app/shop.jar"]

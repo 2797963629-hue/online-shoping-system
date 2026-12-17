@@ -1,0 +1,36 @@
+# 本机演示与 CI 使用。数据库不映射宿主机端口。
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: shopping_lab
+      MYSQL_USER: gougo
+      MYSQL_PASSWORD: ${GOUGO_DEMO_PASSWORD:?Set GOUGO_DEMO_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${GOUGO_ROOT_PASSWORD:?Set GOUGO_ROOT_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - data:/var/lib/mysql
+      - ./database/init/shopping_lab_full.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./deploy/02_app_grants.sql:/docker-entrypoint-initdb.d/02_app_grants.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -ugougo shopping_lab -e 'SELECT 1 FROM support_message LIMIT 0'"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SHOP_DB_PASSWORD: ${GOUGO_DEMO_PASSWORD:?Set GOUGO_DEMO_PASSWORD}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${GOUGO_PORT:-18088}:8080"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /products HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; read -r status <&3; [[ $$status == HTTP/*' 200 '* ]]"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+volumes:
+  data:

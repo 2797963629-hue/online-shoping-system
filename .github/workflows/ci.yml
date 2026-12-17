@@ -1,0 +1,42 @@
+name: Transaction regression
+
+"on": [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: gougo-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      GOUGO_PORT: "18088"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Frontend tests
+        run: node --test tests/frontend/*.test.cjs
+      - name: Configure temporary database
+        run: |
+          echo "GOUGO_DEMO_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo "GOUGO_ROOT_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+      - name: Maven verify and start isolated services
+        id: stack
+        run: docker compose up --build --detach --wait --wait-timeout 240
+      - name: HTTP integration suites
+        run: python tests/run_tests.py --port "$GOUGO_PORT"
+      - name: Reconciliation and rollback
+        run: python tests/verify_database.py --compose --fault-test "$GOUGO_PORT" --isolated-test-db --fail-reservation
+      - name: Check services
+        if: failure() && steps.stack.outcome != 'skipped'
+        run: docker compose ps -a
+      - name: Remove this run's containers and test volume
+        if: always() && steps.stack.outcome != 'skipped'
+        run: docker compose down -v
