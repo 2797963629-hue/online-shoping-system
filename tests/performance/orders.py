@@ -117,12 +117,16 @@ def main():
     parser.add_argument('--baseline', action='store_true', help='仅测旧全量接口，无分页')
     parser.add_argument('--samples', type=int, default=100)
     parser.add_argument('--seller', help='复用本脚本生成的 1000 单测试店铺登录名')
-    parser.add_argument('--skip-race', action='store_true')
+    race_mode = parser.add_mutually_exclusive_group()
+    race_mode.add_argument('--skip-race', action='store_true')
+    race_mode.add_argument('--race-only', action='store_true', help='只回归 32 人争抢最后一件，不生成千单')
     args = parser.parse_args()
     if not (args.isolated_test_db and 0 < args.port < 65536 and __debug__ and args.samples > 0):
         parser.error("请指定独立测试实例并传入 --isolated-test-db，勿使用 Python -O。")
     if not args.skip_race:
         race(args.port)
+    if args.race_only:
+        return
     shop = Session(args.port, args.seller) if args.seller else populate(args.port)
     measure(shop, False, args.samples)
     if not args.baseline:

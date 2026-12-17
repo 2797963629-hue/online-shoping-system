@@ -34,6 +34,8 @@ jobs:
         run: docker compose up --no-build --detach --wait --wait-timeout 240
       - name: HTTP integration suites
         run: python tests/run_tests.py --port "$GOUGO_PORT"
+      - name: Payment and expiry lock contention
+        run: python tests/integration/test_payment_expiry.py --compose --isolated-test-db --port "$GOUGO_PORT"
       - name: Reconciliation and rollback
         run: python tests/verify_database.py --compose --fault-test "$GOUGO_PORT" --isolated-test-db --fail-reservation
       - name: Check iteration scope against backlog
