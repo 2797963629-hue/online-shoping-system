@@ -1,0 +1,111 @@
+"""在同一 MySQL 会话检查结构、交易、消息和逐单流水。默认只读。"""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+SQL = ROOT / 'database' / 'verification'
+
+
+def make_refund(port):
+    from integration.helpers import ORDERS, new_user, product, store
+    shop, customer = store(port), new_user(port)
+    pid = product(shop, '退款核验', 1, 2)
+    receipt = customer.check('/api/orders', dict(**customer.delivery(), productId=pid, quantity=2,
+                                                confirmedPrice=1, requestId=str(uuid4())))
+    customer.pay(receipt['groupId'])
+    oid = int(receipt['orderId'])
+    customer.check(f'{ORDERS}/{oid}/refund', dict(reason='隔离环境核验'), 'PUT')
+    shop.check(f'/api/merchant/refunds/{oid}', dict(decision='APPROVED'), 'PUT')
+    return oid, int(pid)
+
+
+def check_section(name, section, fault=None, legacy=False):
+    lines = section.strip().splitlines()
+    expected = {'required_tables': [23, 3, 3], 'stock_mismatches': [0] * 10, 'invalid_conversations': [0] * 4}
+    for key, values in expected.items():
+        header, = (line for line in lines if line.startswith(key + '\t'))
+        headers = header.split('\t')
+        row = list(map(int, lines[lines.index(header) + 1].split('\t')))
+        if fault and not legacy and key == 'stock_mismatches':
+            values[headers.index('invalid_restock')] = 1
+        if row != values:
+            raise SystemExit(f'{name} 校验失败 {dict(zip(headers, row))}')
+    print(name, '结构 23/3/3，14 项计数符合预期，invalid_restock =',
+          int(bool(fault) and not legacy))
+    if legacy:
+        return
+    rows = lines[lines.index('detail_start') + 1:]
+    if not fault:
+        if rows:
+            raise SystemExit(f'{name} 逐单流水异常\n' + '\n'.join(rows[:6]))
+        print(name, '逐单异常 0')
+        return
+    if len(rows) != 2:
+        raise SystemExit(f'预期恰好一条异常，实际输出 {rows[:6]}')
+    info = dict(zip(rows[0].split('\t'), rows[1].split('\t')))
+    if not (int(info['order_id']) == fault[0] and int(info['product_id']) == fault[1]
+            and int(info['shop_id']) > 0 and info['refund_type'] == 'DIRECT'
+            and info['refund_delta'] == '2' and info['actual_refund'] == 'NULL'
+            and info['anomaly_count'] == '1'):
+        raise SystemExit(f'未准确发现故障 {info}')
+    print('店铺', info['shop_id'], '订单', info['order_id'], '商品', info['product_id'],
+          '应回补 2，实际无回补流水，逐单异常 1')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--compose', action='store_true')
+    source.add_argument('--client-config', type=Path)
+    parser.add_argument('--mysql', default=shutil.which('mysql'))
+    parser.add_argument('--fault-test', type=int, metavar='APP_PORT', help='建测试订单并在回滚事务内注入故障')
+    parser.add_argument('--isolated-test-db', action='store_true')
+    parser.add_argument('--compare-old', action='store_true', help='同时核对 git 基线 161bee5 的漏检')
+    args = parser.parse_args()
+    if args.fault_test is not None and not (args.isolated_test_db and 0 < args.fault_test < 65536):
+        parser.error('故障测试需要指定独立测试实例及 --isolated-test-db')
+    if args.compare_old and not args.fault_test:
+        parser.error('--compare-old 需要 --fault-test')
+    if args.compose:
+        command = ['docker', 'compose', 'exec', '-T', 'db', 'sh', '-ec',
+                   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --raw --default-character-set=utf8mb4']
+    else:
+        if not args.mysql or not args.client_config.is_file():
+            parser.error('需要 MySQL 客户端及其配置文件')
+        command = [args.mysql, '--defaults-file=' + str(args.client_config.resolve()), '--no-login-paths',
+                   '--protocol=TCP', '--host=127.0.0.1', '--batch', '--raw', '--default-character-set=utf8mb4']
+    checks = ((SQL / 'verify_current_schema.sql').read_text('utf-8') + "\nSELECT 'detail_start' AS marker;\n"
+              + (SQL / 'verify_order_stock.sql').read_text('utf-8'))
+    sql = 'START TRANSACTION READ ONLY;\n' + checks + '\nCOMMIT;\n'
+    stages = [('正常', None, False)]
+    if args.fault_test:
+        old = ''
+        if args.compare_old:
+            old = subprocess.check_output(['git', 'show', '161bee5:database/verification/verify_current_schema.sql'],
+                                          cwd=ROOT, encoding='utf-8')
+        oid, pid = make_refund(args.fault_test)
+        # 只改刚生成的订单，在同一连接回滚。异常退出时 MySQL 也会回滚未提交事务。
+        sql += f"""
+        START TRANSACTION;
+        UPDATE product SET stock_qty=stock_qty-2 WHERE product_id={pid} AND stock_qty=2;
+        DELETE FROM stock_log WHERE order_id={oid} AND product_id={pid} AND change_type='REFUND' AND delta=2;
+        SELECT 'stage_boundary' AS marker;
+        """
+        if old:
+            sql += old + "\nSELECT 'stage_boundary' AS marker;\n"
+            stages.append(('故障（旧脚本）', (oid, pid), True))
+        sql += checks + "\nROLLBACK;\nSELECT 'stage_boundary' AS marker;\nSTART TRANSACTION READ ONLY;\n" + checks + '\nCOMMIT;\n'
+        stages.extend([('故障（新脚本）', (oid, pid), False), ('回滚', None, False)])
+    output = subprocess.check_output(command, input=sql, encoding='utf-8', cwd=ROOT)
+    sections = output.split('marker\nstage_boundary\n')
+    if len(sections) != len(stages):
+        raise SystemExit('数据库返回的核验阶段不完整')
+    for (name, fault, legacy), section in zip(stages, sections):
+        check_section(name, section, fault, legacy)
+
+
+if __name__ == '__main__':
+    main()

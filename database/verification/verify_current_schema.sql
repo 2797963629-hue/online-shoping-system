@@ -61,11 +61,15 @@ SELECT
         WHERE NOT (a.refund_amount <=> t.amount) OR o.order_status NOT IN ('SHIPPED','COMPLETED','REFUNDED')
            OR (a.status IN ('REFUNDED','AUTO_REFUNDED') AND o.order_status<>'REFUNDED')) AS invalid_returns,
     (SELECT COUNT(*) FROM order_item i
+        JOIN sales_order o ON o.order_id=i.order_id
+        JOIN checkout_group g ON g.group_id=o.group_id
         LEFT JOIN settlement f ON f.order_id=i.order_id
         LEFT JOIN stock_log l ON l.order_id=i.order_id AND l.product_id=i.product_id AND l.change_type='REFUND'
-        WHERE (COALESCE(f.refund_type IN ('RETURN','DISPUTE_DIRECT'),0) AND NOT (l.delta <=> i.quantity))
+        -- 迁移前普通退款可能已计入期初余额。已存在的回补仍要核对店铺与数量。
+        WHERE ((f.refund_type IN ('RETURN','DISPUTE_DIRECT')
+                OR (f.refund_type='DIRECT' AND g.pay_status<>'LEGACY')) AND l.order_id IS NULL)
            OR (l.order_id IS NOT NULL AND (f.order_id IS NULL OR f.refund_type IN ('DISPUTE_INSPECTION','TIMEOUT')
-               OR l.delta<>i.quantity))) AS invalid_restock,
+               OR l.shop_id<>o.shop_id OR l.delta<>i.quantity))) AS invalid_restock,
     (SELECT COUNT(*) FROM after_sale_dispute d
         LEFT JOIN order_return t ON t.return_id=d.return_id AND t.order_id=d.order_id
         LEFT JOIN order_refund r ON r.refund_id=d.refund_id AND r.order_id=d.order_id
