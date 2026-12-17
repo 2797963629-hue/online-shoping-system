@@ -24,6 +24,7 @@ python tests/run_tests.py --port 8081
 | `conversations` | 双客服角色与店铺隔离、关联订单及商品快照、并发首发与重试、已读进度、平台处理与重开、历史翻页和私有 SSE 通知 |
 | `merchant_page` | 游标参数与店铺隔离、跨页多明细、翻页插入新订单、精查及可发货筛选 |
 | `batch_checkout` | 100 种商品逆序并发、重试、保留未选行、释放库存及提交后通知 |
+| `catalog_page` | 公开分类、可见性、筛选排序、0/1/24/25 件边界、跨页无重复遗漏、参数校验及旧接口兼容 |
 
 在仓库根目录执行 `mvn -B verify` 和 `node --test tests/frontend/*.test.cjs`。Java 21 测试覆盖游标精度、结算金额、幂等和写入行数。Node.js 24 测试覆盖实时事件合并、断线恢复、翻页与草稿、登录回跳和资源版本。两者均不依赖运行中的服务。
 
@@ -37,7 +38,17 @@ python tests/run_tests.py --port 8081 --suite conversations
 python tests/run_tests.py --port 8081 --suite fulfillment --wait-expiry
 ```
 
-默认依次执行 12 组，遇到失败即退出，默认不等待自然超时。
+默认依次执行 13 组，遇到失败即退出，默认不等待自然超时。单测商城可用 `--suite catalog_page`。
+
+## 付款与超时争锁
+
+以下测试需要独立的应用和 MySQL 8.4 实例。保留默认关单扫描任务，开启 Performance Schema，允许测试客户端读取 `data_locks` 并更新合成订单的到期时间。脚本通过实际的付款接口和定时任务观察到期前后、等锁跨过期限及重新扫描，检查两店的状态、付款、库存流水和通知。该脚本会提交测试数据。自然等待 15 分钟的命令另见上文。
+
+```powershell
+python -B tests/integration/test_payment_expiry.py --compose --port 18088 --isolated-test-db
+```
+
+本机独立实例可将 `--compose` 替换成 `--client-config C:\临时目录\client.cnf`，同时指定匹配的应用端口。配置文件仅供测试客户端使用，包含独立数据库的端口和账号信息，放在仓库外。如需指定 MySQL 客户端，可加 `--mysql` 和其可执行文件路径。
 
 ## 从空库复现故障
 
@@ -55,6 +66,23 @@ python tests/verify_database.py --compose --fault-test 18088 --isolated-test-db 
 - 本机独立 MySQL 使用 `--client-config C:\临时目录\client.cnf` 替换 `--compose`。文件在仓库外，包含 `[client]` 段的 `user`、`password` 和 `port`，客户端强制连接 127.0.0.1。若 mysql 不在 PATH 中，再加 `--mysql` 指定可执行文件。
 
 ## 独立性能复测
+
+### 7.1 商品查询、交替结算与库存竞争
+
+准备可丢弃的独立库，允许测试客户端读 Performance Schema 汇总并写合成样本。不要对日常实例执行。实际端口和文件路径按隔离环境替换，所有应用均绑定本机。下列命令在仓库根目录用本版脚本执行。
+
+```powershell
+$config = 'C:\临时目录\client.cnf'
+python -B tests/performance/catalog_probe.py --port 18093 --client-config $config --isolated-test-db
+python -B tests/performance/compare_checkout.py --old-port 18089 --new-port 18091 --client-config $config --isolated-test-db
+python -B tests/performance/orders.py --port 18093 --isolated-test-db --race-only
+```
+
+1. 商品对照只需一份新版应用。脚本从仓库样图构建 103 和 1,003 件样本，各有 3 件不可见。可用 `--size 1000` 只跑大样本，或加 `--baseline-port 18091` 从同库旧版读取全量接口。逐页核对筛选和排序，分别输出未压缩 JSON、图片、详情访问和 SQL 成本。正常结束或断言失败时按专属标识清理样本，不重置自增编号。强制中断后请重建隔离库。
+2. 结算对照需要两个应用，分别从 `161bee5` 和 `401aaaa` 构建，连接同一份独立库。停止其他业务请求，运行两轮并分别保存标准输出。默认每轮每版小样本 40 次、百件 10 次，含反序并发，输出逐次耗时、SQL 数及锁等待。测量用的订单会保留，运行时间较长时关注超时关单对全局计数的干扰。
+3. 最后一条只回归 10 轮、每轮 32 人争抢最后一件商品，不准备千单。执行后再运行逐单核验。以上性能采样和自然等待不在默认 CI 里。
+
+### 第六轮商家订单与结算
 
 使用本机独立 MySQL 8.4，开启 Performance Schema 语句摘要，给监测账号读取权限。测量时停止其他业务流量。以下命令会创建大量测试记录，不加入普通 CI。
 
