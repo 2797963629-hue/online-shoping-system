@@ -4,6 +4,8 @@
 
 **[逐轮开发纪要与实测数据](docs/development/开发纪要.md)** · [测试与故障复现](tests/README.md) · [持续集成](https://github.com/2797963629-hue/online-shoping-system/actions)
 
+[项目总体路线图](docs/development/项目总体路线图.md) · [需求与缺陷清单](docs/development/需求与缺陷清单.md) · [当前迭代任务书](docs/development/当前迭代任务书.md)
+
 | 关注的问题 | 实现与验证 |
 | --- | --- |
 | 并发重试如何避免重复成交 | [交易服务](src/main/java/cn/edu/shoppinglab/order/service/CheckoutService.java) 按顾客和请求号匹配成交快照，按商品编号加锁。预占写入失败时，验证整笔回滚及原请求恢复。 |
@@ -86,7 +88,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
 
 [第四轮补充操作指南及后续范围](docs/development/admin-moderation.md) · [店铺管理](http://127.0.0.1:8080/admin.html#shops) · [商品监管](http://127.0.0.1:8080/admin.html#products) · [操作日志](http://127.0.0.1:8080/admin.html#logs)
 
-售后按单店整单处理。后续计划以本轮修订为准，原始 Word 方案保留用于查阅。
+售后按单店整单处理。新建议先登记到[需求与缺陷清单](docs/development/需求与缺陷清单.md)，本期交付范围以[当前迭代任务书](docs/development/当前迭代任务书.md)为准。原始 Word 方案与早期阶段计划保留用于查阅。
 
 ## 集成测试
 

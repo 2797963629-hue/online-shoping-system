@@ -36,6 +36,8 @@ jobs:
         run: python tests/run_tests.py --port "$GOUGO_PORT"
       - name: Reconciliation and rollback
         run: python tests/verify_database.py --compose --fault-test "$GOUGO_PORT" --isolated-test-db --fail-reservation
+      - name: Check iteration scope against backlog
+        run: python -B tests/check_planning.py
       - name: Check services
         if: failure() && steps.stack.outcome != 'skipped'
         run: docker compose ps -a
