@@ -7,7 +7,9 @@ COPY src/main/resources/static/ src/main/resources/static/
 COPY src/main/resources/mappers/ src/main/resources/mappers/
 COPY deploy/application.properties src/main/resources/application.properties
 COPY src/test/ src/test/
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp verify
+COPY deploy/maven-ci.xml /build/maven-ci.xml
+ARG CI_MAVEN_MIRROR=false
+RUN --mount=type=cache,target=/root/.m2 mvn -s maven-ci.xml -B -ntp verify
 
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app

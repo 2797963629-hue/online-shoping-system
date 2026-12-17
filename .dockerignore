@@ -13,6 +13,7 @@
 !src/test/**
 !deploy/
 !deploy/application.properties
+!deploy/maven-ci.xml
 src/main/resources/application*
 **/application-local.*
 **/.env*
