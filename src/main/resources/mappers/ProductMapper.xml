@@ -5,18 +5,50 @@
         product_id, product_name, category_id, category_name, unit_price, stock_qty, shop_id, shop_name, edit_version, has_image
     </sql>
 
-    <select id="search" resultType="cn.edu.shoppinglab.product.Product">
-        SELECT <include refid="productColumns"/>
+    <sql id="filteredProducts">
         FROM v_active_product
         <where>
-            <if test="categoryId != null">
-                category_id = #{categoryId}
+            <if test="filter.categoryId != null">
+                category_id = #{filter.categoryId}
             </if>
-            <if test="keyword != null and keyword != ''">
-                AND LOCATE(#{keyword}, product_name) > 0
+            <if test="filter.keyword != null and filter.keyword != ''">
+                AND LOCATE(#{filter.keyword}, product_name) > 0
+            </if>
+            <if test="filter.inStock">
+                AND stock_qty > 0
             </if>
         </where>
+    </sql>
+
+    <select id="search" resultType="cn.edu.shoppinglab.product.Product">
+        SELECT <include refid="productColumns"/>
+        <include refid="filteredProducts"/>
         ORDER BY product_id
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) <include refid="filteredProducts"/>
+    </select>
+
+    <select id="page" resultType="cn.edu.shoppinglab.product.Product">
+        SELECT <include refid="productColumns"/>
+        <include refid="filteredProducts"/>
+        ORDER BY
+        <choose>
+            <when test="sort == 'low'">unit_price ASC,</when>
+            <when test="sort == 'high'">unit_price DESC,</when>
+            <when test="!filter.inStock">(stock_qty > 0) DESC,</when>
+        </choose>
+        product_id ASC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="categories" resultType="cn.edu.shoppinglab.category.CategoryMapper$Category">
+        <!-- 每个分类找到首件可见商品即可，避免汇总全部商品后再去重。 -->
+        SELECT c.category_id, c.category_name
+        FROM category c
+        WHERE (SELECT 1 FROM v_active_product v WHERE v.category_id = c.category_id LIMIT 1) IS NOT NULL
+        ORDER BY c.category_id
     </select>
 
     <select id="findById" resultType="cn.edu.shoppinglab.product.Product">

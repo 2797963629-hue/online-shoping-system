@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.product;
 
+import cn.edu.shoppinglab.category.CategoryMapper.Category;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,7 +16,20 @@ public interface ProductMapper {
         """)
     ProductImage image(long id);
 
-    List<Product> search(@Param("keyword") String keyword, @Param("categoryId") Long categoryId);
+    record Filter(String keyword, Long categoryId, boolean inStock) {
+        public Filter {
+            keyword = keyword == null ? null : keyword.strip();
+        }
+    }
+
+    List<Product> search(@Param("filter") Filter filter);
+
+    long count(@Param("filter") Filter filter);
+
+    List<Product> page(@Param("filter") Filter filter, @Param("sort") String sort,
+                       @Param("size") int size, @Param("offset") long offset);
+
+    List<Category> categories();
 
     Optional<Product> findById(@Param("productId") long productId);
 }
