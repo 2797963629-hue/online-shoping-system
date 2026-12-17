@@ -163,5 +163,5 @@ const DeskLive = (() => {
         }
         return {identify,track,watch,invalidate,headers,deny,openMessages,leaveMessages};
     }
-    return {connect,render,rows,queue,forget:root => snapshots.delete(root)};
+    return {connect,render,rows,queue,inUse,forget:root => snapshots.delete(root)};
 })();

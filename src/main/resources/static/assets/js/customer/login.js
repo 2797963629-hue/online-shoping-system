@@ -68,6 +68,8 @@ form.onsubmit = async event => {
         const response = await fetch(registering ? '/api/accounts' : '/api/session',{
             method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({loginName:byId('loginName').value,password:password.value})
+        }).catch(cause => {
+            throw new Error(registering ? '未收到注册结果，请先尝试用刚填写的账号登录。' : '连接失败，请稍后再试。',{cause});
         });
         if (response.status === 401) throw new Error('登录名或密码不正确。');
         if (registering && response.status === 409) throw new Error('登录名已被使用，请更换或直接登录。');
@@ -81,8 +83,7 @@ form.onsubmit = async event => {
             location.replace('/profile.html');
         else location.replace(dest.href);
     } catch (problem) {
-        error.textContent = problem instanceof TypeError ?
-            (registering ? '未收到注册结果，请先尝试用刚填写的账号登录。' : '连接失败，请稍后再试。') : problem.message;
+        error.textContent = problem instanceof TypeError ? '登录页面异常，请重新加载。' : problem.message;
         error.hidden = false;
         setBusy(false);
     }

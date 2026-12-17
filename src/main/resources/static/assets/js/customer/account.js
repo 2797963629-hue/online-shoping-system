@@ -1,5 +1,5 @@
-import {$, api, customer, el, feedback} from '../common/request.js';
-import {addressBook} from './addresses.js';
+import {$, api, customer, el, feedback} from '../common/request.js?v=2026121706';
+import {addressBook} from './addresses.js?v=2026121706';
 
 const money = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'});
 const query = new URLSearchParams(location.search);
@@ -107,7 +107,7 @@ function showShop(data) {
             await api('me/shop-applications','POST',{...Object.fromEntries(new FormData(form)),requestId});
             await load();
         } catch (error) {
-            if (!denied(error)) form.querySelector('.feedback').textContent = error instanceof TypeError ?
+            if (!denied(error)) form.querySelector('.feedback').textContent = error.network ?
                 '未收到结果，请先核对进度。' : error.message;
         } finally { button.disabled = false; }
     };
@@ -145,7 +145,7 @@ function refundPanel(order) {
             await api('me/orders/' + order.orderId + '/refund','PUT',{requestId,reason:reason.value.trim()});
             await load();
         } catch (error) {
-            if (!denied(error)) feedback.textContent = error instanceof TypeError ? '暂时无法确认提交结果，请刷新订单查看。' : error.message;
+            if (!denied(error)) feedback.textContent = error.network ? '暂时无法确认提交结果，请刷新订单查看。' : error.message;
         } finally { submit.disabled = false; }
     };
     details.append(form);
@@ -271,7 +271,8 @@ function editing(row) {
 }
 
 async function readOrders() {
-    const response = await fetch('/api/me/orders' + filter,{cache:'no-store',headers:Gogo.userHeaders()});
+    const response = await fetch('/api/me/orders' + filter,{cache:'no-store',headers:Gogo.userHeaders()})
+        .catch(cause => { throw new Error('订单连接失败，请刷新重试。',{cause}); });
     if (!response.ok) throw Object.assign(new Error('订单读取失败，请核对订单号后重试。'),{status:response.status});
     const date = Date.parse(response.headers.get('Date'));
     const rows = await response.json();
@@ -327,7 +328,12 @@ async function load() {
         if (!account) {
             const target = legacyTarget();
             if (target) return location.replace(target);
-            account = await customer(true);
+            const profile = await customer(true);
+            // 旧版 customer() 只返回编号，不能以此继续渲染资料或发起订单操作。
+            if (!profile?.userId || typeof profile.loginName !== 'string') {
+                throw new Error('个人中心资源版本不一致，请强制刷新页面后重试。');
+            }
+            account = profile;
             Gogo.syncCart(account.userId);
         }
         const [data,result] = await Promise.all([api('me/shop'),view === 'orders' ? readOrders() : null]);

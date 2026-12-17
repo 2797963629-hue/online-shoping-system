@@ -52,7 +52,9 @@ const liveDesk = DeskLive.connect('merchant',$('manage'),() => busy || $('refres
 const request = liveDesk.track(async (path, method = 'GET', data) => {
     const response = await fetch('/api/merchant/' + path, {method, cache:'no-store',
         headers:{...liveDesk.headers(),...(data ? {'Content-Type':'application/json'} : {})},
-        body:data ? JSON.stringify(data) : undefined});
+        body:data ? JSON.stringify(data) : undefined}).catch(cause => {
+        throw new Error(method === 'GET' ? '连接失败，请重试。' : '未收到操作结果，请刷新核对。',{cause});
+    });
     if (response.ok) return method === 'GET' ? response.json() : null;
     if ([401,403].includes(response.status)) {
         liveDesk.deny(response.status);
@@ -136,7 +138,7 @@ async function change(button, path, method, data, message, onSuccess) {
         $('message').textContent = message;
         await load();
     } catch (error) {
-        const msg = error instanceof TypeError ? '网络异常，请刷新核对操作结果。' : error.message;
+        const msg = error instanceof TypeError ? '页面显示异常，请刷新核对操作结果。' : error.message;
         $('message').textContent = msg;
         if (saving) {
             $('edit-error').textContent = msg;
@@ -246,7 +248,7 @@ function refundRow(refund) {
             await loadRefunds();
             await load();
         } catch (error) {
-            $('refund-message').textContent = error instanceof TypeError ? '未收到审核结果，请刷新申请查看。' : error.message;
+            $('refund-message').textContent = error instanceof TypeError ? '页面显示异常，请刷新核对审核结果。' : error.message;
         } finally {
             delete form.dataset.saving;
             buttons.forEach(button => button.disabled = false);
@@ -267,36 +269,9 @@ window.addEventListener('pageshow', async () => {
     catch (error) { $('message').textContent = error.message; }
 });
 
-let orderGeneration = 0;
-async function loadSales() {
-    const generation = ++orderGeneration;
-    const list = $('sale-list');
-    list.textContent = '正在查询订单…';
-    try {
-        const sales = await request(salesPath());
-        if (generation !== orderGeneration) return;
-        renderSales(sales,false);
-        if (route().ship && route().tab === 'sales') {
-            list.querySelector('.shipping-form input')?.focus();
-        }
-    } catch (error) {
-        if (generation === orderGeneration) list.textContent = error.message;
-    }
-}
-function salesPath() {
-    // 未提交的搜索框内容不参与后台同步。
-    const {orderId} = route();
-    return 'orders' + (orderId ? '?orderId=' + orderId : '');
-}
+const orderPages = createOrderPages(request,saleRow);
 
-function renderSales(sales,live) {
-    if (route().state === 'TO_SHIP') {
-        sales = sales.filter(s => s.orderStatus === 'TO_SHIP' && s.refundStatus !== 'PENDING' && s.dispute?.status !== 'PENDING');
-    }
-    return DeskLive.rows($('sale-list'),sales,'orderId',saleRow,'没有找到本店订单。',live);
-}
-
-function saleRow(sale,previous) {
+function saleRow(sale,previous,refresh) {
     const row = document.createElement('article');
     row.className = 'order-row';
     const meta = document.createElement('div');
@@ -326,23 +301,12 @@ function saleRow(sale,previous) {
     const total = document.createElement('strong');
     total.className = 'price';
     total.textContent = '¥' + Number(sale.orderAmount).toFixed(2);
-    row.append(meta, item, total, orderFlow.details(sale, true, loadSales));
+    row.append(meta, item, total, orderFlow.details(sale, true, refresh));
     if (previous?.querySelector('.order-events[open]')) row.querySelector('.order-events').open = true;
-    if (sale.dispute) item.append(afterSale.dispute(sale,'merchant',loadSales));
+    if (sale.dispute) item.append(afterSale.dispute(sale,'merchant',refresh));
     return row;
 }
 
-$('sales-filter').onsubmit = event => {
-    event.preventDefault();
-    const id = event.target.elements.orderId.value;
-    const hash = '#sales' + (id ? '?orderId=' + id : '');
-    if (location.hash === hash) loadSales();
-    else location.hash = hash;
-};
-$('sales-filter').onreset = () => {
-    if (location.hash !== '#sales') location.hash = 'sales';
-    else setTimeout(loadSales, 0);
-};
 
 let afterGeneration = 0;
 async function loadAfterSale(tab) {
@@ -515,7 +479,8 @@ function renderOverview(data,live) {
 function showTab() {
     liveDesk.invalidate();
     if ($('manage').hidden) return;
-    const {tab,state,orderId} = route();
+    const current = route();
+    const {tab,state} = current;
     ++overviewGeneration;
     $('message').textContent = '';
     Desk.activate(tab);
@@ -524,17 +489,15 @@ function showTab() {
     if (catalogDirty && usesCatalog(tab)) updates.request(['products']);
     $('new-product').hidden = tab !== 'products';
     document.querySelector('.active-filter')?.remove();
-    const labels = {sales:['TO_SHIP','待发货'],refunds:['PENDING','待审退款'],
+    const labels = {refunds:['PENDING','待审退款'],
         returns:['RECEIVED','待验收'],products:['SOLD_OUT','缺货商品']};
     if (state && labels[tab]?.[0] === state) $(tab).prepend(Desk.filterLabel(tab,labels[tab][1]));
     if (tab === 'overview') overview();
     if (tab === 'products') renderProducts();
     if (tab === 'settings') readSettings();
     if (tab === 'inventory') loadLogs();
-    if (tab === 'sales') {
-        $('sales-filter').elements.orderId.value = orderId;
-        loadSales();
-    }
+    if (tab === 'sales') orderPages.enter(current);
+    else orderPages.leave();
     if (tab === 'refunds') loadRefunds();
     if (tab === 'returns' || tab === 'statistics') loadAfterSale(tab);
 }
@@ -543,6 +506,7 @@ window.addEventListener('hashchange', () => {
     window.scrollTo(0,0);
 });
 window.addEventListener('pagehide', () => {
+    orderPages.leave();
     ++catalogGeneration;
     ++overviewGeneration;
     $('account-menu').hidden = $('manage').hidden = true;
@@ -702,7 +666,7 @@ const updates = liveDesk.watch(topics => {
         address:(shop || returns) && 'return-address',
         overview:tab === 'overview' && (stock || orders || shop) && 'overview',
         ledger:tab === 'inventory' && stock && logPath(),
-        sales:tab === 'sales' && orders && salesPath(),
+        sales:tab === 'sales' && orders && orderPages.livePath(topics.has('orders')),
         refunds:tab === 'refunds' && orders && 'refunds',
         after:returns || (tab === 'statistics' && (orders || shop)) ? tab : null
     };
@@ -716,7 +680,7 @@ const updates = liveDesk.watch(topics => {
         }
         if (data.overview) results.push(renderOverview(data.overview,true));
         if (data.ledger) renderLogs(data.ledger,true);
-        if (data.sales) results.push(renderSales(data.sales,true));
+        if (data.sales) results.push(orderPages.apply(data.sales));
         if (data.refunds) results.push(renderRefunds(data.refunds,true));
         if (data.after) results.push(renderAfterSale(tab,data.after,data.address,true));
         if (results.includes(false)) return false;

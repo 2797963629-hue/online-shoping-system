@@ -4,23 +4,24 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>商家工作台 · 购go</title>
-    <link rel="icon" href="/assets/images/brand/bag.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/assets/css/common.css">
-    <script src="/assets/js/common/ui.js" defer></script>
-    <link rel="stylesheet" href="/assets/css/product.css">
-    <link rel="stylesheet" href="/assets/css/account.css">
-    <link rel="stylesheet" href="/assets/css/merchant.css">
-    <link rel="stylesheet" href="/assets/css/fulfillment.css">
-    <link rel="stylesheet" href="/assets/css/after-sale.css?v=12">
-    <link rel="stylesheet" href="/assets/css/desk.css">
-    <link rel="stylesheet" href="/assets/css/inbox.css">
-    <script src="/assets/js/common/inbox.js" defer></script>
-    <script src="/assets/js/common/desk.js" defer></script>
-    <script src="/assets/js/common/desk-live.js" defer></script>
-    <script src="/assets/js/common/after-sale.js?v=12" defer></script>
-    <script src="/assets/js/common/fulfillment.js?v=12" defer></script>
-    <script src="/assets/js/common/product-status.js" defer></script>
-    <script src="/assets/js/merchant/merchant-dashboard.js" defer></script>
+    <link rel="icon" href="/assets/images/brand/bag.svg?v=2026121706" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/css/common.css?v=2026121706">
+    <script src="/assets/js/common/ui.js?v=2026121706" defer></script>
+    <link rel="stylesheet" href="/assets/css/product.css?v=2026121706">
+    <link rel="stylesheet" href="/assets/css/account.css?v=2026121706">
+    <link rel="stylesheet" href="/assets/css/merchant.css?v=2026121706">
+    <link rel="stylesheet" href="/assets/css/fulfillment.css?v=2026121706">
+    <link rel="stylesheet" href="/assets/css/after-sale.css?v=2026121706">
+    <link rel="stylesheet" href="/assets/css/desk.css?v=2026121706">
+    <link rel="stylesheet" href="/assets/css/inbox.css?v=2026121706">
+    <script src="/assets/js/common/inbox.js?v=2026121706" defer></script>
+    <script src="/assets/js/common/desk.js?v=2026121706" defer></script>
+    <script src="/assets/js/common/desk-live.js?v=2026121706" defer></script>
+    <script src="/assets/js/common/after-sale.js?v=2026121706" defer></script>
+    <script src="/assets/js/common/fulfillment.js?v=2026121706" defer></script>
+    <script src="/assets/js/common/product-status.js?v=2026121706" defer></script>
+    <script src="/assets/js/merchant/order-pages.js?v=2026121706" defer></script>
+    <script src="/assets/js/merchant/merchant-dashboard.js?v=2026121706" defer></script>
 </head>
 <body class="desk merchant-desk">
 <header class="desk-head">
@@ -108,9 +109,21 @@
 </section>
 <section id="sales" data-tab hidden>
     <form class="order-search" id="sales-filter">
+        <div class="sales-scopes" aria-label="订单范围" role="group">
+            <a href="#sales" id="sales-all">全部订单</a>
+            <a href="#sales?state=TO_SHIP" id="sales-ready">可发货</a>
+        </div>
         <input name="orderId" aria-label="订单号" placeholder="输入订单号" pattern="[0-9]{1,18}" inputmode="numeric">
-        <button class="action">查询订单</button><button type="reset" class="action">全部订单</button>
+        <button class="action">查询订单</button>
     </form>
+    <nav class="sales-pages" aria-label="订单分页">
+        <span id="sales-info" role="status"></span>
+        <span id="sales-changes" role="status"></span>
+        <button id="sales-retry" class="action" hidden>重试</button>
+        <button id="sales-latest" class="action" disabled>回到最新</button>
+        <button id="sales-prev" class="action" disabled>上一页</button>
+        <button id="sales-next" class="action" disabled>下一页</button>
+    </nav>
     <div id="sale-list"></div>
 </section>
 <section data-tab hidden id="returns">

@@ -15,6 +15,9 @@ export async function api(path, method='GET', data) {
         method, cache:'no-store',
         headers,
         body:data ? JSON.stringify(data) : undefined
+    }).catch(cause => {
+        // 只在 fetch 被拒绝时标为网络错误。页面脚本自身也可能抛出 TypeError。
+        throw Object.assign(new Error('连接失败，请刷新重试。',{cause}),{network:true});
     });
     if (response.ok) return [201,204].includes(response.status) ? null : response.json();
     const problem = await response.json().catch(() => ({}));
@@ -25,7 +28,7 @@ export async function api(path, method='GET', data) {
 }
 
 export function feedback(error) {
-    $('message').textContent = error instanceof TypeError ? '连接失败，请刷新重试。' : error.message;
+    $('message').textContent = error instanceof TypeError ? '页面显示异常，请重新加载页面。' : error.message;
 }
 
 export async function customer(fullProfile=false) {
@@ -36,6 +39,9 @@ export async function customer(fullProfile=false) {
     catch (error) {
         if (error.status === 401) location.replace(login.href);
         throw error;
+    }
+    if (typeof Gogo.storeAccount !== 'function') {
+        throw new Error('页面资源版本不一致，请强制刷新页面后重试。');
     }
     Gogo.storeAccount(account);
     if (account.roleCode !== 'customer') {

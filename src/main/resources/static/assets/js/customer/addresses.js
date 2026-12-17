@@ -1,4 +1,4 @@
-import {$, el, api, feedback} from '../common/request.js';
+import {$, el, api, feedback} from '../common/request.js?v=2026121706';
 
 export async function addressBook(choosing=false) {
     const form = $('address-form');
@@ -23,7 +23,7 @@ export async function addressBook(choosing=false) {
             form.hidden = true;
             await load(preferred);
         } catch (error) {
-            status.textContent = error instanceof TypeError ? '网络异常，请刷新核对地址。' : error.message;
+            status.textContent = error.network ? '网络异常，请刷新核对地址。' : error.message;
         } finally { $('book').inert = busy = false; }
     }
 
