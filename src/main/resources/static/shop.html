@@ -3,12 +3,12 @@
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>购go · 日常好物，轻松购</title>
-    <link rel="icon" href="/assets/images/brand/bag.svg?v=2026121706" type="image/svg+xml">
-    <link rel="stylesheet" href="/assets/css/common.css?v=2026121706">
-    <script src="/assets/js/common/ui.js?v=2026121706" defer></script>
-    <link rel="stylesheet" href="/assets/css/product.css?v=2026121706">
-    <link rel="stylesheet" href="/assets/css/catalog.css?v=2026121706">
-    <script src="/assets/js/customer/product-catalog.js?v=2026121706" defer></script>
+    <link rel="icon" href="/assets/images/brand/bag.svg?v=20261217071" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/css/common.css?v=20261217071">
+    <script src="/assets/js/common/ui.js?v=20261217071" defer></script>
+    <link rel="stylesheet" href="/assets/css/product.css?v=20261217071">
+    <link rel="stylesheet" href="/assets/css/catalog.css?v=20261217071">
+    <script src="/assets/js/customer/product-catalog.js?v=20261217071" defer></script>
 </head>
 <body>
 <header class="store-top">
@@ -25,7 +25,7 @@
         <p>从桌面到出行，挑选合心意的日用品</p>
         <div id="slides" aria-label="切换推荐内容"></div>
     </section>
-    <div class="filter-bar">
+    <div class="filter-bar" id="filters">
         <nav aria-label="商品分类" id="categories"></nav>
         <label class="sorting"><select id="sort" aria-label="商品排序">
             <option value="stock">有货优先</option>
@@ -34,8 +34,29 @@
         </select><span data-icon="down"></span></label>
         <label class="only"><input id="in-stock" type="checkbox">仅看有货</label>
     </div>
-    <p id="summary" role="status" class="sr-only">正在读取商品…</p>
-    <section id="results" aria-label="商品列表"></section>
+    <div class="catalog-meta">
+        <div class="catalog-count" role="status">
+            <span id="summary" tabindex="-1">正在读取商品…</span>
+            <span id="page-note"></span>
+        </div>
+        <nav class="quick-pages" aria-label="快速翻页" id="quick-pages" hidden>
+            <button id="quick-prev" aria-label="上一页" data-icon="right" disabled></button>
+            <span id="page-position"></span>
+            <button id="quick-next" aria-label="下一页" data-icon="right" disabled></button>
+        </nav>
+    </div>
+    <section id="results" aria-label="商品列表" aria-busy="true"></section>
+    <nav class="catalog-pages" id="catalog-pages" aria-label="商品分页" hidden>
+        <div class="page-steps">
+            <button id="page-prev" disabled>上一页</button>
+            <div id="page-numbers"></div>
+            <button id="page-next" disabled>下一页</button>
+        </div>
+        <form id="page-jump">
+            <label>跳至 <input type="number" inputmode="numeric" id="page-input" aria-label="跳转页码" min="1" step="1" required> 页</label>
+            <button id="page-go">确定</button>
+        </form>
+    </nav>
     <div role="status" id="toast" hidden></div>
     <dialog id="dialog" aria-labelledby="detail-title">
         <div class="dialog-head"><b>商品详情</b><button id="close" data-icon="close" aria-label="关闭商品详情"></button></div>

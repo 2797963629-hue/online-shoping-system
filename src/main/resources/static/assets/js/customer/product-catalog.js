@@ -8,6 +8,14 @@ const only = byId('in-stock');
 const sort = byId('sort');
 const params = new URLSearchParams(location.search);
 const busy = new Set();
+const pageSize = 24;
+const pageInput = byId('page-input');
+const pageNote = byId('page-note');
+const numbersBar = byId('page-numbers');
+const initialPage = Number(params.get('page'));
+let pageNumber = Number.isInteger(initialPage) && initialPage > 0 && initialPage <= 2147483647 ? initialPage : 1;
+let pageCount = 0, pageKey, loading = false, categoryRequest;
+let purchaseVersion = 0, stockVersion = 0;
 let categoryId = params.get('categoryId') || '';
 let keyword = params.get('keyword')?.trim() || '';
 let rows = [], categories, activeRequest, detailRequest, toastTimer;
@@ -26,13 +34,14 @@ async function read(path, signal) {
 
 // 角标、可加数量和库存使用同一次读取。过期响应不会覆盖较新的账户或购物车。
 function readCart(expected) {
+    const before = stockVersion;
     const pending = Gogo.syncCart(expected).then(items => {
         if (expected !== user?.userId) return;
         // 同时加购不同商品时，较早的请求也要等最新角标同步完毕才能解锁。
         if (pending !== latestCart) return latestCart;
         if (items === undefined) return;
         cartQuantities = items && new Map(items.map(p => [p.productId, p.quantity]));
-        if (items) updateStock(new Map(items.map(p => [p.productId, p.stockQty])));
+        if (items && before === stockVersion) updateStock(new Map(items.map(p => [p.productId, p.stockQty])));
         updateButtons();
         return Boolean(items);
     });
@@ -40,14 +49,17 @@ function readCart(expected) {
     return pending;
 }
 function updateStock(stock) {
-    let changed = false;
+    let changed = false, regroup = false;
     for (const p of rows) {
         if (stock.has(p.productId) && stock.get(p.productId) !== p.stockQty) {
+            if (Boolean(p.stockQty) !== Boolean(stock.get(p.productId))) regroup = true;
             p.stockQty = stock.get(p.productId);
             changed = true;
         }
     }
-    if (changed && !only.disabled) draw();
+    if (changed && !loading) draw();
+    // 购物车或详情发现有货状态变化，重新取得服务端分组后的整页。
+    if (regroup && (only.checked || sort.value === 'stock')) catalogStream.request(['catalog']);
     if (detail && stock.has(detail.productId) && detail.stockQty !== stock.get(detail.productId)) {
         detail.stockQty = stock.get(detail.productId);
         showDetail(detail);
@@ -99,11 +111,13 @@ function filters() {
     if (categoryId) q.set('categoryId',categoryId);
     if (only.checked) q.set('inStock','1');
     if (sort.value !== 'stock') q.set('sort',sort.value);
+    if (pageNumber > 1) q.set('page',pageNumber);
     return q;
 }
 function storeFilters() {
     const q = filters();
-    history.replaceState(null,'',location.pathname + (q.size ? '?' + q : ''));
+    const path = location.pathname + (q.size ? '?' + q : '');
+    if (path !== location.pathname + location.search) history.replaceState(null,'',path);
 }
 function loginFor(id) {
     const q = filters();
@@ -123,6 +137,10 @@ function feedback(id, text) {
 }
 function updateButtons() {
     const admin = user?.roleCode === 'admin';
+    const status = byId('detail-status');
+    if (detail && !atLimit(detail) && status?.textContent.endsWith(limitMessage)) {
+        status.textContent = status.textContent.slice(0,-limitMessage.length);
+    }
     const actions = dialog.querySelector('.buy-actions');
     if (actions) actions.hidden = admin;
     const contact = byId('contact-shop');
@@ -152,6 +170,7 @@ function buyButton(p, label, direct=false) {
 async function purchase(p, direct) {
     const id = String(p.productId);
     if (busy.has(id)) return;
+    ++purchaseVersion;
     busy.add(id);
     updateButtons();
     try {
@@ -243,116 +262,230 @@ function notice(message,label,action) {
     results.replaceChildren(box);
 }
 function draw() {
-    storeFilters();
-    const shown = rows.filter(p => !only.checked || p.stockQty > 0);
-    if (sort.value === 'stock') shown.sort((a,b) => Number(!a.stockQty) - Number(!b.stockQty));
-    else shown.sort((a,b) => (a.unitPrice - b.unitPrice) * (sort.value === 'low' ? 1 : -1));
-    summary.textContent = '找到 ' + shown.length + ' 件商品';
-    if (!shown.length) {
-        if (rows.length) return notice('匹配的 ' + rows.length + ' 件商品暂时缺货。','查看缺货商品',() => {
+    if (!rows.length) {
+        if (only.checked) return notice('没有找到有货的商品','查看全部库存状态',() => {
             only.checked = false;
-            draw();
+            return load(1);
         });
         return notice('没有找到符合条件的商品','查看全部商品',() => {
             keyword = categoryId = search.value = '';
-            only.checked = false;
-            load();
+            return load(1);
         });
     }
-    Gogo.reconcile(results,shown,p => p.productId,card);
+    Gogo.reconcile(results,rows,p => p.productId,card);
     updateButtons();
 }
-function drawTabs(catalog) {
-    const next = new Map([['','全部商品']]);
-    for (const p of catalog) next.set(String(p.categoryId),p.categoryName);
+
+function drawTabs() {
     const nav = byId('categories');
-    if (categories && JSON.stringify([...categories]) === JSON.stringify([...next])) {
-        for (const btn of nav.children)
-            btn.setAttribute('aria-pressed',String(btn.dataset.category === categoryId));
+    const selected = button => button.setAttribute('aria-pressed',String(button.dataset.category === categoryId));
+    const list = [['','全部商品'],...(categories || []).map(c => [String(c.categoryId),c.categoryName])];
+    if (categories && nav.children.length === list.length && list.every(([id,name],i) =>
+        nav.children[i].dataset.category === id && nav.children[i].textContent === name)) {
+        for (const button of nav.children) selected(button);
         return;
     }
-    categories = next;
     nav.replaceChildren();
-    for (const [id,name] of categories) {
+    for (const [id,name] of list) {
         const tab = node('button',name,'tab');
         tab.dataset.category = id;
-        tab.setAttribute('aria-pressed',String(categoryId === id));
-        tab.onclick = () => { categoryId = id; keyword = search.value.trim(); load(); };
+        selected(tab);
+        tab.onclick = () => {
+            categoryId = id;
+            keyword = search.value.trim();
+            return load(1);
+        };
         nav.append(tab);
     }
+    if (!categories && !categoryRequest) {
+        const retry = node('button','分类读取失败，重试','category-retry');
+        retry.onclick = () => readCategories();
+        nav.append(retry);
+    }
 }
-async function load(silent = false) {
-    if (silent && (busy.size || only.disabled)) return false;
+
+// 分类来自整个可见目录，筛选和翻页不再重读。分类失败不阻挡列表显示。
+async function readCategories(silent=false) {
+    if (categoryRequest) return false;
+    const request = categoryRequest = new AbortController();
+    try {
+        const found = await read('/products/categories',request.signal);
+        if (request.signal.aborted) return;
+        if (!Array.isArray(found)) throw new Error();
+        categories = found;
+    } catch {
+        if (!request.signal.aborted && silent) return false;
+    } finally {
+        if (categoryRequest === request) {
+            categoryRequest = null;
+            drawTabs();
+        }
+    }
+}
+
+function drawPages() {
+    const key = pageNumber + '/' + pageCount;
+    if (pageKey !== key) {
+        pageKey = key;
+        byId('quick-pages').hidden = pageCount === 0;
+        byId('catalog-pages').hidden = pageCount < 2;
+        byId('page-position').textContent = pageCount ? '第 ' + pageNumber + ' / ' + pageCount + ' 页' : '';
+        pageInput.max = pageCount;
+        numbersBar.replaceChildren();
+        // 只生成首尾页和当前位置附近的页码，不随总页数扩张 DOM。
+        const pages = new Set(pageCount ? [1,pageCount] : []);
+        const start = Math.max(1,Math.min(pageNumber-2,pageCount-4));
+        for (let n=start; n<=Math.min(pageCount,start+4); ++n) pages.add(n);
+        let last = 0;
+        for (const n of [...pages].sort((a,b) => a-b)) {
+            if (n > last+1) numbersBar.append(node('span','…'));
+            const button = node('button',n);
+            button.setAttribute('aria-label','第 ' + n + ' 页');
+            if (n === pageNumber) button.setAttribute('aria-current','page');
+            button.onclick = () => go(n);
+            numbersBar.append(button);
+            last = n;
+        }
+    }
+    results.setAttribute('aria-busy',String(loading));
+    byId('quick-prev').disabled = byId('page-prev').disabled = loading || !pageCount || pageNumber <= 1;
+    byId('quick-next').disabled = byId('page-next').disabled = loading || pageNumber >= pageCount;
+    for (const button of numbersBar.querySelectorAll('button'))
+        button.disabled = loading || Number(button.textContent) === pageNumber;
+    pageInput.disabled = byId('page-go').disabled = loading || pageCount < 2;
+}
+
+function go(n) {
+    if (loading || !Number.isInteger(n) || n < 1 || n > pageCount || n === pageNumber) return;
+    return load(n,{scroll:true});
+}
+byId('quick-prev').onclick = byId('page-prev').onclick = () => go(pageNumber-1);
+byId('quick-next').onclick = byId('page-next').onclick = () => go(pageNumber+1);
+byId('page-jump').onsubmit = event => {
+    event.preventDefault();
+    return go(Number(pageInput.value));
+};
+
+async function load(target, {silent=false,scroll=false}={}) {
+    if (silent && (busy.size || activeRequest)) return false;
     activeRequest?.abort();
-    const request = new AbortController();
-    activeRequest = request;
-    const q = new URLSearchParams();
-    if (keyword) q.set('keyword',keyword);
-    if (categoryId) q.set('categoryId',categoryId);
+    const request = activeRequest = new AbortController();
+    const before = purchaseVersion;
+    const query = filters();
+    query.set('pageSize',pageSize);
+    query.set('sort',sort.value);
     if (!silent) {
+        loading = true;
+        // 请求完成前离开商城，返回时也能继续用户刚选择的页码和筛选。
+        pageNumber = target;
         storeFilters();
+        pageInput.value = pageNote.textContent = '';
+        drawTabs();
+        drawPages();
         summary.textContent = '正在读取商品…';
         notice('正在读取商品…');
-        sort.disabled = only.disabled = true;
     }
     try {
-        const matches = read('/products' + (q.size ? '?' + q : ''),request.signal);
-        const [all,found] = await Promise.all([
-            !q.size ? matches : categories && !silent ? null : read('/products',request.signal),matches
-        ]);
-        if (request.signal.aborted) return;
-        if (silent && busy.size) return false;
-        if (all) drawTabs(all);
-        else for (const btn of byId('categories').children) {
-            btn.setAttribute('aria-pressed',String(btn.dataset.category === categoryId));
-        }
-        if (silent && dialog.open && detail) {
-            const current = all.find(p => p.productId === detail.productId);
-            if (!current) {
-                detail = null;
-                const title = node('h2','此商品已下架或不存在');
-                title.id = 'detail-title';
-                byId('detail-body').replaceChildren(title);
-            } else if (JSON.stringify(current) !== JSON.stringify(detail)) {
-                detail = current;
-                showDetail(current);
+        let number = target;
+        for (;;) {
+            query.set('page',number);
+            const data = await read('/products/page?' + query,request.signal);
+            if (request.signal.aborted) return;
+            if (silent && (busy.size || before !== purchaseVersion)) return false;
+            const {items,total,page} = data;
+            if (!Number.isSafeInteger(total) || total < 0 || page !== number || data.pageSize !== pageSize ||
+                !Array.isArray(items) || items.length !== Math.max(0,Math.min(pageSize,total-(page-1)*pageSize)))
+                throw new Error('商品分页数据异常');
+            const count = Math.ceil(total/pageSize);
+            // 下架可能让末页消失。按新总数直接回到末页，补读时仍受同一请求的取消信号保护。
+            if (count && number > count) {
+                number = count;
+                continue;
             }
+            pageCount = count;
+            pageNumber = total ? number : 1;
+            rows = items;
+            ++stockVersion;
+            storeFilters();
+            const text = '共 ' + total + ' 件商品';
+            if (summary.textContent !== text) summary.textContent = text;
+            pageNote.textContent = total && target !== pageNumber ? '已返回最后一页' : '';
+            draw();
+            if (scroll) {
+                summary.focus({preventScroll:true});
+                byId('filters').scrollIntoView({block:'start'});
+            }
+            return;
         }
-        if (silent && JSON.stringify(rows) === JSON.stringify(found)) return;
-        rows = found;
-        only.disabled = sort.disabled = false;
-        draw();
-    } catch {
+    } catch (error) {
         if (request.signal.aborted) return;
-        if (silent) return false;
-        sort.disabled = only.disabled = false;
+        // 用户改正查询条件前，重试 400 只会产生相同的错误。
+        if (silent) return error.status === 400 ? undefined : false;
+        rows = [];
+        pageCount = 0;
         summary.textContent = '商品读取失败';
-        notice('暂时无法读取商品，请稍后再试。','重新加载',() => load());
+        const message = error.status === 400 ? '查询条件无效，请检查后重试。' : '暂时无法读取商品，请稍后再试。';
+        notice(message,'重新加载',() => load(target,{scroll}));
+    } finally {
+        if (activeRequest === request) {
+            activeRequest = null;
+            loading = false;
+            drawPages();
+        }
     }
 }
-async function openDetail(id) {
+function openDetail(id) {
     detailRequest?.abort();
     detail = null;
-    const request = new AbortController();
-    detailRequest = request;
-    const body = byId('detail-body');
     const title = node('h2','正在读取…');
     title.id = 'detail-title';
-    body.replaceChildren(title);
+    byId('detail-body').replaceChildren(title);
     dialog.dataset.id = id;
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
+    return readDetail(false);
+}
+
+// 商品可能只是移到其他页或不再满足筛选。只有详情接口的 404 才能判定不可见。
+async function readDetail(silent) {
+    if (!dialog.open) return;
+    if (silent && detailRequest) return false;
+    const id = dialog.dataset.id;
+    const request = detailRequest = new AbortController();
+    const before = purchaseVersion;
+    const stale = () => request.signal.aborted || !dialog.open || dialog.dataset.id !== id;
+    const editing = () => silent && (busy.size || before !== purchaseVersion);
     try {
         const p = await read('/products/' + id,request.signal);
-        if (request.signal.aborted) return;
-        updateStock(new Map([[p.productId,p.stockQty]]));
-        detail = p;
-        showDetail(p);
+        if (stale()) return;
+        if (editing()) return false;
+        ++stockVersion;
+        if (!silent) updateStock(new Map([[p.productId,p.stockQty]]));
+        if (JSON.stringify(detail) !== JSON.stringify(p)) {
+            detail = p;
+            showDetail(p);
+        }
     } catch (error) {
-        if (!request.signal.aborted) title.textContent = error.status === 404 ? '此商品已下架或不存在' : '商品详情读取失败';
+        if (stale()) return;
+        if (editing()) return false;
+        const missing = error.status === 404;
+        if (!missing && silent && detail) return false;
+        detail = null;
+        const title = node('h2',missing ? '此商品已下架或不存在' : '商品详情读取失败');
+        title.id = 'detail-title';
+        byId('detail-body').replaceChildren(title);
+        if (!missing) {
+            const retry = node('button','重新加载','action');
+            retry.onclick = () => openDetail(id);
+            byId('detail-body').append(retry);
+            if (silent) return false;
+        }
+    } finally {
+        if (detailRequest === request) detailRequest = null;
     }
 }
 function showDetail(p) {
     const body = byId('detail-body');
+    const message = byId('detail-status')?.textContent;
     const title = node('h2',p.productName);
     title.id = 'detail-title';
     body.replaceChildren(picture(p),shopLabel(p,true),title,numbers(p));
@@ -363,17 +496,25 @@ function showDetail(p) {
     if (p.stockQty > 0) {
         actions.append(link('/cart.html','查看购物车',null,'cart-link'),buyButton(p,'加入购物车'),buyButton(p,'立即购买',true));
     }
-    const status = node('p');
+    const status = node('p',message);
     status.id = 'detail-status';
     status.setAttribute('role','status');
     body.append(actions,status);
     updateButtons();
 }
-dialog.addEventListener('close', () => { detailRequest?.abort(); detail = null; });
+dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    detailRequest?.abort();
+    detail = null;
+});
 byId('close').onclick = () => dialog.close();
 dialog.onclick = event => { if (event.target === dialog && !dialog.matches(':hover')) dialog.close(); };
-byId('search').onsubmit = event => { event.preventDefault(); keyword = search.value.trim(); load(); };
-only.onchange = sort.onchange = draw;
+byId('search').onsubmit = event => {
+    event.preventDefault();
+    keyword = search.value.trim();
+    return load(1);
+};
+only.onchange = sort.onchange = () => load(1);
 
 const slides = [
     ['日常好物，轻松购','从桌面到出行，挑选合心意的日用品'],
@@ -392,15 +533,33 @@ slides.forEach(([title,text],index) => {
     };
     byId('slides').append(dot);
 });
-let away = false;
-window.addEventListener('pagehide', () => { away = true; });
+let away = false, started = false;
+async function syncCatalog(topics) {
+    if (away || busy.size) return false;
+    const first = !started;
+    started = true;
+    const interrupted = loading && !activeRequest;
+    const updates = await Promise.all([
+        readCategories(!first),
+        load(pageNumber,{silent:!first && !interrupted}),
+        dialog.open && (!first || topics?.has('catalog')) ? readDetail(true) : null
+    ]);
+    if (updates.includes(false)) return false;
+}
+window.addEventListener('pagehide', () => {
+    away = true;
+    ++identityToken;
+    for (const pending of [activeRequest,categoryRequest,detailRequest]) pending?.abort();
+    activeRequest = categoryRequest = detailRequest = null;
+});
 window.addEventListener('pageshow', event => {
     away = false;
-    if (event.persisted) { refreshIdentity(); load(); }
+    if (event.persisted) refreshIdentity();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !away) refreshIdentity(); });
+// 订阅建立、恢复前台和断线重连都会发起校准，首屏与校准共用一次查询。
+const catalogStream = Gogo.live('catalog',syncCatalog);
 refreshIdentity();
-load();
-Gogo.live('catalog',() => load(true));
+if (!navigator.onLine) syncCatalog();
 const resume = params.get('detail');
 if (/^\d+$/.test(resume || '')) openDetail(resume);

@@ -28,6 +28,7 @@ function check(file,source) {
 
 test('所有入口、依赖模块、CSS 背景和图标使用同一发布版本且文件存在',() => {
     assert.match(release,/^\?v=\d{8,}$/);
+    assert.notEqual(release,'?v=2026121706','分页页面不能复用第六轮的全量列表脚本');
     const assets = new Set();
     for (const path of readdirSync(root,{recursive:true})) {
         if (!/\.(html|css|js)$/.test(path)) continue;
@@ -39,7 +40,8 @@ test('所有入口、依赖模块、CSS 背景和图标使用同一发布版本�
             assert.ok(paths.includes('/assets/js/customer/addresses.js'));
         }
     }
-    for (const file of ['js/common/ui.js','js/merchant/order-pages.js','images/brand/product-sprite.jpg',
+    for (const file of ['js/common/ui.js','js/merchant/order-pages.js','js/customer/product-catalog.js',
+        'css/catalog.css','images/brand/product-sprite.jpg',
         'images/brand/icons.svg','images/brand/bag.svg','css/common.css']) {
         assert.ok(assets.has('/assets/'+file),file);
     }

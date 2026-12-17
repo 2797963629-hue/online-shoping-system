@@ -8,15 +8,16 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const json = (data,status=200) => ({ok:status >= 200 && status < 300,status,
     json:async () => structuredClone(data),headers:{get:() => null}});
 
-function page(url,fetch) {
+function page(url,fetch,{useLive=false}={}) {
     const location = new URL(url,'https://test.invalid/');
     const redirects = [];
     location.replace = path => redirects.push(new URL(path,location).href);
     const window = new EventTarget();
     window.scrollTo = () => {};
     const document = new EventTarget();
-    class Element {
+    class Element extends EventTarget {
         constructor(tag,cls='') {
+            super();
             this.tag = tag;
             this.className = cls;
             this.children = [];
@@ -33,6 +34,7 @@ function page(url,fetch) {
         get textContent() { return this.text + this.children.map(n => n.textContent).join(''); }
         set textContent(value) { this.replaceChildren(); this.text = String(value); }
         get firstElementChild() { return this.children[0] ?? null; }
+        get lastChild() { return this.children.at(-1) ?? null; }
         get nextElementSibling() {
             const siblings = this.parent.children;
             return siblings[siblings.indexOf(this)+1] ?? null;
@@ -65,6 +67,7 @@ function page(url,fetch) {
             if (selector === 'details[open]:not(.order-events)') return this.open && !this.matches('.order-events');
             if (selector.endsWith('[open]')) return this.open && this.matches(selector.slice(0,-6));
             if (selector === '[data-busy]') return 'busy' in this.dataset;
+            if (selector === '[data-buy-id]') return 'buyId' in this.dataset;
             return selector.startsWith('.') ? this.classList.contains(selector.slice(1)) : this.tag === selector;
         }
         querySelectorAll(selector) {
@@ -77,6 +80,8 @@ function page(url,fetch) {
         click() { if (!this.disabled) return this.onclick({preventDefault(){}}); }
         submit() { return this.onsubmit({preventDefault(){}}); }
         focus() { document.activeElement = this; }
+        showModal() { this.open = true; }
+        close() { this.open = false; this.dispatchEvent(new Event('close')); }
         reset() {}
         scrollIntoView() {}
     }
@@ -92,27 +97,33 @@ function page(url,fetch) {
         if (/\bdata-tab\b/.test(tag)) tabs.push(node);
         ids.set(id,node);
     }
-    const get = id => ids.get(id);
+    const get = id => ids.get(id) || ids.get('detail-body')?.children.flatMap(n=>[n,...n.children]).find(n=>n.id === id);
     const extras = new Map([['.profile-fields',new Element('dl')],['.order-search input',new Element('input')]]);
     if (get('sales-filter')) get('sales-filter').elements = {orderId:extras.get('.order-search input')};
     if (get('auth')) get('auth').append(new Element('button','submit'));
+    if (get('dialog')) get('dialog').append(get('detail-body'));
+    if (get('sort')) get('sort').value = 'stock';
     Object.assign(document,{
         createElement:tag => new Element(tag),createElementNS:(_,tag) => new Element(tag),
         createTextNode:text => text,getElementById:get,
-        querySelectorAll:s => s === '[data-tab]' ? tabs : [],
+        querySelectorAll:s => s === '[data-tab]' ? tabs : s === '[data-buy-id]' ?
+            [get('results'),get('dialog')].flatMap(n => n.querySelectorAll(s)) : [],
         querySelector:s => extras.get(s) || null
     });
-    const context = vm.createContext({window,document,location,fetch,URL,URLSearchParams,
+    const history = {replaceState:(_,title,path) => { location.href = new URL(path,location).href; }};
+    const context = vm.createContext({window,document,location,history,fetch,URL,URLSearchParams,AbortController,
         setTimeout(){},confirm:() => true});
     const run = (source,filename) => vm.runInContext(source,context,{filename});
     const script = file => run(read('assets/js/'+file),file);
     script('common/ui.js');
     const gogo = run('Gogo');
-    gogo.live = (_,listener) => {
-        context.live = topic => listener(new Set([topic]));
-        return {request(){},stop(){}};
-    };
-    gogo.syncCart = () => {};
+    if (!useLive) {
+        gogo.live = (_,listener) => {
+            context.live = topic => listener(new Set([topic]));
+            return {request(){},stop(){}};
+        };
+        gogo.syncCart = () => {};
+    }
     return {document,window,location,get,redirects,gogo,script,run,context,html};
 }
 
