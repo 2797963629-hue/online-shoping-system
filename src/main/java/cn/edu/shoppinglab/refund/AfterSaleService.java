@@ -46,7 +46,7 @@ public class AfterSaleService {
         orders.transition(order, actor, state, "REFUNDED");
         if (restock) {
             for (var item : lines)
-                inventory.trade(shop, item.productId(), actor, order, item.quantity());
+                inventory.refund(shop, item.productId(), actor, order, item.quantity());
         }
     }
 

@@ -6,7 +6,7 @@ import sys
 
 
 SUITES = ("multi_shop", "inventory", "checkout", "fulfillment", "concurrent_purchase", "admin", "returns",
-          "overview", "events", "conversations")
+          "overview", "events", "conversations", "merchant_page", "batch_checkout")
 
 
 def main():

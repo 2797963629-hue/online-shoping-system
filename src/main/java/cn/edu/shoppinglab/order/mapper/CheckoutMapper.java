@@ -1,7 +1,9 @@
 package cn.edu.shoppinglab.order.mapper;
 
 import cn.edu.shoppinglab.address.AddressMapper;
+import cn.edu.shoppinglab.order.dto.CheckoutLine;
 import java.math.BigDecimal;
+import java.util.List;
 import org.apache.ibatis.annotations.*;
 
 @Mapper
@@ -49,8 +51,13 @@ public interface CheckoutMapper {
     long orderId();
 
     @Insert("""
+        <script>
         INSERT INTO order_item(order_id,product_id,quantity,sale_price,product_name)
-        VALUES(#{orderId},#{item.productId},#{quantity},#{item.unitPrice},#{item.productName})
+        VALUES
+        <foreach collection="lines" item="line" separator=",">
+            (#{line.orderId},#{line.productId},#{line.quantity},#{line.unitPrice},#{line.productName})
+        </foreach>
+        </script>
         """)
-    void addItem(long orderId, Offer item, int quantity);
+    int addItems(@Param("lines") List<CheckoutLine> lines);
 }

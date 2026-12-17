@@ -2,11 +2,14 @@ package cn.edu.shoppinglab.inventory;
 
 import cn.edu.shoppinglab.events.ChangeEvents;
 import cn.edu.shoppinglab.common.exception.BusinessException;
+import cn.edu.shoppinglab.order.dto.CheckoutLine;
 import cn.edu.shoppinglab.shop.ShopMapper;
+import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -41,10 +44,21 @@ public class InventoryService {
         return new BusinessException(HttpStatus.CONFLICT, "此请求号已用于另一笔库存调整。");
     }
 
+    // 只在结算事务已逐件加锁并验证库存后调用，不重复读取。更新仍核对店铺和锁定时库存。
+    @Transactional(propagation=Propagation.MANDATORY)
+    public void reserve(long actor, List<CheckoutLine> lines) {
+        for (var line : lines) {
+            if (line.quantity() < 1 || line.quantity() > line.beforeQty() || ledger.reserve(line) != 1)
+                throw new BusinessException(HttpStatus.CONFLICT, "商品库存已变化，请重新确认。");
+        }
+        if (ledger.appendReservations(actor, lines) != lines.size())
+            throw new IllegalStateException("预占流水写入不完整");
+        for (var line : lines) changes.product(line.shopId(), line.productId(), ChangeEvents.ProductChange.STOCK);
+    }
+
     @Transactional
-    public void trade(long shop, long id, long actor, long orderId, int delta) {
-        record(shop, id, actor, delta < 0 ? "RESERVE" : "REFUND", lock(shop, id), delta,
-               delta < 0 ? "下单预占" : "退款通过", orderId, null);
+    public void refund(long shop, long id, long actor, long orderId, int quantity) {
+        record(shop, id, actor, "REFUND", lock(shop, id), quantity, "退款通过", orderId, null);
     }
 
     @Transactional

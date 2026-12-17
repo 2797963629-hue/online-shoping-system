@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.inventory;
 
+import cn.edu.shoppinglab.order.dto.CheckoutLine;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
@@ -25,6 +26,25 @@ public interface InventoryMapper {
 
     @Update("UPDATE product SET stock_qty=#{after} WHERE shop_id=#{shop} AND product_id=#{id}")
     int update(long shop, long id, int after);
+
+    @Update("""
+        UPDATE product SET stock_qty=stock_qty-#{quantity}
+        WHERE shop_id=#{shopId} AND product_id=#{productId}
+          AND stock_qty=#{beforeQty} AND stock_qty>=#{quantity}
+        """)
+    int reserve(CheckoutLine line);
+
+    @Insert("""
+        <script>
+        INSERT INTO stock_log(shop_id,product_id,actor_id,change_type,before_qty,delta,after_qty,reason,order_id)
+        VALUES
+        <foreach collection="lines" item="line" separator=",">
+            (#{line.shopId},#{line.productId},#{actor},'RESERVE',#{line.beforeQty},
+             -#{line.quantity},#{line.beforeQty}-#{line.quantity},'下单预占',#{line.orderId})
+        </foreach>
+        </script>
+        """)
+    int appendReservations(long actor, List<CheckoutLine> lines);
 
     @Insert("""
         INSERT INTO stock_log(shop_id,product_id,actor_id,change_type,before_qty,delta,after_qty,reason,order_id,request_id)

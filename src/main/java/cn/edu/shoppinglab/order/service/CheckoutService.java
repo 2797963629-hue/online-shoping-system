@@ -6,6 +6,7 @@ import cn.edu.shoppinglab.cart.CartMapper;
 import cn.edu.shoppinglab.common.exception.BusinessException;
 import cn.edu.shoppinglab.common.validation.InputValidator;
 import cn.edu.shoppinglab.inventory.InventoryService;
+import cn.edu.shoppinglab.order.dto.CheckoutLine;
 import cn.edu.shoppinglab.order.dto.CheckoutRequest;
 import cn.edu.shoppinglab.order.dto.CheckoutResult;
 import cn.edu.shoppinglab.order.dto.CheckoutSelection;
@@ -122,6 +123,7 @@ public class CheckoutService {
                 throw new BusinessException(HttpStatus.CONFLICT, offer.productName() + " 库存不足，请调整数量。");
             shops.computeIfAbsent(offer.shopId(), ignored -> new ArrayList<>()).add(offer);
         }
+        var lines = new ArrayList<CheckoutLine>(intents.size());
         for (var shop : shops.values()) {
             long shopId = shop.getFirst().shopId();
             checkout.addOrder(groupId, shopId, shop.getFirst().shopName());
@@ -130,13 +132,18 @@ public class CheckoutService {
             changes.purchase(user, shopId);
             for (var item : shop) {
                 int qty = intents.get(item.productId()).quantity();
-                checkout.addItem(orderId, item, qty);
-                inventory.trade(shopId, item.productId(), user, orderId, -qty);
-                if (cart && cartItems.remove(user, item.productId(), qty) != 1)
-                    throw new BusinessException(HttpStatus.CONFLICT, "购物车已变更，请重新确认。");
+                lines.add(new CheckoutLine(orderId, shopId, item.productId(), item.productName(),
+                        item.unitPrice(), qty, item.stockQty()));
             }
         }
-        if (cart) changes.cart(user);
+        if (checkout.addItems(lines) != lines.size())
+            throw new IllegalStateException("订单明细写入不完整");
+        inventory.reserve(user, lines);
+        if (cart) {
+            if (cartItems.removeSelected(user, lines) != lines.size())
+                throw new BusinessException(HttpStatus.CONFLICT, "购物车已变更，请重新确认。");
+            changes.cart(user);
+        }
         return result(groupId, query.orders(user, null, null, groupId));
     }
 

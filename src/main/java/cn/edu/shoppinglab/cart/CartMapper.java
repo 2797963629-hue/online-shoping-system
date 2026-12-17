@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.cart;
 
+import cn.edu.shoppinglab.order.dto.CheckoutLine;
 import java.math.BigDecimal;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
@@ -38,4 +39,14 @@ public interface CartMapper {
 
     @Delete("DELETE FROM cart_item WHERE user_id=#{user} AND product_id=#{product} AND quantity=#{qty}")
     int remove(long user, long product, int qty);
+
+    @Delete("""
+        <script>
+        DELETE FROM cart_item WHERE user_id=#{user} AND (product_id,quantity) IN
+        <foreach collection="lines" item="line" open="(" separator="," close=")">
+            (#{line.productId},#{line.quantity})
+        </foreach>
+        </script>
+        """)
+    int removeSelected(long user, List<CheckoutLine> lines);
 }
