@@ -1,5 +1,5 @@
-import {$, api, customer, el, feedback} from '../common/request.js?v=20261218072';
-import {addressBook} from './addresses.js?v=20261218072';
+import {$, api, customer, el, feedback} from '../common/request.js?v=202612180721';
+import {addressBook} from './addresses.js?v=202612180721';
 
 const money = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'});
 const query = new URLSearchParams(location.search);

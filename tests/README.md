@@ -67,6 +67,39 @@ python tests/verify_database.py --compose --fault-test 18088 --isolated-test-db 
 
 ## 独立性能复测
 
+### 7.2 万人容量验收
+
+[capacity.py](performance/capacity.py) 只接受本机 HTTP 端口，需 Node.js 24、Python 3.10+、MySQL 8.4 客户端及可丢弃的独立库。拒绝应用 8080 和数据库 3306。先确认客户端配置和应用指向同一新建实例，启用 Performance Schema。合成商品含图片，测试结束按批次移除；新建账号、商家、购物车和交易保留用于对账。完成后停用整套测试环境。切勿使用日常库或复用正在接收业务流量的实例。
+
+应用先按上文配置独立库，打包时排除本地私有配置。示例用相同的处理器数和堆上限对照新旧版本，实际可用内存不足时应降低用户数。大规模连接还需要足够的文件描述符、临时端口和系统内存。先跑小样本；只有在确认资源充足时再跑万人场景。负载发生器和应用同机也会争用内存与处理器。正式测量请尽量把不同阶段分开运行。
+
+```powershell
+# 在干净的测试副本构建。下列服务需保持运行。
+mvn -B verify
+java -Xms64m -Xmx1536m -XX:ActiveProcessorCount=6 -jar target/shopping-lab-0.1.0.jar --server.address=127.0.0.1 --server.port=18121 --spring.profiles.active=capacity
+```
+
+在仓库根目录的另一窗口操作，按需设置 `--mysql` 指向客户端。命令独立运行，测量时只运行一个负载场景。
+
+```powershell
+$options = @('--port','18121','--client-config','C:\临时目录\client.cnf','--isolated-test-db')
+python -B tests/performance/capacity.py @options --users 200 --rps 20 --seconds 20 --streams
+python -B tests/performance/capacity.py @options
+python -B tests/performance/capacity.py @options --streams
+python -B tests/performance/capacity.py @options --streams --burst --combined
+python -B tests/performance/capacity.py @options --users 20 --rps 2 --customers
+python -B tests/performance/capacity.py @options --customers
+python -B tests/performance/capacity.py @options --customers --streams
+python -B tests/verify_database.py --client-config C:\临时目录\client.cnf
+```
+
+- 默认用 10,000 个逻辑访客定速发送 1,000 请求/秒，持续 60 秒。50% 访问分页列表，30% 查看 100 个热门商品，20% 读取分类。按每次请求的计划开始时间计算延迟，包含调度和排队。HTTP 使用连接池。核对商品编号、总数、顺序和分类。性能结果按成功样本统计，同时披露错误和未发出请求。未通过门槛时脚本以非零退出。
+- `--streams` 额外给每位匿名访客建立真实 SSE。每 150 ms 建立一批 100 条，全部收到握手才开始计时。期间通过独立商家接口补货一次，每条连接须收到心跳和变更。推送耗时从发出补货触发信号起算。压测器采样检测可用内存低于 320 MiB 时中止公开场景，这无法替代宿主机资源监控。
+- `--burst --combined` 在上述广播后每个访客按约 0.12–2.92 秒的分散时机，用一次请求同时获取分页数据和全站可见分类。去掉 `--combined` 可对照原有两次请求的峰值。额外校验回读成功率和 P99。峰值为按测量起点对齐的单秒完成量，不代表持续吞吐量。
+- `--customers` 逐批调用真实注册接口准备独立会话和收货地址，不更改密码哈希强度。准备计时单列。每个会话每 10 秒发送一次请求，共 6 次，校验身份和购物车。每 20 人中 4 人加购并回查、1 人直接下单并模拟付款。按本批独有商品核对买家、付款、预占、库存和购物车。默认不启用 SSE。加 `--streams` 时，每个登录会话额外订阅一条私有连接。验证握手、心跳、每个会话应收到的购物车和订单事件数，并统计缺失、多收和断开。该场景未叠加公开目录订阅。包含写入的步骤有先后依赖。人数须为 20 的倍数且 `--rps` 等于人数的十分之一。
+- 读请求成功率目标至少 99.9%，返回内容错误为 0。混合场景要求零失败并通过数据库对账。两类场景均要求整体 P95 不超过 300 ms、P99 不超过 1 s。脚本不下载页面图片或执行浏览器渲染，不覆盖 TLS、公网、外部支付、跨节点一致性与长时间运行。
+- 复测 7.1 时，保留本版测试脚本，切换到 `07858f3` 构建的应用，省略 `--spring.profiles.active=capacity`。对照当前版本直查时加 `--shop.catalog.cache-enabled=false`。相同数据和请求组合下交替复测，记录堆上限、预热、延迟、错误、数据库检查行数及机器负载。不要在资源紧张的机器上强行建立超出基线能力的连接。
+
 ### 7.1 商品查询、交替结算与库存竞争
 
 准备可丢弃的独立库，允许测试客户端读 Performance Schema 汇总并写合成样本。不要对日常实例执行。实际端口和文件路径按隔离环境替换，所有应用均绑定本机。下列命令在仓库根目录用本版脚本执行。

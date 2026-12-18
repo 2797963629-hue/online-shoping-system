@@ -21,7 +21,7 @@ def run(args, tag):
     if args.customers:
         owner = store(args.port)
         item = product(owner, "混合负载测试", 1, args.users)
-    if args.streams:
+    if args.streams and not args.customers:
         owner = store(args.port)
         trigger = product(owner, '容量测试补货', 1, 1)
     # 生成样本使用直接 SQL。先预热，确认应用可以看到这个批次。
@@ -30,7 +30,7 @@ def run(args, tag):
         for page in (1, 21, 42):
             assert fetch(args.port, f'/products/page?keyword={tag}&page={page}')[0]['total'] == 1000
     config = dict(port=args.port, users=args.users, seconds=args.seconds, rps=args.rps,
-                  keyword=tag, ids=ids, streams=args.streams, burst=args.burst,
+                  keyword=tag, ids=ids, streams=args.streams, burst=args.burst, combined=args.combined,
                   categoryIds=[c['categoryId'] for c in categories])
     if args.customers:
         config['productId'] = item
@@ -83,15 +83,17 @@ def main():
     parser.add_argument('--users', type=int, default=10000)
     parser.add_argument('--rps', type=int, default=1000)
     parser.add_argument('--seconds', type=int, default=60)
-    parser.add_argument('--streams', action='store_true', help='每位访客保持一条 SSE，期间商家补货一次')
+    parser.add_argument('--streams', action='store_true', help='每个用户保持一条 SSE，匿名订阅目录或登录订阅私有通知')
     parser.add_argument('--burst', action='store_true', help='补货后每条 SSE 追加列表和分类两次回查')
+    parser.add_argument('--combined', action='store_true', help='使用新版广播回读，一次请求校验列表和分类')
     parser.add_argument('--customers', action='store_true', help='通过真实注册建立独立会话，每人发起六个请求')
     args = parser.parse_args()
-    if args.customers and (args.users % 20 or args.streams or args.seconds != 60 or args.rps != args.users//10):
-        parser.error('混合场景固定六轮、每轮 10 秒。人数是 20 的倍数，rps 为人数的十分之一，单独测长连接。')
+    if args.customers and (args.users % 20 or args.burst or args.seconds != 60 or args.rps != args.users//10):
+        parser.error('混合场景固定六轮、每轮 10 秒。人数是 20 的倍数，rps 为人数的十分之一，不触发目录广播压测。')
     if not (args.isolated_test_db and __debug__ and args.mysql and shutil.which('node')
             and args.client_config.is_file() and 1024 <= args.port <= 65535 and args.port != 8080
             and 1 <= args.users <= 10000 and 1 <= args.rps <= 5000 and 5 <= args.seconds <= 300
+            and (not args.combined or args.burst)
             and (not args.burst or args.streams) and (not args.streams or args.seconds >= 20)):
         parser.error('仅限本机独立测试环境。检查端口、Node、MySQL、参数范围和 Python 断言。')
     if int(sql(args, 'SELECT @@port')) == 3306:

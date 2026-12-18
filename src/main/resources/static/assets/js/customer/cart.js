@@ -1,5 +1,5 @@
-import {$, el, api, customer, feedback} from '../common/request.js?v=20261218072';
-import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=20261218072';
+import {$, el, api, customer, feedback} from '../common/request.js?v=202612180721';
+import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612180721';
 
 let items = [], busy = false, revision = 0;
 const emptyMessage = '购物车是空的，去商品目录挑选喜欢的商品吧。';

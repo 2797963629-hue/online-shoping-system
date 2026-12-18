@@ -12,6 +12,14 @@
 | 商家如何快速查单 | [订单查询](src/main/java/cn/edu/shoppinglab/order/mapper/OrderQueryMapper.java) 先查订单头，再批量取明细。1,000 单样本中，首屏 20 单返回 15,136 字节，50 页与全量接口逐单一致。 |
 | 库存和流水同时少记怎么办 | [逐单核验](database/verification/verify_order_stock.sql) 从订单及售后结果独立推导应有的库存变更，输出店铺、订单、商品和差额依据。 |
 
+## 高并发验证
+
+7.2 提供可选的单实例 `capacity` 配置和[容量复测脚本](tests/README.md#72-万人容量验收)。场景分为匿名 SSE 长连接与持续浏览、广播后的集中回查、独立登录会话的混合读写。具体结果和限制见[开发纪要](docs/development/开发纪要.md)。模拟付款不涉及真实资金。
+
+使用 JAR 时追加 `--spring.profiles.active=capacity`。使用 Compose 时可在启动前设置 `$env:GOUGO_PROFILE = 'capacity'`。该配置将 Tomcat 连接上限设为 12,500，需单独为堆、连接缓冲、数据库和系统预留内存。一个登录页面可能建立多条连接，连接上限不等于用户容量。普通演示保持默认配置即可。
+
+**使用边界**　只有一个应用进程、所有商品修改都经过这个进程时才启用本地目录缓存。跨实例或有外部写库任务时请关闭缓存，可用 `--shop.catalog.cache-enabled=false`。移除容量配置并重启即可恢复普通连接设置。默认运行不依赖 Redis，不需要升级数据库。价格和库存仍在交易时由 MySQL 校验。
+
 ## 快速启动
 
 安装带 Compose v2 的 Docker 后，在仓库根目录执行下面的 PowerShell 命令。首次运行会在本地生成两组演示库口令，并在独立数据卷初始化样例库。保留数据卷时请同时保留 `.env`。已有配置可对照 [.env.example](.env.example) 补全。

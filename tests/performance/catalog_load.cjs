@@ -5,7 +5,7 @@ const os = require('node:os');
 const {performance} = require('node:perf_hooks');
 const {setTimeout: sleep} = require('node:timers/promises');
 const config = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-const {port, ids, keyword, users, seconds, rps, streams, burst, categoryIds} = config;
+const {port, ids, keyword, users, seconds, rps, streams, burst, combined, categoryIds} = config;
 const report = record => console.log(JSON.stringify(record));
 const clock = () => performance.now();
 const percent = (values, p) => values.length ? +values[Math.ceil(values.length * p) - 1].toFixed(2) : null;
@@ -29,7 +29,9 @@ function request(type, index, due, user) {
     if (queued >= 512) { dropped++; return; }
     queued++;
     peak = Math.max(peak,queued);
-    const path = type === 'page' ? prefix + index : type === 'detail' ? '/products/' + index : '/products/categories';
+    const includeCategories = combined && user === undefined;
+    const path = type === 'page' ? prefix + index + (includeCategories ? '&includeCategories=true' : '')
+        : type === 'detail' ? '/products/' + index : '/products/categories';
     const req = http.get({...options, path,agent}, res => {
         let body = '';
         res.setEncoding('utf8');
@@ -48,6 +50,8 @@ function request(type, index, due, user) {
                     valid = data.total === ids.length && data.page === index && data.pageSize === 24 &&
                         data.items.length === Math.min(24,ids.length-offset) &&
                         data.items.every((p,i) => p.productId === ids[offset+i]);
+                    if (includeCategories) valid &&= data.categories.length === categoryIds.length &&
+                        data.categories.every((c,i) => c.categoryId === categoryIds[i]);
                 }
                 finish(valid ? null : 'wrong');
             } catch { finish('wrong'); }
@@ -98,8 +102,8 @@ function subscribe(index) {
                         const due = clock()+delay;
                         setTimeout(() => {
                             request('page', index%pages+1, due);
-                            request('categories', 0, due);
-                            eventReads += 2;
+                            if (!combined) request('categories', 0, due);
+                            eventReads += combined ? 1 : 2;
                         }, delay);
                     }
                 }
@@ -154,7 +158,7 @@ async function run() {
     }
     while (queued) await sleep(10);
     const duration = Math.max(seconds,(clock()-readsStart)/1000);
-    const extra = burst ? 2*users : 0;
+    const extra = burst ? (combined ? users : 2*users) : 0;
     if (streams) {
         const end = clock()+18000;
         while ((heartbeats<users || pushes.length<users || eventReads<extra || queued) &&

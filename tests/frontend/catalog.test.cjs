@@ -29,7 +29,12 @@ function productApi(items,url) {
         (q.get('inStock') !== '1' || p.stockQty > 0));
     matches.sort((a,b) => (sort === 'stock' ? Number(!a.stockQty) - Number(!b.stockQty) :
         (a.unitPrice-b.unitPrice)*(sort === 'low' ? 1 : -1)) || a.productId-b.productId);
-    return json({items:matches.slice((page-1)*pageSize,page*pageSize),page,pageSize,total:matches.length});
+    const data = {items:matches.slice((page-1)*pageSize,page*pageSize),page,pageSize,total:matches.length};
+    if (q.get('includeCategories') === 'true') {
+        data.categories = [...new Map(items.map(p => [p.categoryId,p.categoryName]))]
+            .map(([categoryId,categoryName]) => ({categoryId,categoryName}));
+    }
+    return json(data);
 }
 
 // 运行真实的 Gogo.live、商品页以及购物车交互，只有 IO、时钟和 DOM 由测试提供。
@@ -101,6 +106,23 @@ async function shop(t,n,{query='',customer=false,respond,random=()=>0}={}) {
     };
 }
 
+test('旧版分页接口未返回分类时单独补读导航，不丢列表变化',async t => {
+    const m = await shop(t,25);
+    m.data.items.pop();
+    m.data.respond = url => {
+        if (url.searchParams.has('includeCategories')) {
+            const plain = new URL(url);
+            plain.searchParams.delete('includeCategories');
+            return productApi(m.data.items,plain);
+        }
+    };
+    await m.change();
+    assert.equal(m.pages().at(-1).includeCategories,'true');
+    assert.equal(m.paths('/products/categories').length,2);
+    assert.equal(m.get('summary').textContent,'共 24 件商品');
+    assert.equal(m.find('礼品'),undefined);
+});
+
 test('目录广播等待期间手动翻页无需等待，补读当前页并更新下架详情',async t => {
     const m = await shop(t,25,{random:()=>.5});
     m.source().change();
@@ -113,7 +135,9 @@ test('目录广播等待期间手动翻页无需等待，补读当前页并更�
     assert.equal(m.pages().length,2);
     await m.tick(1);
     assert.deepEqual(m.pages().map(p=>p.page),['1','2','2','1']);
-    assert.equal(m.paths('/products/categories').length,2);
+    assert.equal(m.paths('/products/categories').length,1);
+    assert.equal(m.pages()[2].includeCategories,'true');
+    assert.equal(m.pages()[3].includeCategories,undefined);
     assert.match(m.get('dialog').textContent,/已下架或不存在/);
     assert.equal(m.get('dialog').querySelector('.add'),null);
 });
@@ -369,7 +393,9 @@ test('离开页面时取消慢查询，返回后按原条件和页码重读，�
     await m.tick();
     assert.match(m.get('dialog').textContent,/暂时缺货/);
     assert.equal(m.get('summary').textContent,'共 34 件商品');
-    assert.equal(m.paths('/products/categories').length,m.pages().length);
+    const bundled = m.pages().filter(p => p.includeCategories === 'true');
+    assert.equal(bundled.length,1);
+    assert.equal(m.paths('/products/categories').length + bundled.length,m.pages().length);
     assert.deepEqual(m.pages().at(-1),{categoryId:'2',inStock:'1',sort:'high',page:'2',pageSize:'24'});
 });
 

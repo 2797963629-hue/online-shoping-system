@@ -366,7 +366,7 @@ byId('page-jump').onsubmit = event => {
     return go(Number(pageInput.value));
 };
 
-async function load(target, {silent=false,scroll=false}={}) {
+async function load(target, {silent=false,scroll=false,includeCategories=false}={}) {
     if (silent && (busy.size || activeRequest)) return false;
     activeRequest?.abort();
     const request = activeRequest = new AbortController();
@@ -374,6 +374,7 @@ async function load(target, {silent=false,scroll=false}={}) {
     const query = filters();
     query.set('pageSize',pageSize);
     query.set('sort',sort.value);
+    if (includeCategories) query.set('includeCategories','true');
     if (!silent) {
         loading = true;
         // 请求完成前离开商城，返回时也能继续用户刚选择的页码和筛选。
@@ -390,12 +391,24 @@ async function load(target, {silent=false,scroll=false}={}) {
         for (;;) {
             query.set('page',number);
             const data = await read('/products/page?' + query,request.signal);
-            if (request.signal.aborted) return;
+            if (request.signal.aborted) return includeCategories ? false : undefined;
             if (silent && (busy.size || before !== purchaseVersion)) return false;
             const {items,total,page} = data;
             if (!Number.isSafeInteger(total) || total < 0 || page !== number || data.pageSize !== pageSize ||
                 !Array.isArray(items) || items.length !== Math.max(0,Math.min(pageSize,total-(page-1)*pageSize)))
                 throw new Error('商品分页数据异常');
+            if (includeCategories) {
+                if (Array.isArray(data.categories)) {
+                    categories = data.categories;
+                    drawTabs();
+                } else {
+                    // 滚动更新期间旧服务器可能只返回商品。
+                    if (await readCategories(true) === false) return false;
+                    if (request.signal.aborted || busy.size || before !== purchaseVersion) return false;
+                }
+                includeCategories = false;
+                query.delete('includeCategories');
+            }
             const count = Math.ceil(total/pageSize);
             // 下架可能让末页消失。按新总数直接回到末页，补读时仍受同一请求的取消信号保护。
             if (count && number > count) {
@@ -418,7 +431,7 @@ async function load(target, {silent=false,scroll=false}={}) {
             return;
         }
     } catch (error) {
-        if (request.signal.aborted) return;
+        if (request.signal.aborted) return includeCategories ? false : undefined;
         // 用户改正查询条件前，重试 400 只会产生相同的错误。
         if (silent) return error.status === 400 ? undefined : false;
         rows = [];
@@ -539,9 +552,10 @@ async function syncCatalog(topics) {
     const first = !started;
     started = true;
     const interrupted = loading && !activeRequest;
+    const combined = !first && !interrupted && !categoryRequest && topics?.size === 1 && topics.has('catalog');
     const updates = await Promise.all([
-        readCategories(!first),
-        load(pageNumber,{silent:!first && !interrupted}),
+        combined ? null : readCategories(!first),
+        load(pageNumber,{silent:!first && !interrupted,includeCategories:combined}),
         dialog.open && (!first || topics?.has('catalog')) ? readDetail(true) : null
     ]);
     if (updates.includes(false)) return false;

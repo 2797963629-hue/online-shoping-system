@@ -5,11 +5,63 @@ const http = require('node:http');
 const {randomUUID} = require('node:crypto');
 const {performance} = require('node:perf_hooks');
 const {setTimeout:sleep} = require('node:timers/promises');
-const {port, users, productId, keyword, ids, rps} = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+const {port, users, productId, keyword, ids, rps, streams} = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
 const agent = new http.Agent({keepAlive:true,maxSockets:192,maxFreeSockets:96});
 const report = obj => console.log(JSON.stringify(obj));
 const now = () => performance.now();
 const members = [], groups = new Set();
+const subscriptions = new http.Agent({keepAlive:true,maxSockets:users,maxFreeSockets:1});
+const freeMiB = () => Math.floor(require('node:os').freemem()/1048576);
+let ready = 0, pulse = 0, disconnected = 0, notifications = 0, minFree = Infinity;
+
+function resources() {
+    minFree = Math.min(minFree, freeMiB());
+    if (minFree<320) throw new Error('Host free memory under 320 MiB');
+}
+
+function subscribe(member) {
+    let closed = false, opened = false, heartbeat = false, tail = '';
+    const close = () => { if (!closed) disconnected++; closed = true; };
+    member.orders = member.cart = 0;
+    const req = http.get({host:'127.0.0.1', port, agent:subscriptions, path:'/api/events?scope=customer',
+        headers:{Cookie:member.cookie,'X-Expected-User':String(member.id)}},res=>{
+        if (res.statusCode!==200 || !res.headers['content-type']?.includes('text/event-stream'))
+            return req.destroy();
+        res.setEncoding('utf8');
+        res.on('close',close);
+        res.on('error',close);
+        res.on('data',chunk=>{
+            const records = (tail+chunk).split(/\r?\n\r?\n/);
+            tail = records.pop();
+            for (const record of records) {
+                if (!opened && record.includes('event:ready')) { opened=true; ready++; }
+                if (!heartbeat && record.includes('keepalive')) { heartbeat=true; pulse++; }
+                if (!record.includes('event:change')) continue;
+                try {
+                    const {topics} = JSON.parse(record.split('data:')[1]);
+                    check(topics.length===1 && ['cart','orders'].includes(topics[0]));
+                    member[topics[0]]++;
+                    notifications++;
+                } catch { errors++; }
+            }
+        });
+    });
+    req.on('error',close);
+    req.on('close',close);
+}
+
+async function subscribeAll() {
+    for (let i=0; i<users; i+=100) {
+        resources();
+        check(!disconnected);
+        for (const member of members.slice(i,i+100)) subscribe(member);
+        await sleep(150);
+    }
+    const end = now()+10000;
+    while (ready<users && !disconnected && now()<end) await sleep(100);
+    report({ready,disconnected,minFree});
+    check(ready===users && !disconnected);
+}
 const timings = new Map();
 const failures = {};
 let active = 0, peak = 0, errors = 0, confirmed = 0, accounts = 0;
@@ -129,9 +181,12 @@ async function run() {
     const start = now();
     await prepare();
     report({accounts,setup_seconds:+((now()-start)/1000).toFixed(2)});
+    if (streams) await subscribeAll();
     const begin = now(), planned = users*6;
+    let probe = 0;
     let cursor = 0;
     while (cursor < planned) {
+        if (now()-begin>=probe) { resources(); probe+=500; }
         const end = Math.min(planned, Math.floor((now()-begin)*rps/1000)+1);
         for (;cursor<end;cursor++) {
             const i = cursor%users, member = members[i], due = begin+cursor*1000/rps;
@@ -152,15 +207,24 @@ async function run() {
         await sleep(1);
     }
     while (active) await sleep(10);
+    const elapsed = (now()-begin)/1000;
+    if (streams) {
+        const limit = now()+5000;
+        while (notifications < users*.3 && now()<limit) await sleep(50);
+        const mismatches = members.filter(m=>m.orders!==(m.kind===0?2:0) ||
+            m.cart!==(m.kind>=1 && m.kind<=4?1:0)).length;
+        report({ready,pulse,disconnected,notifications,mismatches,minFree});
+        if (pulse!==users || disconnected || mismatches) errors++;
+    }
     const overall = stats([...timings.values()].flat());
     for (const [name,times] of timings) report({name,...stats(times)});
     const passed = !errors && overall.count===planned && confirmed===users/20 &&
         groups.size===confirmed && overall.p95<=300 && overall.p99<=1000;
     report({accounts,planned,peak,overall,errors,failures,confirmed,
-            elapsed_seconds:+((now()-begin)/1000).toFixed(3),passed});
+            elapsed_seconds:+elapsed.toFixed(3),passed});
     if (!passed) process.exitCode=1;
 }
 run().catch(e=>{
     report({error:e.code||e.message,accounts,passed:false});
     process.exitCode = 1;
-}).finally(()=>agent.destroy());
+}).finally(()=>{ subscriptions.destroy(); agent.destroy(); });

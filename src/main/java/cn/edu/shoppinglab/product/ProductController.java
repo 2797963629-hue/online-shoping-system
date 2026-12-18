@@ -29,13 +29,20 @@ public class ProductController {
         return products.search(keyword, categoryId);
     }
 
+    // 目录广播下，浏览器可一次取回当页和全站可见分类。普通翻页保持原响应。
+    public record CatalogPage(List<Product> items, long total, int page, int pageSize, List<Category> categories) {}
+
     @GetMapping("/page")
-    public ResponseEntity<ProductService.Page> page(
+    public ResponseEntity<?> page(
             @RequestParam(required=false) String keyword, @RequestParam(required=false) String categoryId,
             @RequestParam(required=false) String inStock, @RequestParam(required=false) String sort,
-            @RequestParam(required=false) String page, @RequestParam(required=false) String pageSize) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(products.page(keyword, categoryId, inStock, sort, page, pageSize));
+            @RequestParam(required=false) String page, @RequestParam(required=false) String pageSize,
+            @RequestParam(defaultValue="false") boolean includeCategories) {
+        var result = products.page(keyword, categoryId, inStock, sort, page, pageSize);
+        var response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
+        if (!includeCategories) return response.body(result);
+        return response.body(new CatalogPage(result.items(), result.total(), result.page(),
+                result.pageSize(), products.categories()));
     }
 
     @GetMapping("/categories")

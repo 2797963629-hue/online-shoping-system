@@ -119,6 +119,8 @@ def verify(port):
     assert category not in guest.check(CATEGORIES)
     admin.check(path, dict(enabled=True), "PUT")
     assert guest.check(CATEGORIES) == expected
+    combined = page(guest, keyword=key, page=2, includeCategories="true")
+    assert combined == dict(page(guest, keyword=key, page=2), categories=expected)
     compare(guest, rows, keyword=key)
     # 补货后商品应从缺货组回到有货组，分类和详情继续可查。
     seller.check(f"{GOODS}/{ids[-1]}/stock", dict(requestId=str(uuid4()), delta=1))
