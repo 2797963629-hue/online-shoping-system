@@ -63,6 +63,7 @@ function page(url,fetch,{useLive=false,header=false}={}) {
         contains(node) { return node === this || this.children.some(child => child.contains(node)); }
         matches(selector) {
             if (selector === '.shipping-form input') return this.tag === 'input' && this.parent.matches('.shipping-form');
+            if (selector === '.step input') return this.tag === 'input' && this.parent?.matches('.step');
             if (selector === 'input:not([type=checkbox])') return this.tag === 'input' && this.type !== 'checkbox';
             if (selector === 'details[open]:not(.order-events)') return this.open && !this.matches('.order-events');
             if (selector.endsWith('[open]')) return this.open && this.matches(selector.slice(0,-6));

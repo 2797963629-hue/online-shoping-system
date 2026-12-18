@@ -19,18 +19,20 @@ async function transaction(t,url,{pending=false}={}) {
         const result = await data.respond?.(path,options);
         if (result) return result;
         if (path === '/api/me') return json({userId:17,roleCode:'customer'});
+        if (path === '/api/me/conversations/unread') return json({unreadCount:4});
         if (path === '/api/me/cart') return json([item]);
         if (path === '/api/me/addresses') return json([{addressId:7,revision:1,recipient:'甲',phone:'1',location:'街道'}]);
         if (path === '/api/checkouts') return json({groupId:103,totalAmount:12,orders:[{orderId:23,payStatus:'UNPAID',orderAmount:12}]});
         if (path === '/api/me/orders?groupId=103') return json([{orderId:23,payStatus:'PAID'}]);
         throw Error('意外请求 '+path);
-    },{useLive:true});
+    },{useLive:true,header:true});
     const browser = liveBrowser(p,()=>.5);
     const sessionStorage = {
         getItem:()=>pending ? JSON.stringify({requestId:'first',items:[{productId:5,quantity:2,confirmedPrice:6}]}) : null,
         setItem(){},removeItem(){}
     };
-    const env = {document:p.document,window:p.window,location:p.location,fetch:p.context.fetch,Gogo:p.gogo,sessionStorage};
+    const env = {document:p.document,window:p.window,location:p.location,fetch:p.context.fetch,
+        Gogo:p.gogo,sessionStorage,confirm:p.context.confirm};
     for (const [name,value] of Object.entries(env)) {
         const original = Object.getOwnPropertyDescriptor(globalThis,name);
         Object.defineProperty(globalThis,name,{configurable:true,value});
@@ -94,6 +96,161 @@ test('慢库存回包不能覆盖购物车已经收到的数量变更',async t =
     assert.match(m.get('items').textContent,/18\.00/);
 });
 
+test('输入期间校验得到与当前相同的快照，退出输入后也拒绝更早的过期回包',async t => {
+    const m = await transaction(t,'/cart.html');
+    let release;
+    m.data.respond = path=>path==='/api/me/cart' &&
+        new Promise(resolve=>{ release=()=>resolve(json([{...m.data.item,quantity:1}])); });
+    m.source().change('catalog');
+    await m.tick(1520);
+    m.get('items').querySelector('.step').querySelector('input').focus();
+    m.data.respond=null;
+    m.source().change('cart');
+    await m.tick();
+    m.document.activeElement=null;
+    release();
+    await settle();
+    assert.match(m.get('items').textContent,/12\.00/);
+});
+
+for (const page of ['cart','checkout']) {
+    test(page+' 后发的慢库存请求不压住已返回的私有变更',async t => {
+        const m = await transaction(t,page==='cart' ? '/cart.html' : '/checkout.html?cart=5');
+        const replies=[];
+        m.data.respond=path=>path==='/api/me/cart' && new Promise(resolve=>replies.push(resolve));
+        m.source().change('catalog');
+        await m.tick(1360);
+        m.source().change('cart');
+        await m.tick(160);
+        assert.equal(replies.length,2);
+        replies[0](json([{...m.data.item,quantity:3}]));
+        await settle();
+        if (page==='cart') assert.match(m.get('items').textContent,/18\.00/);
+        else assert.equal(m.get('submit').disabled,true);
+        replies[1](json([{...m.data.item,quantity:3}]));
+        await settle();
+    });
+}
+
+test('结算页已经核对的新库存不会被迟到的较早响应覆盖',async t => {
+    const m = await transaction(t,'/checkout.html?cart=5');
+    let release;
+    m.data.respond=path=>path==='/api/me/cart' && new Promise(resolve=>{ release=()=>resolve(json([m.data.item])); });
+    m.source().change('catalog');
+    await m.tick(1520);
+    m.data.respond=path=>path==='/api/me/cart' && json([{...m.data.item,quantity:3}]);
+    m.source().change('cart');
+    await m.tick();
+    assert.equal(m.get('submit').disabled,true);
+    release();
+    await settle();
+    assert.equal(m.get('submit').disabled,true);
+});
+
+function badges(m) {
+    return m.document.querySelector('[data-store-header]').querySelectorAll('.cart-badge').map(b=>b.hidden);
+}
+
+test('购物车输入中恢复前台仍校验原用户，同账号保留草稿，换号清除商品、选中和角标',async t => {
+    const m = await transaction(t,'/cart.html');
+    const draft = m.get('items').querySelector('.step').querySelector('input');
+    draft.focus();
+    draft.value='7';
+    m.data.item.stockQty=9;
+    m.visible(false);
+    m.visible(true);
+    await m.tick();
+    assert.equal(m.get('items').querySelector('.step').querySelector('input'),draft);
+    assert.equal(draft.value,'7');
+    assert.deepEqual(badges(m),[false,false]);
+    m.data.respond=path=>path==='/api/me/cart' && json({},403);
+    m.visible(false);
+    m.visible(true);
+    await m.tick();
+    assert.equal(m.get('basket').hidden,true);
+    assert.equal(m.get('items').textContent,'');
+    assert.equal(m.get('sign-in').hidden,false);
+    assert.deepEqual(badges(m),[true,true]);
+    assert.equal(m.source(),undefined);
+    assert.equal(m.timers.size,0);
+});
+
+test('待确认购物车保留恢复入口，忽略库存重绘，登出后删除旧入口和角标',async t => {
+    const m = await transaction(t,'/cart.html',{pending:true});
+    assert.equal(m.get('basket').inert,true);
+    assert.equal(m.get('message').querySelector('a').href,'/checkout.html?cart=pending');
+    const before = m.calls.length;
+    m.source().change('catalog');
+    await m.tick(1520);
+    assert.equal(m.calls.length,before);
+    m.data.respond=path=>path==='/api/me/cart' && json({},401);
+    m.source().onerror();
+    await m.tick();
+    assert.equal(m.get('basket').hidden,true);
+    assert.equal(m.get('items').textContent,'');
+    assert.equal(m.get('message').querySelector('a'),null);
+    assert.equal(m.get('sign-in').hidden,false);
+    assert.deepEqual(badges(m),[true,true]);
+    assert.equal(m.source(),undefined);
+    assert.equal(m.timers.size,0);
+});
+
+test('正在提交的结算恢复时校验原账号，换号清空地址、商品和角标，迟到的回执不能重新展示',async t => {
+    const m = await transaction(t,'/checkout.html?cart=5');
+    let release;
+    m.data.respond=path=>path==='/api/checkouts' &&
+        new Promise(resolve=>{ release=()=>resolve(json({groupId:103,orders:[{orderId:23,payStatus:'UNPAID',orderAmount:12}]})); });
+    const buying = m.get('submit').click();
+    await settle();
+    m.visible(false);
+    m.data.respond=path=>path==='/api/me/cart' && json({},403);
+    m.visible(true);
+    await m.tick();
+    assert.equal(m.get('sign-in').hidden,false);
+    assert.equal(m.get('address-list').textContent,'');
+    assert.equal(m.get('items').textContent,'');
+    assert.deepEqual(badges(m),[true,true]);
+    assert.equal(m.source(),undefined);
+    release();
+    await buying;
+    assert.equal(m.get('success').hidden,true);
+    assert.equal(m.get('receipt').textContent,'');
+});
+
+for (const delayed of ['DELETE','GET']) {
+    test('换号后地址删除流程的迟到 '+delayed+' 不能重新读取或显示旧地址',async t => {
+        const m = await transaction(t,'/checkout.html?cart=5');
+        let release;
+        const old = [{addressId:8,revision:2,recipient:'原顾客',phone:'123',location:'原地址'}];
+        m.data.respond = (path,options)=>{
+            if (path==='/api/me/cart') return json({},403);
+            if (path==='/api/me/addresses/7?revision=1' && options.method==='DELETE') {
+                if (delayed==='DELETE') return new Promise(resolve=>{ release=()=>resolve(json(null,204)); });
+                return json(null,204);
+            }
+            if (path==='/api/me/addresses') {
+                if (delayed==='GET') return new Promise(resolve=>{ release=()=>resolve(json(old)); });
+                return json(old);
+            }
+        };
+        m.get('address-list').querySelectorAll('button').find(b=>b.textContent==='删除').click();
+        await settle();
+        assert.equal(m.calls.at(-1).options.method,delayed);
+        assert.equal(m.calls.at(-1).options.headers['X-Expected-User'],'17');
+        m.visible(false);
+        m.visible(true);
+        await m.tick();
+        assert.equal(m.get('sign-in').hidden,false);
+        assert.equal(m.get('address-list').textContent,'');
+        const before = m.calls.length;
+        release();
+        await settle();
+        assert.equal(m.calls.length,before);
+        assert.equal(m.get('address-list').textContent,'');
+        assert.equal(m.get('book').hidden,true);
+    });
+}
+
 test('结算单流发现库存不足会阻止提交，付款回执继续收订单通知且忽略目录',async t => {
     const m = await transaction(t,'/checkout.html?cart=5');
     m.data.item.stockQty=1;
@@ -133,4 +290,20 @@ test('待确认结算只接收原账号的流，目录变更不触发回读或�
     assert.equal(m.source(),undefined);
     assert.equal(m.get('pending').hidden,true);
     assert.equal(m.get('sign-in').hidden,false);
+});
+
+test('查询待确认结算时身份失效，迟到的购物车回包不能恢复旧角标',async t => {
+    const m = await transaction(t,'/checkout.html?cart=pending',{pending:true});
+    let release;
+    m.data.respond=path=>{
+        if (path==='/api/me/cart') return new Promise(resolve=>{ release=()=>resolve(json([m.data.item])); });
+        if (path==='/api/checkouts/first') return json({},401);
+    };
+    m.source().change('cart');
+    await m.tick();
+    await m.get('lookup').click();
+    assert.equal(m.get('sign-in').hidden,false);
+    release();
+    await settle();
+    assert.deepEqual(badges(m),[true,true]);
 });

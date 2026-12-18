@@ -2,10 +2,26 @@ import {$, el, api, customer, feedback} from '../common/request.js?v=20261218073
 import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612180731';
 
 let items = [], busy = false, revision = 0;
+let cartStream, expired = false, reads = 0, applied = 0;
 const emptyMessage = '购物车是空的，去商品目录挑选喜欢的商品吧。';
 const selected = new Set();
 const orderable = p => p.available && p.quantity <= p.stockQty;
 const selectedItems = () => items.filter(p => selected.has(p.productId) && orderable(p));
+
+function expire(error) {
+    expired = true;
+    ++revision;
+    cartStream?.stop();
+    items = [];
+    selected.clear();
+    $('items').replaceChildren();
+    $('basket').hidden = true;
+    Gogo.count();
+    Gogo.storeAccount(null);
+    update();
+    feedback(error);
+    $('sign-in').hidden = false;
+}
 
 function update() {
     const chosen = selectedItems();
@@ -20,7 +36,7 @@ function update() {
 }
 
 async function change(p, quantity) {
-    if (busy) return;
+    if (busy || expired) return;
     ++revision;
     busy = true;
     $('basket').inert = true;
@@ -28,11 +44,17 @@ async function change(p, quantity) {
         const path = 'me/cart/' + p.productId;
         if (quantity === 0) await api(path + '?quantity=' + p.quantity, 'DELETE');
         else await api(path,'PUT',{quantity, previous:p.quantity});
+        if (expired) return;
         $('message').textContent = '';
         await load();
     } catch (error) {
+        if (expired) return;
+        if ([401,403].includes(error.status)) return expire(error);
         feedback(error);
-        try { await load(); } catch { $('basket').hidden = true; }
+        try { await load(); } catch (reloadError) {
+            if ([401,403].includes(reloadError.status)) expire(reloadError);
+            else $('basket').hidden = true;
+        }
     } finally {
         busy = false;
         $('basket').inert = false;
@@ -82,14 +104,16 @@ function row(p) {
 }
 
 async function load(silent = false) {
-    const editing = () => busy || $('basket').inert || document.activeElement?.matches('.step input');
-    if (silent && editing()) return false;
-    // 私有变化与公开库存可以并发重读，较早返回的快照不能覆盖新请求。
-    const version = ++revision;
+    // 新请求尚未返回时可以应用先到的结果。只有新操作或已落地的新快照能使它失效。
+    const version = revision, request = ++reads;
     const latest = await api('me/cart');
-    if (version !== revision) return;
-    if (silent && editing()) return false;
-    if (silent && JSON.stringify(latest) === JSON.stringify(items)) return;
+    if (version !== revision || request < applied) return;
+    // 输入时仍校验身份，只暂停重绘。
+    const unchanged = silent && JSON.stringify(latest) === JSON.stringify(items);
+    if (silent && !unchanged && (busy || $('basket').inert || document.activeElement?.matches('.step input')))
+        return false;
+    applied = request;
+    if (unchanged) return;
     items = latest;
     const valid = new Set(items.filter(orderable).map(p => p.productId));
     for (const id of selected) if (!valid.has(id)) selected.delete(id);
@@ -124,25 +148,26 @@ $('pay').onclick = () => {
 
 customer().then(async user => {
     await load();
-    if (sessionStorage.getItem('shopping.pending.' + user + '.cart')) {
+    const pending = sessionStorage.getItem('shopping.pending.' + user + '.cart');
+    if (pending) {
         $('message').textContent = '上次购物车结算尚未确认。';
         const resume = el('a', '查看上次结算', 'back');
         resume.href = '/checkout.html?cart=pending';
         $('message').append(resume);
         $('basket').inert = true;
-        return;
     }
-    const cartStream = Gogo.live('storefront',async topics => {
+    cartStream = Gogo.live('storefront',async topics => {
         if (!topics.has('cart') && !topics.has('catalog') && !topics.has('*')) return;
-        try { return await load(true); }
+        try {
+            if (pending) {
+                if (topics.has('*') || topics.has('cart')) await api('me/cart');
+                return;
+            }
+            return await load(true);
+        }
         catch (error) {
             if (![401,403].includes(error.status)) throw error;
-            cartStream.stop();
-            ++revision;
-            $('basket').hidden = true;
-            Gogo.count();
-            feedback(error);
-            $('sign-in').hidden = false;
+            expire(error);
         }
     },{userId:user});
 }).catch(feedback);

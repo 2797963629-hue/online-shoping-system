@@ -7,7 +7,7 @@ const dialog = byId('dialog');
 const only = byId('in-stock');
 const sort = byId('sort');
 const params = new URLSearchParams(location.search);
-const busy = new Set();
+let busy = new Set();
 const pageSize = 24;
 const pageInput = byId('page-input');
 const pageNote = byId('page-note');
@@ -20,6 +20,7 @@ let categoryId = params.get('categoryId') || '';
 let keyword = params.get('keyword')?.trim() || '';
 let rows = [], categories, activeRequest, detailRequest, toastTimer;
 let identity, user, identityToken = 0, cartQuantities, detail, latestCart, catalogStream;
+let identityRetry, identityFailures = 0;
 const limitMessage = '已达库存上限，请到购物车查看';
 const currency = new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 search.value = keyword;
@@ -82,6 +83,7 @@ function subscribeCustomer(userId) {
 
 // 浏览公开商品不依赖登录。账号切换后重新同步角标和店主身份。
 function refreshIdentity() {
+    clearTimeout(identityRetry);
     const token = ++identityToken;
     byId('toast').hidden = true;
     const status = byId('detail-status');
@@ -91,9 +93,16 @@ function refreshIdentity() {
         try { account = await read('/api/me'); }
         catch (error) { account = error.status === 401 ? null : undefined; }
         if (token !== identityToken) return;
+        // 401 是已确认的访客。临时故障先开放目录，再错峰重试，直至确认当前身份。
+        if (account !== undefined) identityFailures = 0;
+        else if (!away && !document.hidden && navigator.onLine) {
+            const delay = Math.min(30000,1000 * 2 ** identityFailures++);
+            identityRetry = setTimeout(refreshIdentity,delay + Math.floor(Math.random() * delay));
+        }
         if (account?.userId !== user?.userId || account?.roleCode !== user?.roleCode) {
             catalogStream?.stop();
             catalogStream = null;
+            if (user) busy = new Set();
             cartQuantities = null;
             Gogo.count();
         }
@@ -178,10 +187,12 @@ async function purchase(p, direct) {
     const id = String(p.productId);
     if (busy.has(id)) return;
     ++purchaseVersion;
-    busy.add(id);
+    // 旧账号的请求可能跨越换号，结束时只释放自己的占用。
+    const purchases = busy;
+    purchases.add(id);
     updateButtons();
     let expected = user?.userId;
-    const switched = () => expected !== user?.userId;
+    const switched = () => purchases !== busy || expected !== user?.userId;
     try {
         await identity;
         if (expected && switched()) return feedback(id,'登录状态已变化，请重新确认。');
@@ -227,7 +238,7 @@ async function purchase(p, direct) {
         }
         feedback(id,'未收到加购结果，请先查看购物车，避免重复添加。');
     } finally {
-        busy.delete(id);
+        purchases.delete(id);
         updateButtons();
     }
 }
@@ -574,6 +585,7 @@ async function syncCatalog(topics) {
 // 标签隐藏期间其他窗口可能换号，恢复时先读身份，避免旧订阅抢先重连。
 function suspendCatalog() {
     ++identityToken;
+    clearTimeout(identityRetry);
     catalogStream?.stop();
     catalogStream = null;
 }
@@ -594,6 +606,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('online', () => {
     if (!away && !document.hidden && user === undefined) refreshIdentity();
 });
+window.addEventListener('offline', () => clearTimeout(identityRetry));
 // 身份确认后只建一条连接。身份查询慢时，公开首屏仍可先行显示。
 refreshIdentity();
 if (!navigator.onLine) syncCatalog();

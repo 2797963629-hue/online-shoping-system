@@ -2,9 +2,17 @@ import {$, el, api, feedback} from '../common/request.js?v=202612180731';
 
 export async function addressBook(choosing=false) {
     const form = $('address-form');
-    let editing, selected, snapshot, busy = false, version = 0;
+    let editing, selected, snapshot, busy = false, version = 0, disposed = false;
     const status = $('address-status');
+    // 结算身份已失效时，作废在途的变更和回读，不再启动后续请求或恢复地址列表。
+    function dispose() {
+        disposed = true;
+        editing = selected = snapshot = null;
+        form.hidden = true;
+        status.textContent = '';
+    }
     function open(value) {
+        if (disposed) return;
         form.reset();
         status.textContent = '';
         editing = value;
@@ -15,22 +23,25 @@ export async function addressBook(choosing=false) {
     }
 
     async function change(action, preferred) {
-        if (busy) return;
+        if (busy || disposed) return;
         ++version;
         $('book').inert = busy = true;
         try {
             await action();
+            if (disposed) return;
             form.hidden = true;
             await load(preferred);
         } catch (error) {
-            status.textContent = error.network ? '网络异常，请刷新核对地址。' : error.message;
-        } finally { $('book').inert = busy = false; }
+            if (!disposed) status.textContent = error.network ? '网络异常，请刷新核对地址。' : error.message;
+        } finally { if (!disposed) $('book').inert = busy = false; }
     }
 
     async function load(preferred, silent = false) {
+        if (disposed) return;
         const current = version;
         if (silent && busy) return false;
         const entries = await api('me/addresses');
+        if (disposed) return;
         if (silent && (current !== version || busy || $('book').inert)) return false;
         if (silent && ($('book').hidden || !form.hidden)) return;
         const signature = JSON.stringify(entries);
@@ -76,7 +87,7 @@ export async function addressBook(choosing=false) {
     $('cancel-address').onclick = async () => {
         form.hidden = true;
         status.textContent = '';
-        try { await load(null,true); } catch (error) { feedback(error); }
+        try { await load(null,true); } catch (error) { if (!disposed) feedback(error); }
     };
     form.onsubmit = event => {
         event.preventDefault();
@@ -93,5 +104,5 @@ export async function addressBook(choosing=false) {
         }
         return selected;
     }
-    return {selection,sync:() => load(null,true)};
+    return {selection,sync:() => load(null,true),dispose};
 }

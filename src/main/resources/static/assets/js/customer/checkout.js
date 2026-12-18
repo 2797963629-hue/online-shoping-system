@@ -6,7 +6,25 @@ const params = new URLSearchParams(location.search);
 const cart = params.has('cart');
 const id = params.get('productId');
 let user, storageKey, pending, book, items, busy = false;
-let confirmedGroup, blocked = false, stockVersion = 0;
+let confirmedGroup, blocked = false, stockVersion = 0, stockReads = 0, appliedStock = 0;
+let updates, expired = false;
+
+function expire(error) {
+    expired = true;
+    ++stockVersion;
+    updates?.stop();
+    book?.dispose();
+    Gogo.count();
+    Gogo.storeAccount(null);
+    // 仅清理本页内容，保留原账号独立的待确认请求号，便于重新登录后核对。
+    $('book').hidden = $('confirm').hidden = $('success').hidden = $('pending').hidden = true;
+    $('address-form').reset();
+    for (const id of ['address-list','items','chosen','total','pending-info','receipt','result-title'])
+        $(id).replaceChildren();
+    $('pay-group').removeAttribute('href');
+    $('sign-in').hidden = false;
+    feedback(error);
+}
 
 function render() {
     const shops = groupByShop(items);
@@ -57,13 +75,14 @@ function render() {
 // 只刷新库存，不能把新价格、其他标签页的购物车数量悄悄写进已经核对的订单。
 async function checkStock() {
     if (busy || pending || $('confirm').hidden) return;
-    const version = ++stockVersion;
+    const version = stockVersion, request = ++stockReads;
     const fresh = cart ? await api('me/cart') :
         await api('/products/' + id).then(p => [p]).catch(error => {
             if (error.status !== 404) throw error;
             return [];
         });
-    if (version !== stockVersion || busy || pending || $('confirm').hidden) return;
+    if (version !== stockVersion || request < appliedStock || busy || pending || $('confirm').hidden) return;
+    appliedStock = request;
     if (cart) Gogo.count(fresh);
     const products = new Map(fresh.map(p => [p.productId,p]));
     blocked = false;
@@ -86,14 +105,19 @@ async function checkStock() {
 }
 
 async function syncCheckout(topics) {
-    if (busy) return false;
+    if (busy) {
+        if (topics.has('*')) await api('me/cart');
+        return false;
+    }
     if ((topics.has('*') || topics.has('cart')) && (!cart || pending || confirmedGroup)) {
-        Gogo.count(await api('me/cart'));
+        const latest = await api('me/cart');
+        if (expired) return;
+        Gogo.count(latest);
     }
     if (confirmedGroup) {
         if (!topics.has('*') && !topics.has('orders')) return;
         const orders = await api('me/orders?groupId=' + confirmedGroup);
-        if (orders.length) showPayment(orders[0].payStatus);
+        if (!expired && orders.length) showPayment(orders[0].payStatus);
     } else if (!pending && !$('confirm').hidden) {
         if (topics.has('*') || topics.has('catalog') || (cart && topics.has('cart'))) await checkStock();
         if (topics.has('profile') || topics.has('*')) return book.sync();
@@ -156,7 +180,8 @@ function complete(result) {
 }
 
 async function submit(lookup) {
-    if (busy) return;
+    if (busy || expired) return;
+    ++stockVersion;
     busy = true;
     $('leave').hidden = true;
     $('book').inert = $('confirm').inert = $('pending').inert = true;
@@ -171,8 +196,11 @@ async function submit(lookup) {
         }
         const result = lookup ? await api('checkouts/' + pending.requestId)
                               : await api(cart ? 'checkouts' : 'orders','POST',pending);
+        if (expired) return;
         complete(result.orders ? result : {groupId:result.groupId,orders:[result]});
     } catch (error) {
+        if (expired) return;
+        if ([401,403].includes(error.status)) return expire(error);
         if (!pending) { feedback(error); return; }
         if (!lookup && [400,409].includes(error.status)) {
             sessionStorage.removeItem(storageKey);
@@ -189,7 +217,7 @@ async function submit(lookup) {
             waiting('暂未查到订单，可能仍在处理中。可稍后再查，或重新提交购买。');
             $('leave').hidden = false;
         } else {
-            waiting([401,403].includes(error.status) ? error.message : '未收到下单结果，请先查询，避免重复购买。');
+            waiting('未收到下单结果，请先查询，避免重复购买。');
         }
     } finally {
         busy = false;
@@ -206,16 +234,11 @@ async function load() {
     pending = JSON.parse(sessionStorage.getItem(storageKey));
     if (pending) waiting('上次购买尚未确认，请先查询订单。');
     else await prepare();
-    const updates = Gogo.live('storefront',async topics => {
+    updates = Gogo.live('storefront',async topics => {
         try { return await syncCheckout(topics); }
         catch (error) {
             if (![401,403].includes(error.status)) throw error;
-            updates.stop();
-            ++stockVersion;
-            Gogo.count();
-            $('book').hidden = $('confirm').hidden = $('success').hidden = $('pending').hidden = true;
-            $('sign-in').hidden = false;
-            feedback(error);
+            expire(error);
         }
     },{userId:user});
 }
