@@ -49,15 +49,26 @@ function titleCell(name, id) {
     return cell;
 }
 
-const liveDesk = DeskLive.connect('admin',$('platform'),() => saving || $('detail').open || $('decision').open);
-const request = liveDesk.track(async (path, method = 'GET', data) => {
+let accessLost = false, identifying;
+const liveDesk = DeskLive.connect('admin',$('platform'),() => saving || $('detail').open || $('decision').open,() => {
+    // 未读角标、业务接口和监控请求都可能先发现账号已切换。
+    accessLost = true;
+    ++sequence;
+    identifying?.abort();
+    dashboard = null;
+    operations.leave();
+});
+const operations = createOperations($('operations'),liveDesk);
+const request = liveDesk.track(async (path, method = 'GET', data, signal) => {
+    const started = sequence;
     const response = await fetch(path === 'identity' ? '/api/me' : '/api/admin/' + path, {
         method, cache:'no-store', headers:{...liveDesk.headers(),...(data ? {'Content-Type':'application/json'} : {})},
-        body:JSON.stringify(data)
+        body:JSON.stringify(data),signal
     });
+    signal?.throwIfAborted();
     if ([401,403].includes(response.status)) {
-        liveDesk.deny(response.status);
-        dashboard = null;
+        // 旧页面的读取结果不能终止新页面已经核实的会话。写操作仍须立即处理失效。
+        if (method !== 'GET' || started === sequence) liveDesk.deny(response.status);
         throw new Error('请使用平台管理员账号登录。');
     }
     if (!response.ok) {
@@ -66,6 +77,21 @@ const request = liveDesk.track(async (path, method = 'GET', data) => {
     }
     if (method === 'GET') return response.json();
 });
+
+async function monitorIdentity() {
+    const check = identifying = new AbortController();
+    const timeout = setTimeout(() => check.abort(),15000);
+    $('message').textContent = '正在核对管理员身份…';
+    try {
+        const cancelled = new Promise((_,reject) => {
+            check.signal.addEventListener('abort',() => reject(check.signal.reason),{once:true});
+        });
+        return await Promise.race([request('identity','GET',undefined,check.signal),cancelled]);
+    } finally {
+        clearTimeout(timeout);
+        if (identifying === check) identifying = null;
+    }
+}
 
 // 链接携带筛选和页码，从店铺进入商品监管后可用浏览器后退回到原列表。
 function go(tab, filters={}, replace=false) {
@@ -421,7 +447,7 @@ function selectCases(tab,params,rows) {
     return rows;
 }
 
-const holders = {overview:'overview',shops:'shop-list',products:'product-list',logs:'log-list',
+const holders = {overview:'overview',operations:'operations',shops:'shop-list',products:'product-list',logs:'log-list',
     applications:'applications',categories:'category-list',disputes:'disputes',statistics:'statistics',messages:'messages'};
 
 function activeView() {
@@ -471,10 +497,13 @@ function renderContent(view,data,live,disputes) {
 }
 
 async function render(refresh=false, message='') {
+    if (accessLost) return;
+    identifying?.abort();
     liveDesk.invalidate();
     const current = ++sequence;
     const view = activeView();
     const {tab,params,holder,path} = view;
+    if (tab !== 'operations') operations.leave();
     $('message').textContent = '';
     $('detail').close();
     $('decision').close();
@@ -482,10 +511,19 @@ async function render(refresh=false, message='') {
     inboxView = null;
     if (tab !== 'messages') liveDesk.leaveMessages();
     if (tab === 'messages' && dashboard) return liveDesk.openMessages();
+    if (tab === 'operations' && !$('platform').hidden) return operations.enter();
     DeskLive.forget(holder);
     holder.replaceChildren(el('p','正在读取…','empty'));
     try {
-        if (refresh || !dashboard) {
+        if (tab === 'operations') {
+            // 直达监控只需绑定当前管理员，无需读取店铺和顾客申请列表。
+            const identity = await monitorIdentity();
+            if (sequence !== current) return;
+            if (identity.roleCode !== 'admin') return liveDesk.deny(403);
+            liveDesk.identify(identity.userId);
+            Desk.account(identity);
+            $('message').textContent = '';
+        } else if (refresh || !dashboard) {
             const [data,identity] = await Promise.all([request('platform'),!dashboard && request('identity')]);
             if (sequence !== current) return;
             if (identity) {
@@ -497,6 +535,7 @@ async function render(refresh=false, message='') {
         $('login').hidden = true;
         $('platform').hidden = false;
         $('account-menu').hidden = false;
+        if (tab === 'operations') return operations.enter();
         if (tab === 'messages') return liveDesk.openMessages();
         fillFilters(tab,params);
         const data = path && await request(path);
@@ -506,6 +545,11 @@ async function render(refresh=false, message='') {
     } catch (error) {
         if (sequence !== current) return;
         holder.replaceChildren();
+        if (tab === 'operations') {
+            const text = error.name === 'AbortError' ? '核对管理员身份超时。' : '无法核对管理员身份。';
+            $('message').replaceChildren(text + '　',button('重试',() => render(true),'action'));
+            return;
+        }
         $('message').textContent = message + (error instanceof TypeError ? '连接中断，请刷新。' : error.message);
     }
 }
@@ -564,7 +608,7 @@ for (const link of document.querySelectorAll('.work-tabs a')) {
         go(link.hash.slice(1));
     };
 }
-$('refresh').onclick = () => render(true);
+$('refresh').onclick = () => route()[0] === 'operations' ? operations.refresh() : render(true);
 window.addEventListener('hashchange', () => {
     window.scrollTo(0,0);
     render(true);
@@ -572,6 +616,7 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('pageshow', () => render(true));
 window.addEventListener('pagehide', () => {
     ++sequence;
+    identifying?.abort();
     dashboard = null;
     $('detail').close();
     $('decision').close();

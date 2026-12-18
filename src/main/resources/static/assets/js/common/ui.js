@@ -12,7 +12,7 @@ const Gogo = (() => {
         svg.setAttribute('class','icon');
         svg.setAttribute('aria-hidden','true');
         const use = document.createElementNS(ns, 'use');
-        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612180731#' + name);
+        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612180801#' + name);
         svg.append(use);
         return svg;
     }
@@ -314,7 +314,7 @@ const Gogo = (() => {
     }
     for (const brand of document.querySelectorAll('.brand')) {
         brand.setAttribute('aria-label','购go，返回商城');
-        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612180731" alt=""><span>购</span><i>go</i>';
+        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612180801" alt=""><span>购</span><i>go</i>';
     }
     for (const place of document.querySelectorAll('[data-icon]')) place.prepend(icon(place.dataset.icon));
     return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,storeAccount,unread};

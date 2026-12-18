@@ -4,21 +4,23 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>平台总览 · 购go</title>
-    <link rel="icon" href="/assets/images/brand/bag.svg?v=202612180731" type="image/svg+xml">
-    <link rel="stylesheet" href="/assets/css/common.css?v=202612180731">
-    <script src="/assets/js/common/ui.js?v=202612180731" defer></script>
-    <link rel="stylesheet" href="/assets/css/product.css?v=202612180731">
-    <link rel="stylesheet" href="/assets/css/account.css?v=202612180731">
-    <link rel="stylesheet" href="/assets/css/admin.css?v=202612180731">
-    <link rel="stylesheet" href="/assets/css/after-sale.css?v=202612180731">
-    <link rel="stylesheet" href="/assets/css/desk.css?v=202612180731">
-    <link rel="stylesheet" href="/assets/css/inbox.css?v=202612180731">
-    <script src="/assets/js/common/inbox.js?v=202612180731" defer></script>
-    <script src="/assets/js/common/desk.js?v=202612180731" defer></script>
-    <script src="/assets/js/common/desk-live.js?v=202612180731" defer></script>
-    <script src="/assets/js/common/after-sale.js?v=202612180731" defer></script>
-    <script src="/assets/js/common/product-status.js?v=202612180731" defer></script>
-    <script src="/assets/js/admin/admin-dashboard.js?v=202612180731" defer></script>
+    <link rel="icon" href="/assets/images/brand/bag.svg?v=202612180801" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/css/common.css?v=202612180801">
+    <script src="/assets/js/common/ui.js?v=202612180801" defer></script>
+    <link rel="stylesheet" href="/assets/css/product.css?v=202612180801">
+    <link rel="stylesheet" href="/assets/css/account.css?v=202612180801">
+    <link rel="stylesheet" href="/assets/css/admin.css?v=202612180801">
+    <link rel="stylesheet" href="/assets/css/after-sale.css?v=202612180801">
+    <link rel="stylesheet" href="/assets/css/desk.css?v=202612180801">
+    <link rel="stylesheet" href="/assets/css/inbox.css?v=202612180801">
+    <link rel="stylesheet" href="/assets/css/operations.css?v=202612180801">
+    <script src="/assets/js/common/inbox.js?v=202612180801" defer></script>
+    <script src="/assets/js/common/desk.js?v=202612180801" defer></script>
+    <script src="/assets/js/common/desk-live.js?v=202612180801" defer></script>
+    <script src="/assets/js/common/after-sale.js?v=202612180801" defer></script>
+    <script src="/assets/js/common/product-status.js?v=202612180801" defer></script>
+    <script src="/assets/js/admin/operations.js?v=202612180801" defer></script>
+    <script src="/assets/js/admin/admin-dashboard.js?v=202612180801" defer></script>
 </head>
 <body class="desk admin-desk">
 <header class="desk-head">
@@ -55,6 +57,7 @@
             <a href="#disputes" data-icon="disputes">售后争议</a>
             <a href="#statistics" data-icon="statistics">销售统计</a>
             <a href="#logs" data-icon="logs">操作日志</a>
+            <a href="#operations" data-icon="pulse">运行监控</a>
             <button data-logout data-icon="logout">退出登录</button>
         </nav>
         <div class="desk-title">
@@ -63,6 +66,7 @@
         </div>
         <section id="messages" data-tab hidden aria-label="客服管理"></section>
         <section id="overview" data-tab hidden aria-label="平台总览"></section>
+        <section id="operations" data-tab hidden aria-label="运行监控"></section>
         <section id="applications" data-tab hidden></section>
         <section id="shops" data-tab hidden>
             <form class="filters" id="shop-filter" role="search" aria-label="查找店铺">

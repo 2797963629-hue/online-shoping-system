@@ -1,0 +1,92 @@
+/* 运行监控沿用工作台的间距、状态色和图标，局部布局不影响业务列表。 */
+.desk .workspace #operations[data-tab] {
+    display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);padding:0;
+    background:transparent;border:0;font-size:var(--unit);font-variant-numeric:tabular-nums
+}
+.ops-meta,.ops-label,.ops-state {display:flex;align-items:center}
+.ops-meta {flex-wrap:wrap;gap:8px 1.1em;margin-inline:.65vw;color:var(--soft-ink);font-size:.91em}
+.ops-auto {margin-left:auto}
+.ops-state {
+    gap:.55em;color:#246337;background:#e4f2e8;border-radius:2em;padding:.34em .85em;
+    font-size:1em;font-weight:600
+}
+.ops-state::before {content:"";width:.57em;height:.57em;border-radius:50%;background:currentColor}
+#operations[data-state="warn"] .ops-state {color:#a5300c;background:#ffe5da}
+#operations[data-state="partial"] .ops-state {color:#775012;background:#ffedcb}
+#operations[data-state="stale"] .ops-state {color:#a32318;background:#ffdfda}
+.ops-panel,.ops-empty,.ops-alerts {background:white;border:1px solid var(--rule);border-radius:clamp(12px,1.04vw,19px);min-width:0}
+.ops-empty {margin:0;text-align:center;color:var(--soft-ink);padding:3em 1em}
+#operations[data-state="stale"] .ops-empty {color:var(--hot)}
+.ops-alerts {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26em),1fr));
+    margin:0;padding:.8em 1.1em;gap:.5em 1.25em;list-style:none;
+    color:#8f3416;background:#fff5ec;border-color:#f8d7bd;font-size:.92em
+}
+.ops-alert {display:flex;align-items:baseline;gap:.55em}
+.ops-alert::before {content:"";width:.45em;height:.45em;flex:none;border-radius:50%;background:var(--accent)}
+.ops-panel {padding:var(--pad) calc(var(--pad) * 1.25)}
+.ops-panel h2 {font-size:1.22em;margin:0 0 .8em}
+.ops-metrics,.ops-pair,.ops-facts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.ops-metrics {grid-template-columns:repeat(4,minmax(0,1fr))}
+.ops-metric {min-width:0;padding:0 1.6vw;border-left:1px solid var(--rule)}
+.ops-metric:first-child {border-left:0;padding-left:0}
+.ops-metric:last-child {padding-right:0}
+.ops-label {justify-content:space-between;gap:6px;flex-wrap:wrap}
+.ops-label .disc {width:2.16em}
+.ops-label .disc .icon {width:1.32em;height:1.32em}
+.ops-metric>strong {display:block;line-height:1.26;margin:.12em 0;font-size:1.92em;letter-spacing:-.02em}
+.ops-metric small {font-weight:400;font-size:.48em;margin-left:.5em;color:var(--soft-ink)}
+.ops-note {font-size:.87em;color:var(--soft-ink)}
+.ops-pair {gap:var(--gap)}
+.ops-pair h2 {border-bottom:1px solid var(--rule);padding-bottom:.68em}
+.ops-meter + .ops-meter {margin-top:1em}
+.ops-meter strong {font-size:.97em;font-weight:600}
+.ops-meter progress {
+    display:block;appearance:none;width:100%;height:.55em;margin:.6em 0 .3em;
+    background:#f1efed;color:var(--orange);border:0;border-radius:1em;overflow:hidden
+}
+.ops-meter progress::-webkit-progress-bar {background:#f1efed}
+.ops-meter progress::-webkit-progress-value {background:var(--gradient);border-radius:1em}
+.ops-meter progress::-moz-progress-bar {background:var(--gradient);border-radius:1em}
+.ops-facts {margin:0;gap:1em}
+.ops-facts :is(dt,dd) {padding:0;border:0}
+.ops-facts dt {font-size:.94em}
+.ops-facts dd {font-size:1.25em;margin-top:.26em;font-weight:600;line-height:1.34}
+.ops-warn>strong,.ops-warn dd {color:var(--hot)}
+.ops-scope {margin:0 .65vw}
+@media (prefers-reduced-motion:no-preference) {
+    .admin-desk:has(#operations[aria-busy="true"]) #refresh .icon {animation:ops-spin 1.1s linear infinite}
+    @keyframes ops-spin {to {transform:rotate(360deg)}}
+}
+@media (max-width:960px) {
+    .ops-pair {grid-template-columns:minmax(0,1fr)}
+    .ops-metrics {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:1.4em}
+    .ops-metric {padding:0 1em}
+    .ops-metric:nth-child(odd) {padding-left:0;border-left:0}
+    .ops-metric:nth-child(even) {padding-right:0}
+    .ops-auto {margin:0}
+}
+@media (max-width:720px) {
+    .admin-desk:has(#operations:not([hidden])) .workspace {margin-left:0}
+    .admin-desk:has(#operations:not([hidden])) .work-tabs {
+        position:static;flex-direction:row;width:auto;padding:.5em;gap:.3em;
+        border-radius:10px;justify-content:flex-start;font-size:14px
+    }
+    .admin-desk:has(#operations:not([hidden])) .work-tabs a:not(.brand) {min-height:38px;padding:.5em;gap:.4em}
+    .admin-desk:has(#operations:not([hidden])) .work-tabs button {display:none}
+    .admin-desk:has(#operations:not([hidden])) .desk-head {flex-wrap:wrap;padding-block:8px}
+    .admin-desk:has(#operations:not([hidden])) .desk-head>strong {display:none}
+    .admin-desk:has(#operations:not([hidden])) #account-menu {margin-left:auto}
+    .admin-desk:has(#operations:not([hidden])) .desk-title {flex-wrap:wrap}
+    .ops-meta {gap:6px 12px}
+    .ops-panel {padding:14px}
+    .ops-metric>strong {font-size:1.6em}
+}
+@media (max-width:425px) {
+    .admin-desk:has(#operations:not([hidden])) #account-menu .disc {display:none}
+    .admin-desk:has(#operations:not([hidden])) .brand {font-size:24px}
+    .ops-metric .disc {display:none}
+    .ops-facts dd {font-size:1.1em}
+    .ops-meter .ops-label {display:grid}
+    .ops-auto {width:100%}
+}

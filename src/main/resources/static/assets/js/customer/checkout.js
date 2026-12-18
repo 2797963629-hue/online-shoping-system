@@ -1,6 +1,6 @@
-import {$, el, api, customer, feedback} from '../common/request.js?v=202612180731';
-import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612180731';
-import {addressBook} from './addresses.js?v=202612180731';
+import {$, el, api, customer, feedback} from '../common/request.js?v=202612180801';
+import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612180801';
+import {addressBook} from './addresses.js?v=202612180801';
 
 const params = new URLSearchParams(location.search);
 const cart = params.has('cart');

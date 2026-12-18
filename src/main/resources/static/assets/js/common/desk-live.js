@@ -43,7 +43,7 @@ const DeskLive = (() => {
         if (!done) return false;
     }
 
-    function connect(scope, root, saving) {
+    function connect(scope, root, saving, onDenied) {
         let revision = 0, pending = 0, account, stream, denied = false;
         let mail, mailListener, mailGeneration = 0;
         function invalidate() { ++revision; }
@@ -63,6 +63,7 @@ const DeskLive = (() => {
             leaveMessages();
             Desk.unread(0);
             root.hidden = true;
+            onDenied?.();
             for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
             Desk.authError(status);
             document.getElementById('message').textContent = '登录状态已变化，请重新登录。';
