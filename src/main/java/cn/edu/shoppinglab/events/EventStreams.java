@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Component
-class EventStreams implements HttpSessionListener {
+public class EventStreams implements HttpSessionListener {
     private final Map<Audience, Set<Connection>> recipients = new ConcurrentHashMap<>();
     private final Map<String, Set<Connection>> sessions = new ConcurrentHashMap<>();
     private final AtomicInteger sequence = new AtomicInteger();
@@ -31,6 +31,11 @@ class EventStreams implements HttpSessionListener {
     private final List<Set<Connection>> heartbeats = IntStream.range(0, 15)
             .<Set<Connection>>mapToObj(i -> ConcurrentHashMap.newKeySet()).toList();
     private int nextCatalog, nextHeartbeat;
+
+    // 组合订阅会同时登记在目录和私有索引中，但每个连接只加入一个心跳组。
+    public int activeStreams() {
+        return heartbeats.stream().mapToInt(Set::size).sum();
+    }
 
     private static final class CatalogGroup {
         final Set<Connection> clients = ConcurrentHashMap.newKeySet();

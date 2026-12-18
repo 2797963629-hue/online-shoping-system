@@ -80,6 +80,19 @@ class EventStreamsTest {
     }
 
     @Test
+    void countIncludesGuestsAndCountsEachCombinedConnectionOnlyOnce() throws Exception {
+        var session = new MockHttpSession();
+        open(Audience.CATALOG, null);
+        storefront(session, "7");
+        storefront(session, "7");
+        open(Audience.merchant(7), session);
+        assertEquals(4, streams.activeStreams());
+        streams.sessionDestroyed(new HttpSessionEvent(session));
+        streams.sessionDestroyed(new HttpSessionEvent(session));
+        assertEquals(1, streams.activeStreams());
+    }
+
+    @Test
     void storefrontRejectsAStaleIdentityAndRequiresOnePositiveId() {
         var session = new MockHttpSession();
         var stale = assertThrows(ResponseStatusException.class, () -> storefront(session, "8"));

@@ -5,7 +5,8 @@ import subprocess
 import sys
 
 
-SUITES = ("multi_shop", "inventory", "checkout", "fulfillment", "concurrent_purchase", "admin", "returns",
+# Measure the rolling counters before other suites leave requests or open streams in the window.
+SUITES = ("operations", "multi_shop", "inventory", "checkout", "fulfillment", "concurrent_purchase", "admin", "returns",
           "overview", "events", "conversations", "merchant_page", "batch_checkout", "catalog_page")
 
 
