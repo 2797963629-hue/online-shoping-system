@@ -13,7 +13,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     slow=false, wrongUser=false, seconds=60, duplicate=false, resetCart=false, missingMinute=false,
     duplicateCartEvent=false, delayStock=0, secretError=false, slowMiddle=false, refreshDelay=0,
     failPayment=false, lateInitial=false, readyName='ready', changeName='change', receipt={},
-    firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0, configOverrides={}}={}) {
+    freeMiB=()=>1024, firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0, configOverrides={}}={}) {
     const ids = Array.from({length:1001}, (_,i)=>i+1);
     const config = {port:18121, users:20, rps:2, seconds, productId:2000, keyword:'sample', ids,
         streams:true, storefront, categoryIds:[10,20], triggerId:801,...configOverrides};
@@ -157,12 +157,26 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     };
     const modules = {'node:http':http, 'node:timers/promises':{setTimeout:sleep},
         'node:perf_hooks':{performance:{now:()=>clock}}, 'node:fs':{readFileSync:()=>JSON.stringify(config)},
-        'node:os':{freemem:()=>1024**3}, 'node:crypto':require('node:crypto')};
+        'node:os':{freemem:()=>freeMiB(trigger!==undefined)*1048576}, 'node:crypto':require('node:crypto')};
     await vm.runInNewContext(script,{require:key=>modules[key],console:{log:report},process:proc,
         Math:Object.assign(Object.create(Math),{random:()=>random}),setTimeout:later,clearTimeout:t=>timers.delete(t)});
     return {reports,reads,connections,summary:reports.at(-1),orders,payments,accounts:sessions.size,
         exitCode:proc.exitCode||0};
 }
+
+test('memory guard records the failed sample even before the timed window',async () => {
+    const {exitCode,summary} = await scenario({freeMiB:()=>319});
+    assert.equal(exitCode,1);
+    assert.deepEqual(summary,{error:'free-memory-under-320-MiB',accounts:20,passed:false,
+        minFree:319,elapsed_seconds:null});
+});
+
+test('memory guard accepts 320 MiB and reports the first lower sample at its measured time',async () => {
+    const {exitCode,summary} = await scenario({freeMiB:triggered=>triggered ? 273 : 320});
+    assert.equal(exitCode,1);
+    assert.deepEqual(summary,{error:'free-memory-under-320-MiB',accounts:20,passed:false,
+        minFree:273,elapsed_seconds:2.5});
+});
 
 test('one Cookie-only storefront stream per user, including mixed and split frames',async () => {
     const {connections,reports,summary} = await scenario();

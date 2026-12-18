@@ -479,7 +479,13 @@ async function run() {
     if (!passed) process.exitCode=1;
 }
 run().catch(e=>{
-    report({error:reason(e),accounts,passed:false});
+    const error = reason(e);
+    const event = {error,accounts,passed:false};
+    if (error==='free-memory-under-320-MiB') {
+        event.minFree = minFree;
+        event.elapsed_seconds = begin===undefined ? null : +((now()-begin)/1000).toFixed(3);
+    }
+    report(event);
     process.exitCode = 1;
 }).finally(()=>{
     if (storefront) for (const m of members) clearTimeout(m?.timer);
