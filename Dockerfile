@@ -6,10 +6,12 @@ COPY src/main/java/ src/main/java/
 COPY src/main/resources/static/ src/main/resources/static/
 COPY src/main/resources/mappers/ src/main/resources/mappers/
 COPY deploy/application.properties src/main/resources/application.properties
+COPY src/main/resources/application-capacity.properties src/main/resources/application-capacity.properties
 COPY src/test/ src/test/
 COPY deploy/maven-ci.xml /build/maven-ci.xml
 ARG CI_MAVEN_MIRROR=false
-RUN --mount=type=cache,target=/root/.m2 mvn -s maven-ci.xml -B -ntp verify
+RUN --mount=type=cache,target=/root/.m2 mvn -s maven-ci.xml -B -ntp verify \
+    && jar tf target/shopping-lab-*.jar | grep -Fx 'BOOT-INF/classes/application-capacity.properties'
 
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app

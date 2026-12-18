@@ -15,5 +15,6 @@
 !deploy/application.properties
 !deploy/maven-ci.xml
 src/main/resources/application*
+!src/main/resources/application-capacity.properties
 **/application-local.*
 **/.env*

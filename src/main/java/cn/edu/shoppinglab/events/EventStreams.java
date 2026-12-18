@@ -115,7 +115,8 @@ class EventStreams implements HttpSessionListener {
         final CatalogGroup catalogGroup;
         final long joinedVersion;
         final Set<Connection> heartbeatGroup;
-        private Set<String> pending = Set.of();
+        // null 表示没有待写任务，空集合表示待发心跳。业务事件可以替代尚未发送的心跳。
+        private Set<String> pending;
         private boolean sending;
         private volatile boolean closed;
 
@@ -164,7 +165,7 @@ class EventStreams implements HttpSessionListener {
         // 每条连接最多一个写任务。慢连接只积累尚未刷出的主题，业务线程不等待网络。
         synchronized void enqueue(Set<String> topics) {
             if (closed) return;
-            if (pending.isEmpty()) pending = topics;
+            if (pending == null || pending.isEmpty()) pending = topics;
             else if (!pending.containsAll(topics)) {
                 pending = new LinkedHashSet<>(pending);
                 pending.addAll(topics);
@@ -180,7 +181,7 @@ class EventStreams implements HttpSessionListener {
                     Set<String> topics;
                     synchronized (this) {
                         topics = pending;
-                        pending = Set.of();
+                        pending = null;
                     }
                     if (topics.isEmpty()) {
                         emitter.send(SseEmitter.event().comment("keepalive"));
@@ -189,7 +190,7 @@ class EventStreams implements HttpSessionListener {
                                 .data(Map.of("topics", topics), MediaType.APPLICATION_JSON));
                     }
                     synchronized (this) {
-                        if (pending.isEmpty()) {
+                        if (pending == null) {
                             sending = false;
                             return;
                         }

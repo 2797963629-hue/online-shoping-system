@@ -94,6 +94,26 @@ class EventStreamsTest {
     }
 
     @Test
+    void heartbeatDuringAnInFlightWriteIsDeliveredOnce() throws Exception {
+        var client = open(Audience.CATALOG, null);
+        client.release = new CountDownLatch(1);
+        streams.publish(CHANGE);
+        streams.broadcastCatalog();
+        try {
+            assertTrue(client.started.await(3, TimeUnit.SECONDS));
+            // 同一连接的两次心跳都发生在商品事件写入期间。
+            for (int i = 0; i < 30; i++) streams.heartbeat();
+        } finally {
+            client.release.countDown();
+        }
+        assertEquals(Set.of("catalog"), client.next());
+        assertEquals("keepalive", client.next());
+        streams.publish(CHANGE);
+        catalogRound();
+        assertEquals(Set.of("catalog"), client.next());
+    }
+
+    @Test
     void lastCatalogChangeSurvivesAnInFlightWrite() throws Exception {
         var client = open(Audience.CATALOG, null);
         client.release = new CountDownLatch(1);
