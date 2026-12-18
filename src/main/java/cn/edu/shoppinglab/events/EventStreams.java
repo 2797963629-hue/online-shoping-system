@@ -25,18 +25,16 @@ class EventStreams implements HttpSessionListener {
     private final AtomicInteger sequence = new AtomicInteger();
     private final AtomicInteger catalogSequence = new AtomicInteger();
     private final AtomicLong catalogVersion = new AtomicLong();
-    private final List<CatalogGroup> catalog = IntStream.range(0, 8).mapToObj(i -> new CatalogGroup()).toList();
+    private static final int GROUPS_PER_TICK = 8;
+    private static final int CLIENTS_PER_TICK = 200;
+    private final List<CatalogGroup> catalog = IntStream.range(0, 64).mapToObj(i -> new CatalogGroup()).toList();
     private final List<Set<Connection>> heartbeats = IntStream.range(0, 15)
             .<Set<Connection>>mapToObj(i -> ConcurrentHashMap.newKeySet()).toList();
     private int nextCatalog, nextHeartbeat;
 
     private static final class CatalogGroup {
-        // 每组按每轮 200 人摊开反复广播的成本。小组仍每轮发送，大组最多隔 7 轮。
-        static final int CLIENTS_PER_ROUND = 200;
-        static final int MAX_SKIPPED_ROUNDS = 7;
         final Set<Connection> clients = ConcurrentHashMap.newKeySet();
         long dispatched;
-        int skip;
     }
 
     // 同一个键下的最后一次移除与新连接注册必须串行，不能丢掉刚加入的订阅者。
@@ -91,20 +89,23 @@ class EventStreams implements HttpSessionListener {
         });
     }
 
-    // 每 50ms 轮询一组。空闲后的首次变更在一轮内派发，持续写入时合并公开通知。
+    // 每 50ms 最多检查 8 组。按人数拆散首次广播和连续变更，任何单组都不能阻塞轮转。
     @Scheduled(fixedDelay=50)
     public void broadcastCatalog() {
-        var group = catalog.get(nextCatalog);
-        nextCatalog = (nextCatalog + 1) % catalog.size();
-        // 无论是否有新变更，每轮都消耗等待时间。保留旧版本号，确保末次变更能发出。
-        if (group.skip > 0) {
-            group.skip--;
-            return;
+        int clients = 0;
+        for (int i = 0; i < GROUPS_PER_TICK; i++) {
+            var group = catalog.get(nextCatalog);
+            int size = group.clients.size();
+            if (i > 0 && clients + size > CLIENTS_PER_TICK) break;
+            nextCatalog = (nextCatalog + 1) % catalog.size();
+            clients += size;
+            dispatch(group);
         }
+    }
+
+    private void dispatch(CatalogGroup group) {
         long version = catalogVersion.get();
         if (version == group.dispatched) return;
-        group.skip = Math.min(CatalogGroup.MAX_SKIPPED_ROUNDS,
-                (group.clients.size() - 1) / CatalogGroup.CLIENTS_PER_ROUND);
         var topics = Set.of("catalog");
         for (var client : group.clients) {
             if (client.joinedVersion < version) client.enqueue(topics);

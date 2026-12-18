@@ -169,10 +169,26 @@ class EventStreamsTest {
     }
 
     @Test
+    void evenTheFirstBurstIsSpreadAcrossTicksWhenManyClientsAreConnected() throws Exception {
+        var first = open(Audience.CATALOG, null);
+        for (int i = 1; i < 8; i++) open(Audience.CATALOG, null);
+        var later = open(Audience.CATALOG, null);
+        for (int i = 9; i < 1601; i++) open(Audience.CATALOG, null);
+        streams.publish(CHANGE);
+        streams.broadcastCatalog();
+        assertEquals(Set.of("catalog"), first.next());
+        // 旧版把第 1、9 位同时推送。现在第 9 个分组应留给下一次调度。
+        for (int i = 0; i < 15; i++) streams.heartbeat();
+        assertEquals("keepalive", later.next());
+        catalogRound();
+        assertEquals(Set.of("catalog"), later.next());
+    }
+
+    @Test
     void aBusyCatalogGroupKeepsTheLatestVersionWithoutDelayingPrivateTopics() throws Exception {
         var client = storefront(new MockHttpSession(), "7");
-        // 8 组轮转，首组共有 201 个订阅者，连续变化应隔一轮再发。
-        for (int i = 0; i < 1600; i++) open(Audience.CATALOG, null);
+        // 每组 101 人时一次只处理一组。64 次轮询后仍需补发最后一次更新。
+        for (int i = 1; i < 6464; i++) open(Audience.CATALOG, null);
         streams.publish(CHANGE);
         catalogRound();
         assertEquals(Set.of("catalog"), client.next());
@@ -181,13 +197,13 @@ class EventStreamsTest {
         streams.publish(Map.of(Audience.customer(7), Set.of("orders")));
         assertEquals(Set.of("orders"), client.next());
         // 即使没有后续写入，也必须补发被合并的最后一版。
-        catalogRound();
+        for (int i = 0; i < 7; i++) catalogRound();
         assertEquals(Set.of("catalog"), client.next());
         catalogRound();
         for (int i = 0; i < 15; i++) streams.heartbeat();
         assertEquals("keepalive", client.next());
         streams.publish(CHANGE);
-        catalogRound();
+        for (int i = 0; i < 8; i++) catalogRound();
         assertEquals(Set.of("catalog"), client.next());
     }
 
