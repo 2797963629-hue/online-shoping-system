@@ -67,8 +67,10 @@ def run(args, tag):
                     child.kill()
     calls, rows, timer = [a-b for a,b in zip(db_cost(args), before)]
     print(json.dumps(dict(db_queries=calls, rows_examined=rows, db_ms=round(timer/1e9, 2))), flush=True)
+    passed = ok and child.returncode == 0 and (not args.storefront or changes == 1)
     if args.customers:
-        expected = args.users // 20
+        buyers = args.users // 20
+        expected = [buyers, buyers, buyers, args.users-buyers, args.users//5]
         counts = sql(args, f"""
             SELECT COUNT(DISTINCT o.user_id), COUNT(DISTINCT p.group_id), COUNT(*)
             FROM stock_log l JOIN sales_order o ON l.order_id=o.order_id
@@ -78,10 +80,12 @@ def run(args, tag):
             SELECT stock_qty FROM product WHERE product_id={item};
             SELECT COUNT(*) FROM cart_item WHERE product_id={item} AND quantity=1;
         """)
-        values = list(map(int, counts.split()))
-        print(json.dumps(dict(buyers_payments_reserves_stock_carts=values)), flush=True)
-        assert values == [expected, expected, expected, args.users-expected, args.users//5]
-    return ok and child.returncode == 0 and (not args.storefront or changes == 1)
+        actual = list(map(int, counts.split()))
+        reconciled = actual == expected
+        passed = passed and reconciled
+        print(json.dumps(dict(phase='reconciliation', buyers_payments_reserves_stock_carts=actual,
+                              expected=expected, actual=actual, reconciled=reconciled, passed=passed)), flush=True)
+    return passed
 
 
 def main():

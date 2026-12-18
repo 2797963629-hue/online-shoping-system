@@ -169,6 +169,29 @@ class EventStreamsTest {
     }
 
     @Test
+    void aBusyCatalogGroupKeepsTheLatestVersionWithoutDelayingPrivateTopics() throws Exception {
+        var client = storefront(new MockHttpSession(), "7");
+        // 8 组轮转，首组共有 201 个订阅者，连续变化应隔一轮再发。
+        for (int i = 0; i < 1600; i++) open(Audience.CATALOG, null);
+        streams.publish(CHANGE);
+        catalogRound();
+        assertEquals(Set.of("catalog"), client.next());
+        for (int i = 0; i < 30; i++) streams.publish(CHANGE);
+        catalogRound();
+        streams.publish(Map.of(Audience.customer(7), Set.of("orders")));
+        assertEquals(Set.of("orders"), client.next());
+        // 即使没有后续写入，也必须补发被合并的最后一版。
+        catalogRound();
+        assertEquals(Set.of("catalog"), client.next());
+        catalogRound();
+        for (int i = 0; i < 15; i++) streams.heartbeat();
+        assertEquals("keepalive", client.next());
+        streams.publish(CHANGE);
+        catalogRound();
+        assertEquals(Set.of("catalog"), client.next());
+    }
+
+    @Test
     void heartbeatDuringAnInFlightWriteIsDeliveredOnce() throws Exception {
         var client = open(Audience.CATALOG, null);
         client.release = new CountDownLatch(1);

@@ -31,8 +31,12 @@ class EventStreams implements HttpSessionListener {
     private int nextCatalog, nextHeartbeat;
 
     private static final class CatalogGroup {
+        // 每组按每轮 200 人摊开反复广播的成本。小组仍每轮发送，大组最多隔 7 轮。
+        static final int CLIENTS_PER_ROUND = 200;
+        static final int MAX_SKIPPED_ROUNDS = 7;
         final Set<Connection> clients = ConcurrentHashMap.newKeySet();
         long dispatched;
+        int skip;
     }
 
     // 同一个键下的最后一次移除与新连接注册必须串行，不能丢掉刚加入的订阅者。
@@ -87,13 +91,20 @@ class EventStreams implements HttpSessionListener {
         });
     }
 
-    // 目录事件只提示重读，提交线程仅增加版本。每 50ms 分发一组，每组约 400ms 合并一次。
+    // 每 50ms 轮询一组。空闲后的首次变更在一轮内派发，持续写入时合并公开通知。
     @Scheduled(fixedDelay=50)
     public void broadcastCatalog() {
         var group = catalog.get(nextCatalog);
         nextCatalog = (nextCatalog + 1) % catalog.size();
+        // 无论是否有新变更，每轮都消耗等待时间。保留旧版本号，确保末次变更能发出。
+        if (group.skip > 0) {
+            group.skip--;
+            return;
+        }
         long version = catalogVersion.get();
         if (version == group.dispatched) return;
+        group.skip = Math.min(CatalogGroup.MAX_SKIPPED_ROUNDS,
+                (group.clients.size() - 1) / CatalogGroup.CLIENTS_PER_ROUND);
         var topics = Set.of("catalog");
         for (var client : group.clients) {
             if (client.joinedVersion < version) client.enqueue(topics);
