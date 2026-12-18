@@ -9,8 +9,8 @@ function readConfig() {
     try { return JSON.parse(require('node:fs').readFileSync(0,'utf8')) || {}; }
     catch { return {}; } // Do not echo a malformed input, which can include the fixture keyword.
 }
-const {port, users, productId, keyword, ids, rps, seconds=60, streams, storefront, categoryIds, triggerId} =
-    readConfig();
+const {port, users, productId, keyword, ids, rps, seconds=60, streams, storefront,
+    categoryIds, triggerId, stagger='candidate'} = readConfig();
 const agent = new http.Agent({keepAlive:true,maxSockets:192,maxFreeSockets:96});
 const report = obj => console.log(JSON.stringify(obj));
 const now = () => performance.now();
@@ -21,8 +21,28 @@ let ready = 0, pulse = 0, disconnected = 0, notifications = 0, minFree = Infinit
 let begin, changeStart, orderMinute, deadline;
 const catalog = {events:0, covered:0, initial:0, followup:0, batches:0, pending:0, tail:0, tailDue:0,
     stockChecks:0};
-const pushes = [], firstReads = [], laterReads = [], restockToRead = [], restockToStock = [];
+const baseTimes = histogram(), refreshTimes = histogram(), firstReads = histogram(), laterReads = histogram();
+const pushes = histogram(), pushToStart = histogram(), startToRead = histogram();
+const restockToRead = histogram(), restockToStock = histogram();
+const refreshStarts = {all:0, initial:0, later:0}, refreshPeak1s = {...refreshStarts};
+const countAll = startCounter('all'), countInitial = startCounter('initial'), countLater = startCounter('later');
 const minutes = [];
+
+// Monotonic HTTP write times, in (t - 1000, t]. Compact expired entries in
+// batches rather than shifting an array or keeping an entire run of starts.
+function startCounter(scope) {
+    let times = [], left = 0;
+    return at => {
+        while (left<times.length && times[left]<=at-1000) left++;
+        if (left>=1024 && left*2>=times.length) {
+            times = times.slice(left);
+            left = 0;
+        }
+        times.push(at);
+        refreshStarts[scope]++;
+        refreshPeak1s[scope] = Math.max(refreshPeak1s[scope],times.length-left);
+    };
+}
 
 function resources() {
     minFree = Math.min(minFree, freeMiB());
@@ -115,7 +135,7 @@ function fail(name, reason) {
     failures[key] = (failures[key]||0)+1;
 }
 
-function api(member, path, method='GET', payload) {
+function api(member, path, method='GET', payload, onSent) {
     const headers = {'Content-Type':'application/json'};
     if (member.cookie) {
         headers.Cookie = member.cookie;
@@ -137,6 +157,8 @@ function api(member, path, method='GET', payload) {
         const limit = setTimeout(()=>req.destroy(new Error('timeout')),8000);
         req.on('close',()=>clearTimeout(limit));
         req.on('error',reject);
+        // finish is after HTTP pool queueing, when the request has been handed to the OS.
+        if (onSent) req.once('finish',onSent);
         req.end(payload ? JSON.stringify(payload) : undefined);
     });
 }
@@ -174,7 +196,7 @@ function action(m, cycle, i) {
     return (i+cycle)%2 ? 'page' : 'detail';
 }
 
-async function operate(m, i, name, period) {
+async function operate(m, i, name, period, onSent) {
     switch (name) {
         case 'profile': {
             const me = await api(m,'/api/me');
@@ -188,7 +210,7 @@ async function operate(m, i, name, period) {
             const page = refresh && !i ? Math.floor(ids.indexOf(triggerId)/24)+1 :
                 i%Math.ceil(ids.length/24)+1;
             const data = await api(m,'/products/page?keyword='+keyword+'&page='+page+
-                (refresh ? '&includeCategories=true' : ''));
+                (refresh ? '&includeCategories=true' : ''),'GET',undefined,onSent);
             check(data.page===page && data.pageSize===24 && data.total===ids.length &&
                 data.items.length===Math.min(24,ids.length-(page-1)*24) &&
                 data.items.every((p,j)=>p.productId===ids[(page-1)*24+j]));
@@ -249,7 +271,7 @@ async function operate(m, i, name, period) {
 
 // Keep the open-loop base schedule independent of the additional reads. Both
 // use the same HTTP pool and bound on outstanding work. A dropped slot fails.
-async function issue(member, name, due, minute) {
+async function issue(member, name, due, minute, onSent) {
     if (active>=384) { fail(name,'dropped'); return; }
     active++;
     peak = Math.max(active,peak);
@@ -258,12 +280,11 @@ async function issue(member, name, due, minute) {
             if (member.waiting) fail('stream','missing-private');
             member.waiting = {topic:name==='add'?'cart':'orders',minute};
         }
-        const stock = await operate(member,member.index,name,minute);
+        const stock = await operate(member,member.index,name,minute,onSent);
         const finished = now();
         if (name!=='refresh') {
-            if (!timings.has(name)) timings.set(name,[]);
-            timings.get(name).push(finished-due);
-            minute.base.push(finished-due);
+            if (!timings.has(name)) timings.set(name,histogram());
+            record(finished-due,baseTimes,minute.base,timings.get(name));
         }
         return {finished,stock};
     } catch (e) { fail(name,reason(e)); }
@@ -273,10 +294,10 @@ async function issue(member, name, due, minute) {
 function onCatalog(member) {
     const received = now();
     catalog.events++;
-    if (received<begin+10000 && !member.initialPush) {
-        member.initialPush = true;
+    if (received<begin+10000 && member.initialPush===undefined) {
+        member.initialPush = received;
         member.restockPending = true;
-        pushes.push(received-changeStart);
+        record(received-changeStart,pushes);
     }
     member.followupPush = orderMinute;
     member.dirty++;
@@ -286,7 +307,7 @@ function onCatalog(member) {
 function schedule(member) {
     // Match Gogo.live: coalesce up to a fixed deadline. Events that arrive
     // while reading remain dirty and start a new window only after completion.
-    const delay = 120+Math.floor(Math.random()*2800);
+    const delay = 120+Math.floor(Math.random()*(stagger==='legacy' ? 2800 : 480));
     const due = now()+delay;
     // Bucket by scheduled HTTP start, folding the drain into the last minute.
     const minute = minutes[Math.min(minutes.length-1,Math.floor((due-begin)/60000))];
@@ -298,20 +319,28 @@ function schedule(member) {
         const events = member.dirty, afterOrder = member.followupPush, restock = member.restockPending;
         member.dirty = 0;
         member.restockPending = false;
-        const result = await issue(member,'refresh',due,minute);
+        let started;
+        const result = await issue(member,'refresh',due,minute,()=>{
+            started = now();
+            countAll(started);
+            if (restock) {
+                countInitial(started);
+                record(started-member.initialPush,pushToStart);
+            } else countLater(started);
+        });
         if (result) {
             const {finished,stock} = result;
             const latency = Math.max(0,finished-due);
-            minute.refresh.push(latency);
+            record(latency,refreshTimes,minute.refresh,restock ? firstReads : laterReads);
             catalog.covered += events;
             if (finished>=deadline) catalog.tail++;
             if (restock) {
                 // A late completion misses the pre-order gate but is still a latency sample.
                 if (finished<begin+10000) catalog.initial++;
-                firstReads.push(latency);
-                restockToRead.push(finished-changeStart);
-                if (stock) restockToStock.push(finished-changeStart);
-            } else laterReads.push(latency);
+                if (started!==undefined) record(finished-started,startToRead);
+                record(finished-changeStart,restockToRead);
+                if (stock) record(finished-changeStart,restockToStock);
+            }
             if (afterOrder && member.followup!==afterOrder) {
                 member.followup = afterOrder;
                 afterOrder.followup++;
@@ -324,10 +353,41 @@ function schedule(member) {
     }, delay);
 }
 
-function stats(times) {
-    times.sort((a,b)=>a-b);
-    const at = p=>times.length ? +times[Math.ceil(times.length*p)-1].toFixed(2) : null;
-    return {count:times.length,p50:at(.50),p95:at(.95),p99:at(.99)};
+// Rounding is monotonic. Counting at the existing 0.01 ms report precision
+// gives the same nearest ranks without retaining and sorting millions of doubles.
+function histogram() {
+    return {count:0, blocks:[]};
+}
+
+function record(ms, ...series) {
+    const tick = Math.round(Number(ms.toFixed(2))*100);
+    const block = Math.floor(tick/1000);
+    for (const sample of series) {
+        const bins = sample.blocks[block] ??= new Uint32Array(1000); // allocate only observed 10 ms bands
+        bins[tick%1000]++;
+        sample.count++;
+    }
+}
+
+function stats({count,blocks}) {
+    const result = {count,p50:null,p95:null,p99:null};
+    let total = 0;
+    for (let block=0;block<blocks.length;block++) {
+        const bins = blocks[block];
+        if (!bins) continue;
+        for (let i=0;i<bins.length;i++) {
+            if (!bins[i]) continue;
+            total += bins[i];
+            const value = (block*1000+i)/100;
+            if (total>=count*.5) result.p50 ??= value;
+            if (total>=count*.95) result.p95 ??= value;
+            if (total>=count*.99) {
+                result.p99 = value;
+                return result;
+            }
+        }
+    }
+    return result;
 }
 
 function withinLimits(metric) {
@@ -350,12 +410,14 @@ async function run() {
         typeof streams==='boolean' && typeof storefront==='boolean' &&
         validId(productId) && typeof keyword==='string' && keyword.length>0 &&
         Array.isArray(ids) && ids.length>=100 && ids.every(validId) &&
-        (seconds===60 || (seconds===180 && storefront)) &&
+        (seconds===60 || (storefront && (seconds===180 || seconds===900))) &&
+        (stagger==='legacy' || stagger==='candidate') &&
         (!storefront || (streams && ids.includes(triggerId) && triggerId!==productId &&
             Array.isArray(categoryIds) && categoryIds.every(validId))));
     const repeats = seconds/60;
     for (let minute=1;minute<=repeats;minute++) {
-        minutes.push({minute,base:[],refresh:[],batches:0,confirmed:0,added:0,notifications:0,followup:0});
+        minutes.push({minute,base:histogram(),refresh:histogram(),batches:0,
+            confirmed:0,added:0,notifications:0,followup:0});
     }
     const start = now();
     await prepare();
@@ -397,15 +459,17 @@ async function run() {
     const elapsed = (now()-begin)/1000;
     const extra = {};
     if (storefront) {
-        const refresh = stats(firstReads.concat(laterReads));
-        Object.assign(extra,{catalog,push:stats(pushes),refresh,
+        const refresh = stats(refreshTimes);
+        Object.assign(extra,{stagger,catalog,push:stats(pushes),refresh,
+            pushToStart:stats(pushToStart),startToRead:stats(startToRead),refreshStarts,refreshPeak1s,
             restockToRead:stats(restockToRead),restockToStock:stats(restockToStock),
             initialRefresh:stats(firstReads),laterRefresh:stats(laterReads)});
-        if (pushes.length!==users || catalog.initial!==users || catalog.followup!==users*repeats ||
-            !restockToStock.length || catalog.pending || catalog.covered!==catalog.events ||
+        if (pushes.count!==users || catalog.initial!==users || catalog.followup!==users*repeats ||
+            pushToStart.count!==users || startToRead.count!==users || refreshStarts.all!==catalog.batches ||
+            !restockToStock.count || catalog.pending || catalog.covered!==catalog.events ||
             refresh.count!==catalog.batches || !withinLimits(refresh)) errors++;
     }
-    const overall = stats([...timings.values()].flat());
+    const overall = stats(baseTimes);
     for (const [name,times] of timings) report({name,...stats(times)});
     const breakdown = minutes.map(summarize);
     const passed = !errors && overall.count===planned && confirmed===users/20*repeats &&

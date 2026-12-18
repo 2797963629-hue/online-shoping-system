@@ -13,7 +13,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     slow=false, wrongUser=false, seconds=60, duplicate=false, resetCart=false, missingMinute=false,
     duplicateCartEvent=false, delayStock=0, secretError=false, slowMiddle=false, refreshDelay=0,
     failPayment=false, lateInitial=false, readyName='ready', changeName='change', receipt={},
-    configOverrides={}}={}) {
+    firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0, configOverrides={}}={}) {
     const ids = Array.from({length:1001}, (_,i)=>i+1);
     const config = {port:18121, users:20, rps:2, seconds, productId:2000, keyword:'sample', ids,
         streams:true, storefront, categoryIds:[10,20], triggerId:801,...configOverrides};
@@ -27,7 +27,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     }
     async function sleep(ms) {
         clock += Math.max(ms,20);
-        assert.ok(clock<210000, 'driver did not drain');
+        assert.ok(clock<seconds*1000+30000, 'driver did not drain');
         for (const t of timers) if (clock>=t.due) { timers.delete(t); t.fn(); }
     }
     function notify(id,...topics) {
@@ -40,11 +40,17 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
         reports.push(event);
         if (event.phase==='change') {
             trigger = clock;
-            for (let i=1; i<=20; i++) if (!((missFirst || lateInitial) && i===1)) notify(i,'catalog');
+            for (let i=1; i<=20; i++) {
+                if ((missFirst || lateInitial) && i===1) continue;
+                for (const delay of firstPushTimes) {
+                    if (delay) later(()=>notify(i,'catalog'),delay);
+                    else notify(i,'catalog');
+                }
+            }
             if (lateInitial) later(()=>notify(1,'catalog'),7980);
             if (missFollowup) later(()=>notify(2,'catalog'),7960);
             later(()=>notify(1,'catalog'),57960); // The read runs AFTER second 60.
-            if (seconds===180) later(()=>notify(1,'catalog'),177960);
+            if (seconds>60) later(()=>notify(1,'catalog'),seconds*1000-2040);
         }
     }
     function response() {
@@ -66,7 +72,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
             req.end = body => {
                 const res = response(), user = sessions.get(headers.Cookie);
                 const id = user?.userId;
-                let data = {}, delay = 0;
+                let data = {}, delay = 0, sendDelay = 0;
                 if (path==='/api/accounts') {
                     const cookie = 'id='+(sessions.size+1);
                     data = {loginName:JSON.parse(body).loginName,userId:sessions.size+1,roleCode:'customer'};
@@ -89,7 +95,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                     if (storefront) {
                         notify(id,'orders','catalog');
                         for (let i=2; i<=20; i++) {
-                            if (i===2 && (missFollowup || (missingMinute && orders.length===2))) continue;
+                            if (i===2 && (missFollowup || orders.length===missingMinute)) continue;
                             notify(i,'catalog');
                         }
                         later(()=>notify(1,'catalog'),60); // Must not move the first deadline.
@@ -115,7 +121,13 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                         items:ids.slice(start,start+24).map(productId=>({productId,stockQty:stale ? 1 : 2}))};
                     if (params.get('includeCategories')==='true') {
                         data.categories = [{categoryId:10},{categoryId:20}];
-                        reads.push({id,at:clock-trigger});
+                        if (failBeforeWrite && id===1 && clock-trigger<8000) {
+                            req.emit('error',Object.assign(new Error(),{code:'ECONNRESET'}));
+                            req.emit('close');
+                            return;
+                        }
+                        if (clock-trigger<8000) sendDelay = firstSendDelay(id);
+                        req.on('finish',()=>reads.push({id,at:clock-trigger}));
                         if (id===1 && !user.injected && clock-trigger>=8000) {
                             user.injected = true;
                             notify(id,'catalog');
@@ -132,8 +144,13 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                     res.emit('end');
                     req.emit('close');
                 };
-                if (delay) later(finish,delay);
-                else finish();
+                const send = () => {
+                    req.emit('finish');
+                    if (delay) later(finish,delay);
+                    else finish();
+                };
+                if (sendDelay) later(send,sendDelay);
+                else send();
             };
             return req;
         }
@@ -142,7 +159,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
         'node:perf_hooks':{performance:{now:()=>clock}}, 'node:fs':{readFileSync:()=>JSON.stringify(config)},
         'node:os':{freemem:()=>1024**3}, 'node:crypto':require('node:crypto')};
     await vm.runInNewContext(script,{require:key=>modules[key],console:{log:report},process:proc,
-        Math:Object.assign(Object.create(Math),{random:()=>0}),setTimeout:later,clearTimeout:t=>timers.delete(t)});
+        Math:Object.assign(Object.create(Math),{random:()=>random}),setTimeout:later,clearTimeout:t=>timers.delete(t)});
     return {reports,reads,connections,summary:reports.at(-1),orders,payments,accounts:sessions.size,
         exitCode:proc.exitCode||0};
 }
@@ -235,6 +252,54 @@ test('three complete minutes reuse sessions and issue distinct orders on the ori
     assert.equal(exitCode,0);
 });
 
+test('fifteen minutes reuse every session and reconcile the final tail and every minute',async () => {
+    const {reports,accounts,connections,orders,payments,summary,exitCode} =
+        await scenario({seconds:900,refreshDelay:40});
+    assert.equal(accounts,20);
+    assert.equal(connections.length,20);
+    assert.equal(reports.filter(r=>r.phase==='change').length,1);
+    assert.equal(reports.find(r=>r.notifications)?.notifications,90);
+    assert.equal(orders.at(-1).at,848000);
+    assert.equal(new Set(orders.map(o=>o.requestId)).size,15);
+    assert.equal(payments.length,15);
+    assert.equal(summary.receiptProofs.length,15);
+    assert.equal(summary.overall.count,1800);
+    assert.equal(summary.minutes.length,15);
+    for (const m of summary.minutes) {
+        assert.deepEqual([m.base.count,m.confirmed,m.added,m.notifications,m.followup],[120,1,4,6,20]);
+        assert.equal(m.refresh.count,m.batches);
+        assert.equal(m.passed,true);
+    }
+    assert.equal(summary.catalog.tailDue,1);
+    assert.equal(summary.catalog.tail,1);
+    assert.equal(summary.catalog.pending,0);
+    assert.deepEqual(summary.refreshStarts,{all:323,initial:20,later:303});
+    assert.equal(summary.refresh.count,323);
+    assert.equal(summary.passed,true);
+    assert.equal(exitCode,0);
+});
+
+test('one missing order broadcast in minute 14 fails the long run',async () => {
+    const {summary,exitCode} = await scenario({seconds:900,missingMinute:14});
+    assert.equal(summary.overall.count,1800);
+    assert.deepEqual(summary.minutes.filter(m=>!m.passed).map(m=>m.minute),[14]);
+    assert.equal(summary.minutes[13].followup,19);
+    assert.equal(summary.failures['minute-14-target'],1);
+    assert.equal(summary.passed,false);
+    assert.equal(exitCode,1);
+});
+
+test('default and explicit candidate timers use 120–599 ms, legacy still reaches 2919 ms',async () => {
+    for (const [stagger,at] of [[undefined,600],['candidate',600],['legacy',2920]]) {
+        const {reads,summary} = await scenario({random:0.99999,refreshDelay:40,configOverrides:{stagger}});
+        assert.equal(reads[0].at,at);
+        assert.equal(reads.find(r=>r.at>=8000).at,8000+at);
+        assert.equal(summary.initialRefresh.p95,41); // 1 ms timer slippage plus 40 ms response
+        assert.equal(summary.stagger,stagger||'candidate');
+        assert.equal(summary.passed,true);
+    }
+});
+
 test('only verified stock pages enter the stock subset, staggering counts only for end to end',async () => {
     const {summary} = await scenario({delayStock:200});
     assert.equal(summary.passed,true);
@@ -248,12 +313,57 @@ test('only verified stock pages enter the stock subset, staggering counts only f
     assert.ok(summary.catalog.stockChecks>1);
 });
 
+test('first refresh includes timer slippage and pool queue before the actual write',async () => {
+    // The duplicate push cannot move the first timestamp or the timer due at 222 ms.
+    // The timer fires at 240 ms. HTTP writes at 320 ms.
+    const {summary,reads} = await scenario({firstPushTimes:[100,160],random:0.001,firstSendDelay:()=>80,
+        refreshDelay:40,delayStock:200,configOverrides:{stagger:'legacy'}});
+    assert.equal(reads[0].at,320);
+    assert.deepEqual(summary.push,{count:20,p50:100,p95:100,p99:100});
+    assert.deepEqual(summary.pushToStart,{count:20,p50:220,p95:220,p99:220});
+    assert.deepEqual(summary.startToRead,{count:20,p50:40,p95:40,p99:200});
+    assert.deepEqual(summary.restockToRead,{count:20,p50:360,p95:360,p99:520});
+    assert.deepEqual(summary.restockToStock,{count:1,p50:520,p95:520,p99:520});
+    assert.deepEqual(summary.initialRefresh,{count:20,p50:138,p95:138,p99:298});
+    assert.equal(summary.passed,true);
+});
+
+test('one-second peak slides over actual HTTP writes, excluding the exact left boundary',async () => {
+    // Writes at 960, 1040 and 1960 ms. Fixed seconds give 13; an inclusive left edge gives 20.
+    const {summary} = await scenario({firstSendDelay:id=>id<=7 ? 840 : id<=16 ? 920 : 1840});
+    assert.deepEqual(summary.refreshPeak1s,{all:21,initial:16,later:21});
+    assert.deepEqual(summary.refreshStarts,{all:42,initial:20,later:22});
+    assert.equal(summary.passed,false); // Existing due-to-response limit still includes queueing.
+});
+
+test('failed content checks count as writes but never as successful first reads',async () => {
+    const {summary} = await scenario({stale:true});
+    assert.deepEqual(summary.refreshStarts,{all:42,initial:20,later:22});
+    assert.equal(summary.pushToStart.count,20);
+    assert.equal(summary.startToRead.count,19);
+    assert.equal(summary.restockToRead.count,19);
+    assert.equal(summary.restockToStock.count,0);
+    assert.equal(summary.passed,false);
+});
+
+test('a request aborted before its first write cannot inflate start counts or the initial peak',async () => {
+    const {summary} = await scenario({failBeforeWrite:true});
+    assert.equal(summary.catalog.batches,42);
+    assert.equal(summary.failures['refresh-ECONNRESET'],1);
+    assert.deepEqual(summary.refreshStarts,{all:41,initial:19,later:22});
+    assert.equal(summary.refreshPeak1s.initial,19);
+    assert.equal(summary.pushToStart.count,19);
+    assert.equal(summary.passed,false);
+});
+
 test('late first read still contributes to end to end latency but misses the initial gate',async () => {
     const {summary} = await scenario({lateInitial:true});
     assert.equal(summary.passed,false);
     assert.equal(summary.catalog.initial,19);
     assert.equal(summary.restockToRead.count,20);
     assert.equal(summary.restockToStock.p99,8100);
+    assert.equal(summary.pushToStart.p99,120);
+    assert.deepEqual(summary.refreshPeak1s,{all:21,initial:19,later:20});
 });
 
 test('a failed payment is never replayed after a later order error',async () => {
@@ -305,7 +415,7 @@ verify(rows[:2]+[rows[0]],False)
 
 for (const fault of ['duplicate','resetCart','missingMinute','duplicateCartEvent','secretError']) {
     test('three-minute run detects '+fault+' without exposing user or keyword',async () => {
-        const {reports,summary,exitCode,payments} = await scenario({seconds:180,[fault]:true});
+        const {reports,summary,exitCode,payments} = await scenario({seconds:180,[fault]:fault==='missingMinute'?2:true});
         assert.equal(summary.planned,360);
         assert.equal(summary.passed,false);
         assert.equal(exitCode,1);
@@ -319,6 +429,7 @@ for (const fault of ['duplicate','resetCart','missingMinute','duplicateCartEvent
 
 test('invalid customer loads fail before creating accounts',async () => {
     for (const configOverrides of [{seconds:0},{seconds:120},{seconds:181},{seconds:180,storefront:false},
+        {seconds:900,storefront:false},{seconds:900,streams:false},{seconds:901},{stagger:'invalid'},
         {streams:false},{rps:3},{users:0},{users:21},{users:10020},{port:8080},{triggerId:2000},
         {productId:-1},{ids:[801]},{categoryIds:null},{storefront:'false'}]) {
         const {summary,exitCode,accounts} = await scenario({configOverrides});
@@ -343,7 +454,7 @@ test('a slow minute fails even if diluted in overall percentiles',async () => {
     assert.equal(summary.passed,false);
 });
 
-test('capacity CLI guards the 180s option and keeps fixture keywords out of JSON',() => {
+test('capacity CLI limits long runs and stagger selection to storefront and redacts keywords',() => {
     const result = spawnSync('python',['-B','-c',`
 import capacity, contextlib, io, json, sys
 @contextlib.contextmanager
@@ -352,12 +463,16 @@ def fixture(args, size):
     yield 'secret'
 capacity.fixture = fixture
 capacity.sql = lambda *a: '33060'
-capacity.run = lambda args, tag: print(json.dumps(dict(seconds=args.seconds))) or True
+capacity.run = lambda args, tag: print(json.dumps(dict(seconds=args.seconds,stagger=args.stagger))) or True
 base = ['capacity.py','--isolated-test-db','--client-config','capacity.py','--mysql','unused',
         '--port','18121','--customers']
+storefront = ['--streams','--storefront']
 for flags, expected in [([],60),(['--streams'],60),
-    (['--streams','--storefront','--seconds','180'],180),(['--seconds','180'],None),
-    (['--streams','--storefront','--seconds','120'],None)]:
+    (storefront+['--seconds','180'],180),(['--seconds','180'],None),
+    (storefront+['--seconds','900'],900),(['--streams','--seconds','900'],None),
+    (storefront+['--seconds','120'],None),(storefront+['--seconds','901'],None),
+    (storefront+['--stagger','legacy'],60),(storefront+['--stagger','candidate'],60),
+    (storefront+['--stagger','unknown'],None),(['--stagger','candidate'],None)]:
     sys.argv = base+flags
     with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
         try:
@@ -365,7 +480,10 @@ for flags, expected in [([],60),(['--streams'],60),
         except SystemExit as error:
             assert expected is None and error.code==2, flags
         else:
-            assert expected and json.loads(out.getvalue().splitlines()[-1])['seconds']==expected
+            report = json.loads(out.getvalue().splitlines()[-1])
+            assert expected and report['seconds']==expected
+            if '--storefront' in flags:
+                assert report['stagger']==('legacy' if 'legacy' in flags else 'candidate')
             assert 'secret' not in out.getvalue() and 'keyword' not in out.getvalue()
 `],{cwd:__dirname,encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);
@@ -414,6 +532,7 @@ verify(180,'8500 1500 2000 0',['3 3 3']*500,expected,True)
 verify(180,'8500 1500 2000 0',['3 3 3']*498+['2 2 2','4 4 4'],expected,False)
 verify(180,'8500 1500 2000 1',['3 3 3']*500,expected,False)
 verify(180,'8500 1501 2000 0',['3 3 3']*500,expected,False)
+verify(900,'2500 7500 2000 0',['15 15 15']*500,[500,7500,7500,2500,2000],True)
 `],{cwd:__dirname,encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);
 });

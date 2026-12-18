@@ -98,6 +98,7 @@ def run(args, tag):
         config['productId'] = item
     if args.storefront:
         config['triggerId'] = trigger
+        config['stagger'] = args.stagger
     driver = Path(__file__).with_name('customer_load.cjs' if args.customers else 'catalog_load.cjs')
     before = db_cost(args)
     ok = False
@@ -149,17 +150,24 @@ def main():
     parser.add_argument('--combined', action='store_true', help='使用新版广播回读，一次请求校验列表和分类')
     parser.add_argument('--customers', action='store_true', help='通过真实注册建立独立会话，每人每分钟发起六个请求')
     parser.add_argument('--storefront', action='store_true',
-                        help='配合 --customers --streams，单连接接收私有通知及目录变更，支持 60 或 180 秒')
+                        help='配合 --customers --streams，单连接接收私有通知及目录变更，支持 60、180 或 900 秒')
+    parser.add_argument('--stagger', choices=('legacy', 'candidate'),
+                        help='组合场景目录回查错峰，legacy 为 120–2919 ms，默认 candidate 为 120–599 ms')
     args = parser.parse_args()
     if args.storefront and not (args.customers and args.streams):
         parser.error('--storefront 需要同时指定 --customers 和 --streams。')
-    durations = (60, 180) if args.storefront else (60,)
+    if args.storefront:
+        args.stagger = args.stagger or 'candidate'
+    elif args.stagger:
+        parser.error('--stagger 仅用于 --storefront。')
+    durations = (60, 180, 900) if args.storefront else (60,)
     if args.customers and (args.users % 20 or args.burst or args.seconds not in durations or args.rps != args.users//10):
-        parser.error('混合场景固定每分钟六轮，默认 60 秒，--storefront 可选 180 秒。'
+        parser.error('混合场景固定每分钟六轮，默认 60 秒，--storefront 可选 180 或 900 秒。'
                      '人数是 20 的倍数，rps 为人数的十分之一，不能使用 --burst。')
     if not (args.isolated_test_db and __debug__ and args.mysql and shutil.which('node')
             and args.client_config.is_file() and 1024 <= args.port <= 65535 and args.port != 8080
-            and 1 <= args.users <= 10000 and 1 <= args.rps <= 5000 and 5 <= args.seconds <= 300
+            and 1 <= args.users <= 10000 and 1 <= args.rps <= 5000
+            and 5 <= args.seconds <= (900 if args.storefront else 300)
             and (not args.combined or args.burst)
             and (not args.burst or args.streams) and (not args.streams or args.seconds >= 20)):
         parser.error('仅限本机独立测试环境。检查端口、Node、MySQL、参数范围和 Python 断言。')
