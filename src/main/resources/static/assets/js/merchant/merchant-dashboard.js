@@ -211,6 +211,16 @@ editor.onsubmit = event => {
     const data = Object.fromEntries(new FormData(editor));
     data.categoryId = Number(data.categoryId);
     if (editor.querySelector('.submit').disabled) return;
+    // 与服务端 codePointCount 一致。对发送的文本统一换行，避免 CRLF 多计一字。
+    for (const [field,label,limit] of [['description','商品描述',2000],['specifications','商品规格',500]]) {
+        data[field] = data[field].replace(/\r\n?/g,'\n');
+        if ([...data[field]].length > limit) {
+            $('edit-error').textContent = label + '最多填写 ' + limit + ' 字，请缩短后再保存。';
+            editor.elements[field].focus();
+            return;
+        }
+    }
+    $('edit-error').textContent = '';
     data.editVersion = editing?.editVersion;
     data.imageData = imageData;
     return change(editor.querySelector('.submit'), editing ? 'products/' + editing.productId : 'products', editing ? 'PUT' : 'POST',

@@ -212,8 +212,8 @@ test('编辑回填纯文本，实时刷新保留草稿，版本冲突按编号�
     const fields = m.editor.elements;
     assert.equal(fields.description?.value,'<b>瓷器</b>\n耐热');
     assert.equal(fields.specifications.value,'300 mL');
-    assert.equal(fields.description.maxLength,2000);
-    assert.equal(fields.specifications.maxLength,500);
+    assert.equal(fields.description.maxLength,-1);
+    assert.equal(fields.specifications.maxLength,-1);
     assert.match(m.get('preview').src,/products\/1\/image\?v=5$/);
     fields.description.value = '我的草稿';
     fields.specifications.value = '小号';
@@ -446,4 +446,58 @@ test('库存回执中断后离页丢失原请求记录，返回时待确认载�
     assert.equal(posted.length,1);
     assert.equal(current.querySelector('button').disabled,true);
     assert.match(current.querySelector('small').textContent,/核对库存流水/);
+});
+
+for (const [field,label,limit] of [['specifications','商品规格',500],['description','商品描述',2000]]) {
+    test(label+'按 Unicode 码点校验，含表情的 '+limit+' 字可提交，超一字保留草稿',async ()=>{
+        const writes=[];
+        const m=await merchant(({pathname,options})=>{
+            if (pathname===pages) return batch([product(1)]);
+            writes.push({method:options.method,body:JSON.parse(options.body)});
+            return json(null,204);
+        });
+        const creating=field==='description';
+        if (creating) m.get('new-product').click();
+        else m.list.querySelector('.edit').click();
+        const fields=m.editor.elements;
+        fields.productName.value='保留的商品名';
+        fields.unitPrice.value='12';
+        fields.categoryId.value='2';
+        const input=fields[field];
+        const valid='🍵'.repeat(limit);
+        input.value=valid+'杯';
+        const before=m.calls.length;
+        await m.editor.submit();
+        assert.equal(m.calls.length,before);
+        assert.equal(input.value,valid+'杯');
+        assert.equal(fields.productName.value,'保留的商品名');
+        assert.equal(m.get('editor').hidden,false);
+        assert.match(m.get('edit-error').textContent,new RegExp(label+'.*'+limit));
+        assert.equal(m.document.activeElement,input);
+        input.value=valid;
+        await m.editor.submit();
+        assert.equal(writes.length,1);
+        assert.equal(writes[0].method,creating?'POST':'PUT');
+        assert.equal(writes[0].body[field],valid);
+    });
+}
+test('多行商品文本统一换行后校验，发送给后端的内容和本地计数字符串一致',async ()=>{
+    const writes=[];
+    const m=await merchant(({pathname,options})=>{
+        if (pathname===pages) return batch([product(1)]);
+        writes.push(JSON.parse(options.body));
+        return json(null,204);
+    });
+    m.list.querySelector('.edit').click();
+    const {description,specifications}=m.editor.elements;
+    description.value='文'.repeat(1998)+'\r\n🍵';
+    specifications.value='杯'.repeat(498)+'\r\n🍵 ';
+    await m.editor.submit();
+    assert.equal(writes.length,0);
+    assert.equal(specifications.value,'杯'.repeat(498)+'\r\n🍵 ');
+    specifications.value='杯'.repeat(498)+'\r\n🍵';
+    await m.editor.submit();
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].description,'文'.repeat(1998)+'\n🍵');
+    assert.equal(writes[0].specifications,'杯'.repeat(498)+'\n🍵');
 });
