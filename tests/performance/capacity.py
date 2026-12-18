@@ -1,0 +1,105 @@
+"""在可丢弃的独立库压测公开浏览和真实 SSE。保留用于触发补货的测试店铺和订单相关数据。"""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from uuid import uuid4
+
+from catalog_probe import db_cost, fetch, fixture, sql
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'integration'))
+from helpers import GOODS, product, store
+
+
+def run(args, tag):
+    # 先验证两个端口指向同一测试数据，再通过 HTTP 新建可补货的店铺。
+    full = fetch(args.port, '/products?keyword=' + tag)[0]
+    assert len(full) == 1000 and all(p['productName'].startswith(tag) for p in full)
+    ordered = sorted(full, key=lambda p: (p['stockQty'] == 0, p['productId']))
+    ids = [p['productId'] for p in ordered]
+    if args.customers:
+        owner = store(args.port)
+        item = product(owner, "混合负载测试", 1, args.users)
+    if args.streams:
+        owner = store(args.port)
+        trigger = product(owner, '容量测试补货', 1, 1)
+    # 生成样本使用直接 SQL。先预热，确认应用可以看到这个批次。
+    categories = fetch(args.port, '/products/categories')[0]
+    for _ in range(2):
+        for page in (1, 21, 42):
+            assert fetch(args.port, f'/products/page?keyword={tag}&page={page}')[0]['total'] == 1000
+    config = dict(port=args.port, users=args.users, seconds=args.seconds, rps=args.rps,
+                  keyword=tag, ids=ids, streams=args.streams, burst=args.burst,
+                  categoryIds=[c['categoryId'] for c in categories])
+    if args.customers:
+        config['productId'] = item
+    driver = Path(__file__).with_name('customer_load.cjs' if args.customers else 'catalog_load.cjs')
+    before = db_cost(args)
+    ok = False
+    with subprocess.Popen(['node', str(driver)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, encoding='utf8') as child:
+        try:
+            child.stdin.write(json.dumps(config))
+            child.stdin.close()
+            for line in child.stdout:
+                event = json.loads(line)
+                print(line.strip(), flush=True)
+                if event.get('phase') == 'change':
+                    owner.check(f'{GOODS}/{trigger}/stock', dict(requestId=str(uuid4()), delta=1))
+                if 'passed' in event:
+                    ok = event['passed']
+        finally:
+            if child.poll() is None:
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+    calls, rows, timer = [a-b for a,b in zip(db_cost(args), before)]
+    print(json.dumps(dict(db_queries=calls, rows_examined=rows, db_ms=round(timer/1e9, 2))), flush=True)
+    if args.customers:
+        expected = args.users // 20
+        counts = sql(args, f"""
+            SELECT COUNT(DISTINCT o.user_id), COUNT(DISTINCT p.group_id), COUNT(*)
+            FROM stock_log l JOIN sales_order o ON l.order_id=o.order_id
+            JOIN payment_record p ON p.group_id=o.group_id
+            WHERE l.product_id={item} AND l.change_type='RESERVE' AND l.delta=-1
+              AND p.paid_amount=1 AND o.order_status='TO_SHIP';
+            SELECT stock_qty FROM product WHERE product_id={item};
+            SELECT COUNT(*) FROM cart_item WHERE product_id={item} AND quantity=1;
+        """)
+        values = list(map(int, counts.split()))
+        print(json.dumps(dict(buyers_payments_reserves_stock_carts=values)), flush=True)
+        assert values == [expected, expected, expected, args.users-expected, args.users//5]
+    return ok and child.returncode == 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--mysql', default=shutil.which('mysql'))
+    parser.add_argument('--client-config', type=Path, required=True)
+    parser.add_argument('--isolated-test-db', action='store_true')
+    parser.add_argument('--users', type=int, default=10000)
+    parser.add_argument('--rps', type=int, default=1000)
+    parser.add_argument('--seconds', type=int, default=60)
+    parser.add_argument('--streams', action='store_true', help='每位访客保持一条 SSE，期间商家补货一次')
+    parser.add_argument('--burst', action='store_true', help='补货后每条 SSE 追加列表和分类两次回查')
+    parser.add_argument('--customers', action='store_true', help='通过真实注册建立独立会话，每人发起六个请求')
+    args = parser.parse_args()
+    if args.customers and (args.users % 20 or args.streams or args.seconds != 60 or args.rps != args.users//10):
+        parser.error('混合场景固定六轮、每轮 10 秒。人数是 20 的倍数，rps 为人数的十分之一，单独测长连接。')
+    if not (args.isolated_test_db and __debug__ and args.mysql and shutil.which('node')
+            and args.client_config.is_file() and 1024 <= args.port <= 65535 and args.port != 8080
+            and 1 <= args.users <= 10000 and 1 <= args.rps <= 5000 and 5 <= args.seconds <= 300
+            and (not args.burst or args.streams) and (not args.streams or args.seconds >= 20)):
+        parser.error('仅限本机独立测试环境。检查端口、Node、MySQL、参数范围和 Python 断言。')
+    if int(sql(args, 'SELECT @@port')) == 3306:
+        parser.error('请使用非默认端口的独立库')
+    with fixture(args, 1000) as tag:
+        if not run(args, tag):
+            raise SystemExit('未达到容量门槛，请检查上方输出')
+
+
+if __name__ == '__main__':
+    main()
