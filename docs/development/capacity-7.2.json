@@ -1,0 +1,502 @@
+[
+  {
+    "version": "7.1",
+    "max_heap_mib": 640,
+    "options": "--seconds 20",
+    "results": [
+      {
+        "users": 10000,
+        "seconds": 20,
+        "rps": 1000,
+        "planned": 20000,
+        "seen": 10000,
+        "done": 18253,
+        "dropped": 1747,
+        "wrong": 0,
+        "transport": 0,
+        "peak": 512,
+        "p50_ms": 440.21,
+        "p95_ms": 909.32,
+        "p99_ms": 1446.03,
+        "completed_per_s": 893.7,
+        "ready": 0,
+        "heartbeats": 0,
+        "notified": 0,
+        "disconnected": 0,
+        "push_p99_ms": null,
+        "eventReads": 0,
+        "minFree": 732,
+        "peakNode": 128,
+        "passed": false
+      },
+      {
+        "db_queries": 27439,
+        "rows_examined": 50517683,
+        "db_ms": 166977.02
+      }
+    ]
+  },
+  {
+    "version": "7.1",
+    "max_heap_mib": 640,
+    "options": "",
+    "results": [
+      {
+        "users": 10000,
+        "seconds": 60,
+        "rps": 1000,
+        "planned": 60000,
+        "seen": 10000,
+        "done": 60000,
+        "dropped": 0,
+        "wrong": 0,
+        "transport": 0,
+        "peak": 378,
+        "p50_ms": 13.45,
+        "p95_ms": 290.73,
+        "p99_ms": 573.93,
+        "completed_per_s": 999.2,
+        "ready": 0,
+        "heartbeats": 0,
+        "notified": 0,
+        "disconnected": 0,
+        "push_p99_ms": null,
+        "eventReads": 0,
+        "minFree": 871,
+        "peakNode": 123,
+        "passed": true
+      },
+      {
+        "db_queries": 89965,
+        "rows_examined": 136401671,
+        "db_ms": 411935.74
+      }
+    ]
+  },
+  {
+    "version": "7.1",
+    "max_heap_mib": 640,
+    "options": "--streams --seconds 30",
+    "results": [
+      {
+        "error": "Connection lost during ramp",
+        "ready": 5987,
+        "disconnected": 87,
+        "heartbeats": 1100,
+        "minFree": 678,
+        "peakNode": 187,
+        "passed": false
+      },
+      {
+        "db_queries": 0,
+        "rows_examined": 0,
+        "db_ms": 0.0
+      }
+    ]
+  },
+  {
+    "version": "7.2 candidate",
+    "max_heap_mib": 1536,
+    "options": "--users 2000 --rps 200 --seconds 25 --streams",
+    "results": [
+      {
+        "users": 2000,
+        "seconds": 25,
+        "rps": 200,
+        "planned": 5000,
+        "seen": 2000,
+        "done": 5000,
+        "dropped": 0,
+        "wrong": 0,
+        "transport": 0,
+        "peak": 12,
+        "p50_ms": 7.04,
+        "p95_ms": 17.32,
+        "p99_ms": 23.25,
+        "completed_per_s": 199.8,
+        "ready": 2000,
+        "heartbeats": 2000,
+        "notified": 2000,
+        "disconnected": 0,
+        "push_p99_ms": 458.15,
+        "eventReads": 0,
+        "minFree": 1498,
+        "peakNode": 141,
+        "passed": true
+      },
+      {
+        "db_queries": 1508,
+        "rows_examined": 2241373,
+        "db_ms": 3772.85
+      }
+    ]
+  },
+  {
+    "version": "7.2 candidate",
+    "max_heap_mib": 1536,
+    "options": "--streams",
+    "results": [
+      {
+        "users": 10000,
+        "seconds": 60,
+        "rps": 1000,
+        "planned": 60000,
+        "seen": 10000,
+        "done": 60000,
+        "dropped": 0,
+        "wrong": 0,
+        "transport": 0,
+        "peak": 23,
+        "p50_ms": 6.55,
+        "p95_ms": 14.74,
+        "p99_ms": 16.69,
+        "completed_per_s": 999.6,
+        "ready": 10000,
+        "heartbeats": 10000,
+        "notified": 10000,
+        "disconnected": 0,
+        "push_p99_ms": 462.98,
+        "eventReads": 0,
+        "minFree": 337,
+        "peakNode": 329,
+        "passed": true
+      },
+      {
+        "db_queries": 5730,
+        "rows_examined": 6125389,
+        "db_ms": 11093.44
+      }
+    ]
+  },
+  {
+    "version": "7.2 candidate",
+    "max_heap_mib": 640,
+    "options": "--customers",
+    "results": [
+      {
+        "accounts": 10000,
+        "setup_seconds": 324.94
+      },
+      {
+        "name": "profile",
+        "count": 19375,
+        "p50": 6.73,
+        "p95": 14.32,
+        "p99": 20.42
+      },
+      {
+        "name": "add",
+        "count": 2000,
+        "p50": 9.25,
+        "p95": 16.11,
+        "p99": 22.66
+      },
+      {
+        "name": "detail",
+        "count": 17750,
+        "p50": 3.02,
+        "p95": 12.75,
+        "p99": 16.14
+      },
+      {
+        "name": "order",
+        "count": 500,
+        "p50": 16.78,
+        "p95": 24.61,
+        "p99": 33.33
+      },
+      {
+        "name": "page",
+        "count": 17875,
+        "p50": 14.06,
+        "p95": 22.28,
+        "p99": 29.48
+      },
+      {
+        "name": "cart",
+        "count": 2000,
+        "p50": 2.74,
+        "p95": 11.7,
+        "p99": 22.61
+      },
+      {
+        "name": "pay",
+        "count": 500,
+        "p50": 8.5,
+        "p95": 18.34,
+        "p99": 32.07
+      },
+      {
+        "accounts": 10000,
+        "planned": 60000,
+        "peak": 56,
+        "overall": {
+          "count": 60000,
+          "p50": 6.07,
+          "p95": 18.69,
+          "p99": 25.67
+        },
+        "errors": 0,
+        "failures": {},
+        "confirmed": 500,
+        "elapsed_seconds": 60.055,
+        "passed": true
+      },
+      {
+        "db_queries": 40671,
+        "rows_examined": 47800475,
+        "db_ms": 135916.52
+      },
+      {
+        "buyers_payments_reserves_stock_carts": [
+          500,
+          500,
+          500,
+          9500,
+          2000
+        ]
+      }
+    ]
+  },
+  {
+    "version": "b17d1a2",
+    "max_heap_mib": 1536,
+    "options": "--streams --burst",
+    "results": [
+      {
+        "users": 10000,
+        "seconds": 60,
+        "rps": 1000,
+        "planned": 60000,
+        "seen": 10000,
+        "done": 79947,
+        "dropped": 53,
+        "wrong": 0,
+        "transport": 0,
+        "peak": 512,
+        "p50_ms": 7.44,
+        "p95_ms": 53.89,
+        "p99_ms": 67.35,
+        "completed_per_s": 1332.1,
+        "max_one_second": 8172,
+        "ready": 10000,
+        "heartbeats": 10000,
+        "notified": 10000,
+        "disconnected": 0,
+        "push_p99_ms": 520.18,
+        "eventReads": 20000,
+        "refresh_p99_ms": 84.41,
+        "minFree": 892,
+        "peakNode": 345,
+        "passed": false
+      },
+      {
+        "db_queries": 5745,
+        "rows_examined": 6167896,
+        "db_ms": 12380.9
+      }
+    ]
+  },
+  {
+    "version": "b17d1a2",
+    "max_heap_mib": 1536,
+    "options": "--streams --burst (repeat)",
+    "results": [
+      {
+        "error": "Host free memory under 320 MiB",
+        "ready": 10000,
+        "disconnected": 0,
+        "heartbeats": 10000,
+        "minFree": 222,
+        "peakNode": 398,
+        "passed": false
+      },
+      {
+        "db_queries": 5548,
+        "rows_examined": 5941091,
+        "db_ms": 11654.08
+      }
+    ]
+  },
+  {
+    "version": "8529f3f",
+    "max_heap_mib": 1536,
+    "options": "--streams --burst --combined",
+    "results": [
+      {
+        "users": 10000,
+        "seconds": 60,
+        "rps": 1000,
+        "planned": 60000,
+        "seen": 10000,
+        "done": 70000,
+        "dropped": 0,
+        "wrong": 0,
+        "transport": 0,
+        "peak": 149,
+        "p50_ms": 6.55,
+        "p95_ms": 15.18,
+        "p99_ms": 21.77,
+        "completed_per_s": 1166.2,
+        "max_one_second": 4635,
+        "ready": 10000,
+        "heartbeats": 10000,
+        "notified": 10000,
+        "disconnected": 0,
+        "push_p99_ms": 500.29,
+        "eventReads": 10000,
+        "refresh_p99_ms": 28.65,
+        "minFree": 524,
+        "peakNode": 325,
+        "passed": true
+      },
+      {
+        "db_queries": 5725,
+        "rows_examined": 6140274,
+        "db_ms": 12796.65
+      }
+    ]
+  },
+  {
+    "version": "8529f3f",
+    "max_heap_mib": 384,
+    "options": "",
+    "results": [
+      {
+        "users": 10000,
+        "seconds": 60,
+        "rps": 1000,
+        "planned": 60000,
+        "seen": 10000,
+        "done": 60000,
+        "dropped": 0,
+        "wrong": 0,
+        "transport": 0,
+        "peak": 18,
+        "p50_ms": 7.42,
+        "p95_ms": 15.05,
+        "p99_ms": 20.98,
+        "completed_per_s": 999.7,
+        "max_one_second": 1012,
+        "ready": 0,
+        "heartbeats": 0,
+        "notified": 0,
+        "disconnected": 0,
+        "push_p99_ms": null,
+        "eventReads": 0,
+        "refresh_p99_ms": null,
+        "minFree": 1746,
+        "peakNode": 75,
+        "passed": true
+      },
+      {
+        "db_queries": 5669,
+        "rows_examined": 6077266,
+        "db_ms": 15436.66
+      }
+    ]
+  },
+  {
+    "version": "8529f3f",
+    "max_heap_mib": 1536,
+    "options": "--customers --streams",
+    "results": [
+      {
+        "accounts": 10000,
+        "setup_seconds": 318.11
+      },
+      {
+        "ready": 10000,
+        "disconnected": 0,
+        "minFree": 2243
+      },
+      {
+        "ready": 10000,
+        "pulse": 10000,
+        "disconnected": 0,
+        "notifications": 3000,
+        "mismatches": 0,
+        "minFree": 1721
+      },
+      {
+        "name": "profile",
+        "count": 19375,
+        "p50": 7.27,
+        "p95": 15.46,
+        "p99": 27.07
+      },
+      {
+        "name": "detail",
+        "count": 17750,
+        "p50": 3.13,
+        "p95": 12.57,
+        "p99": 16.24
+      },
+      {
+        "name": "add",
+        "count": 2000,
+        "p50": 9.31,
+        "p95": 16.27,
+        "p99": 21.3
+      },
+      {
+        "name": "page",
+        "count": 17875,
+        "p50": 11.95,
+        "p95": 18.86,
+        "p99": 24.61
+      },
+      {
+        "name": "order",
+        "count": 500,
+        "p50": 16.69,
+        "p95": 25.43,
+        "p99": 33.92
+      },
+      {
+        "name": "cart",
+        "count": 2000,
+        "p50": 2.82,
+        "p95": 9.81,
+        "p99": 14.03
+      },
+      {
+        "name": "pay",
+        "count": 500,
+        "p50": 7.83,
+        "p95": 16.18,
+        "p99": 28.19
+      },
+      {
+        "accounts": 10000,
+        "planned": 60000,
+        "peak": 30,
+        "overall": {
+          "count": 60000,
+          "p50": 6.22,
+          "p95": 16.9,
+          "p99": 24.81
+        },
+        "errors": 0,
+        "failures": {},
+        "confirmed": 500,
+        "elapsed_seconds": 60.028,
+        "passed": true
+      },
+      {
+        "db_queries": 40676,
+        "rows_examined": 47981832,
+        "db_ms": 110766.31
+      },
+      {
+        "buyers_payments_reserves_stock_carts": [
+          500,
+          500,
+          500,
+          9500,
+          2000
+        ]
+      }
+    ]
+  }
+]
