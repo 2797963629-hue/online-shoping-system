@@ -128,6 +128,26 @@ def verify(port):
     compare(guest, [restocked], keyword=key, categoryId=last_category, inStock=1)
     print("通过　四种身份可见性一致、跨页分类、末页下架、监管限制、暂停和恢复营业")
 
+    # 已有详情、列表与分类的命中项。以下修改后立即查询，不能依赖过期或 SSE 的时机。
+    pid = ids[-1]
+    path = f"/products/{pid}"
+    assert guest.check(path) == restocked
+    seller.check(f"{GOODS}/{pid}", dict(productName=restocked["productName"], categoryId=20,
+                                        unitPrice=9.25, editVersion=restocked["editVersion"]), "PUT")
+    updated = guest.check(path)
+    assert updated["unitPrice"] == 9.25 and updated["categoryId"] == 20
+    assert page(guest, keyword=key, sort="high")["items"][0] == updated
+    assert page(guest, keyword=key, categoryId=last_category, inStock=1)["total"] == 0
+    assert category not in guest.check(CATEGORIES)
+    moderation = f"/api/admin/products/{pid}/moderation"
+    admin.check(moderation, dict(blocked=True, reason="缓存可见性验收"), "PUT")
+    assert buyer.send(path)[0] == 404
+    assert page(guest, keyword=key, sort="high")["total"] == 24
+    admin.check(moderation, dict(blocked=False, reason="恢复可见"), "PUT")
+    assert buyer.check(path) == updated
+    assert page(guest, keyword=key, sort="high")["total"] == 25
+    print("通过　商品改价、换分类、平台限制和恢复后详情与分页立即一致")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

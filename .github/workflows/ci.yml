@@ -12,6 +12,7 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: gougo-ci-${{ github.run_id }}-${{ github.run_attempt }}
       GOUGO_PORT: "18088"
+      GOUGO_PROFILE: capacity
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v5

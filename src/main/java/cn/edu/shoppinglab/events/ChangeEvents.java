@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.events;
 
+import cn.edu.shoppinglab.product.CatalogCache;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -14,8 +15,10 @@ import static cn.edu.shoppinglab.events.Audience.*;
 public class ChangeEvents {
     private final ChangeMapper mapper;
     private final EventStreams streams;
+    private final CatalogCache catalog;
 
-    public ChangeEvents(ChangeMapper mapper, EventStreams streams) {
+    public ChangeEvents(ChangeMapper mapper, EventStreams streams, CatalogCache catalog) {
+        this.catalog = catalog;
         this.mapper = mapper;
         this.streams = streams;
     }
@@ -23,13 +26,18 @@ public class ChangeEvents {
     // 一次提交对每个接收方最多发送一条消息。回滚时 Spring 不调用 afterCommit。
     private final class Batch implements TransactionSynchronization {
         final Map<Audience, Set<String>> changes = new LinkedHashMap<>();
+        boolean catalogWrite;
 
         void add(Audience recipient, String topic) {
             changes.computeIfAbsent(recipient, ignored -> new LinkedHashSet<>()).add(topic);
         }
 
         @Override
-        public void afterCommit() { streams.publish(changes); }
+        public void afterCommit() {
+            // 事务内判断是否应广播可能读到旧的店铺可见性，失效不依赖该判断。
+            if (catalogWrite) catalog.invalidate();
+            streams.publish(changes);
+        }
     }
 
     private void record(Consumer<Batch> action) {
@@ -76,6 +84,7 @@ public class ChangeEvents {
     public void shopState(long shop) {
         long owner = mapper.owner(shop);
         record(b -> {
+            b.catalogWrite = true;
             b.add(customer(owner), "profile");
             b.add(merchant(shop), "shop");
             b.add(merchant(shop), "products");
@@ -97,6 +106,7 @@ public class ChangeEvents {
 
     public void product(long shop, long id, ProductChange change) {
         record(b -> {
+            b.catalogWrite = true;
             b.add(merchant(shop), "products");
             b.add(ADMIN, "products");
             if (change == ProductChange.VISIBILITY || change == ProductChange.MODERATION)

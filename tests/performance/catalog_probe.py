@@ -111,7 +111,8 @@ def db_cost(args):
 
 def report_cost(args, before):
     calls, rows, picoseconds = [a - b for a, b in zip(db_cost(args), before)]
-    assert calls > 0, '需要 Performance Schema 的商品查询摘要'
+    # 预热后整个采样窗口可能都命中缓存。先确认基线里确实存在商品查询。
+    assert before[0] > 0 and calls >= 0, '需要 Performance Schema 的商品查询摘要'
     return dict(db_queries=calls, rows_examined=rows, db_ms=round(picoseconds / 1e9, 2))
 
 
