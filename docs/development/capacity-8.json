@@ -1,0 +1,924 @@
+{
+  "date": "2026-12-18",
+  "application": "d280a397fe86c0ad9322d90847a85a6e1ba78ffb",
+  "environment": {
+    "network": "Windows, loopback HTTP, one JVM, local MySQL and load generator",
+    "cpu": "Ryzen 7 7745HX",
+    "physical_memory_MiB": 15541,
+    "jdk": "21.0.8",
+    "active_processor_count": 6,
+    "java_gc": "G1GC, MaxGCPauseMillis=100",
+    "java_heap_MiB": {
+      "initial": 64,
+      "incident_max": 640,
+      "first_10000_max": 1280,
+      "second_10000_max": 1152
+    },
+    "node": "24.24.0",
+    "second_node_options": "--max-old-space-size=320 --max-semi-space-size=8",
+    "python": "3.10.11",
+    "mysql": "8.4.8",
+    "buffer_pool_MiB": 64,
+    "binlog": false,
+    "innodb_flush_log_at_trx_commit": 1,
+    "profile": "capacity"
+  },
+  "units": {
+    "latency": "ms, nearest rank in the workload driver",
+    "hot_product": "per order attempt, includes sold out, before payment",
+    "row_lock_ms": "cumulative InnoDB wait over burst, instance-wide",
+    "mixed": "per scheduled request, includes queuing; last minute includes tail",
+    "restockToRead": "restock command to first completed catalog read, including client delay",
+    "restockToStock": "subset with actual restocked product in first returned page",
+    "minFree": "MiB, sampled host availability",
+    "catalog_sql": "SELECT matching v_active_product, includes setup after warmup",
+    "buyers_payments_reserves_stock_carts": "matched buyers, paid groups, reserve rows, remaining stock, cart rows",
+    "resources": "Sampled about once per second from after registration began until driver exit; peaks need not coincide.",
+    "watch": "5s samples, may include cool-down; rolling windows overlap; includes separate admin login",
+    "restart": "public failure to first successful public read, includes manual intervention"
+  },
+  "baseline_smoke": {
+    "application": "346c951",
+    "driver": "pre-review, no per-receipt proof; exploratory only",
+    "hot_product": {
+      "phase": "complete",
+      "passed": true,
+      "users": 20,
+      "stock": 3,
+      "prepare_ms": 1428.42,
+      "sent": 20,
+      "counts": {
+        "success": 3,
+        "sold_out": 17,
+        "conflict": 0,
+        "timeout": 0,
+        "error": 0
+      },
+      "send_span_ms": 1.077,
+      "send_p95_ms": 1.016,
+      "p95_ms": 112.76,
+      "p99_ms": 113.197,
+      "row_lock_waits": 18,
+      "row_lock_ms": 542,
+      "reserved": {
+        "orders": 3,
+        "reserves": 3,
+        "remaining": 0,
+        "payments": 0,
+        "paid_amount": 0,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      },
+      "payment_counts": {
+        "success": 3,
+        "timeout": 0,
+        "error": 0
+      },
+      "final": {
+        "orders": 3,
+        "reserves": 3,
+        "remaining": 0,
+        "payments": 3,
+        "paid_amount": 7.5,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      }
+    },
+    "mixed": {
+      "fixture": {
+        "visible": 1000,
+        "inserted": 1003,
+        "image_storage_bytes": 14353333
+      },
+      "preparation": {
+        "accounts": 200,
+        "setup_seconds": 6.17
+      },
+      "channels": {
+        "ready": 200,
+        "pulse": 200,
+        "disconnected": 0,
+        "notifications": 180,
+        "mismatches": 0,
+        "minFree": 482
+      },
+      "actions": {
+        "profile": {
+          "count": 1170,
+          "p50": 9.58,
+          "p95": 16.71,
+          "p99": 17.79
+        },
+        "order": {
+          "count": 30,
+          "p50": 21,
+          "p95": 31.8,
+          "p99": 32.04
+        },
+        "add": {
+          "count": 120,
+          "p50": 12.14,
+          "p95": 19.19,
+          "p99": 20.41
+        },
+        "detail": {
+          "count": 1062,
+          "p50": 8.41,
+          "p95": 16.05,
+          "p99": 17.21
+        },
+        "page": {
+          "count": 1068,
+          "p50": 13.04,
+          "p95": 24.66,
+          "p99": 28.49
+        },
+        "pay": {
+          "count": 30,
+          "p50": 12.18,
+          "p95": 20.09,
+          "p99": 23.22
+        },
+        "cart": {
+          "count": 120,
+          "p50": 8.59,
+          "p95": 16.2,
+          "p99": 17.58
+        }
+      },
+      "accounts": 200,
+      "planned": 3600,
+      "peak": 6,
+      "overall": {
+        "count": 3600,
+        "p50": 10.27,
+        "p95": 20.84,
+        "p99": 26.04
+      },
+      "errors": 0,
+      "failures": {},
+      "confirmed": 30,
+      "minutes": [
+        {
+          "minute": 1,
+          "base": {
+            "count": 1200,
+            "p50": 10.2,
+            "p95": 20.64,
+            "p99": 25.4
+          },
+          "refresh": {
+            "count": 2200,
+            "p50": 8.59,
+            "p95": 21.45,
+            "p99": 25.49
+          },
+          "batches": 2200,
+          "confirmed": 10,
+          "added": 40,
+          "notifications": 60,
+          "followup": 200,
+          "passed": true
+        },
+        {
+          "minute": 2,
+          "base": {
+            "count": 1200,
+            "p50": 10.49,
+            "p95": 20.77,
+            "p99": 25.78
+          },
+          "refresh": {
+            "count": 2000,
+            "p50": 8.64,
+            "p95": 21.88,
+            "p99": 26.35
+          },
+          "batches": 2000,
+          "confirmed": 10,
+          "added": 40,
+          "notifications": 60,
+          "followup": 200,
+          "passed": true
+        },
+        {
+          "minute": 3,
+          "base": {
+            "count": 1200,
+            "p50": 10.15,
+            "p95": 21.06,
+            "p99": 26.35
+          },
+          "refresh": {
+            "count": 2000,
+            "p50": 8.9,
+            "p95": 22.2,
+            "p99": 26.65
+          },
+          "batches": 2000,
+          "confirmed": 10,
+          "added": 40,
+          "notifications": 60,
+          "followup": 200,
+          "passed": true
+        }
+      ],
+      "catalog": {
+        "events": 6200,
+        "covered": 6200,
+        "initial": 200,
+        "followup": 600,
+        "batches": 6200,
+        "pending": 0,
+        "tail": 0,
+        "tailDue": 0,
+        "stockChecks": 155
+      },
+      "push": {
+        "count": 200,
+        "p50": 201.92,
+        "p95": 449.37,
+        "p99": 449.71
+      },
+      "refresh": {
+        "count": 6200,
+        "p50": 8.7,
+        "p95": 21.9,
+        "p99": 26.08
+      },
+      "restockToRead": {
+        "count": 200,
+        "p50": 1681.25,
+        "p95": 2974.24,
+        "p99": 3144.11
+      },
+      "restockToStock": {
+        "count": 5,
+        "p50": 1250.37,
+        "p95": 2435.63,
+        "p99": 2435.63
+      },
+      "initialRefresh": {
+        "count": 200,
+        "p50": 10.21,
+        "p95": 23.06,
+        "p99": 26.08
+      },
+      "laterRefresh": {
+        "count": 6000,
+        "p50": 8.66,
+        "p95": 21.85,
+        "p99": 26.07
+      },
+      "elapsed_seconds": 180.003,
+      "passed": true,
+      "catalog_sql": {
+        "db_queries": 5493,
+        "rows_examined": 9636520,
+        "db_ms": 18650.69
+      },
+      "reconciliation": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          10,
+          30,
+          30,
+          170,
+          40
+        ],
+        "expected": [
+          10,
+          30,
+          30,
+          170,
+          40
+        ],
+        "actual": [
+          10,
+          30,
+          30,
+          170,
+          40
+        ],
+        "invalid_buyers": 0,
+        "invalid_carts": 0,
+        "reserve_rows": 30,
+        "reconciled": true,
+        "passed": true
+      },
+      "removed": 1003
+    }
+  },
+  "hot_product": [
+    {
+      "phase": "complete",
+      "passed": true,
+      "users": 20,
+      "stock": 3,
+      "prepare_ms": 1218.22,
+      "sent": 20,
+      "counts": {
+        "success": 3,
+        "sold_out": 17,
+        "conflict": 0,
+        "timeout": 0,
+        "error": 0
+      },
+      "send_span_ms": 0.962,
+      "send_p50_ms": 0.402,
+      "send_p95_ms": 0.885,
+      "send_p99_ms": 0.962,
+      "p95_ms": 28.867,
+      "p99_ms": 29.349,
+      "row_lock_waits": 17,
+      "row_lock_ms": 108,
+      "reserved": {
+        "orders": 3,
+        "reserves": 3,
+        "remaining": 0,
+        "payments": 0,
+        "paid_amount": 0,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      },
+      "payment_counts": {
+        "success": 3,
+        "timeout": 0,
+        "error": 0
+      },
+      "final": {
+        "orders": 3,
+        "reserves": 3,
+        "remaining": 0,
+        "payments": 3,
+        "paid_amount": 7.5,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      }
+    },
+    {
+      "phase": "complete",
+      "passed": true,
+      "users": 100,
+      "stock": 10,
+      "prepare_ms": 4044.0,
+      "sent": 100,
+      "counts": {
+        "success": 10,
+        "sold_out": 90,
+        "conflict": 0,
+        "timeout": 0,
+        "error": 0
+      },
+      "send_span_ms": 12.571,
+      "send_p50_ms": 2.381,
+      "send_p95_ms": 9.858,
+      "send_p99_ms": 11.725,
+      "p95_ms": 112.889,
+      "p99_ms": 116.556,
+      "row_lock_waits": 69,
+      "row_lock_ms": 440,
+      "reserved": {
+        "orders": 10,
+        "reserves": 10,
+        "remaining": 0,
+        "payments": 0,
+        "paid_amount": 0,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      },
+      "payment_counts": {
+        "success": 10,
+        "timeout": 0,
+        "error": 0
+      },
+      "final": {
+        "orders": 10,
+        "reserves": 10,
+        "remaining": 0,
+        "payments": 10,
+        "paid_amount": 25.0,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      }
+    },
+    {
+      "phase": "complete",
+      "passed": true,
+      "users": 300,
+      "stock": 30,
+      "prepare_ms": 11528.57,
+      "sent": 300,
+      "counts": {
+        "success": 30,
+        "sold_out": 270,
+        "conflict": 0,
+        "timeout": 0,
+        "error": 0
+      },
+      "send_span_ms": 31.617,
+      "send_p50_ms": 7.859,
+      "send_p95_ms": 25.155,
+      "send_p99_ms": 29.096,
+      "p95_ms": 306.283,
+      "p99_ms": 317.123,
+      "row_lock_waits": 189,
+      "row_lock_ms": 1029,
+      "reserved": {
+        "orders": 30,
+        "reserves": 30,
+        "remaining": 0,
+        "payments": 0,
+        "paid_amount": 0,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      },
+      "payment_counts": {
+        "success": 30,
+        "timeout": 0,
+        "error": 0
+      },
+      "final": {
+        "orders": 30,
+        "reserves": 30,
+        "remaining": 0,
+        "payments": 30,
+        "paid_amount": 75.0,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      }
+    }
+  ],
+  "lock": {
+    "phase": "lock",
+    "groups": 20,
+    "detected_from_due_ms": 148,
+    "alert_from_due_ms": 10213,
+    "releasing_from_due_ms": 11786,
+    "observed_lock_wait": true,
+    "public_reads": 66,
+    "public_failures": 0,
+    "max_sample_gap_ms": 250,
+    "drained_after_unlock_ms": 125,
+    "slow_sql_after": 2,
+    "expired": 20,
+    "stock": 20,
+    "paid": 0,
+    "passed": true
+  },
+  "restart": {
+    "phase": "restart",
+    "last_ok_ms": 14578,
+    "first_down_ms": 16343,
+    "recovered_ms": 24015,
+    "observed_outage_ms": 7672,
+    "admin_reauthenticated_ms": 24531,
+    "paid_order_intact": true,
+    "previous_session_rejected": true,
+    "new_jvm": true,
+    "same_database": true,
+    "uptime_after_s": 3,
+    "passed": true
+  },
+  "aborted_10000": {
+    "reason": "free-memory-under-320-MiB",
+    "passed": false,
+    "preparation": {
+      "accounts": 10000,
+      "setup_seconds": 332.33
+    },
+    "channels_at_start": {
+      "ready": 10000,
+      "disconnected": 0,
+      "minFree": 732
+    },
+    "catalog_sql": {
+      "db_queries": 10075,
+      "rows_examined": 10425071,
+      "db_ms": 22687.69
+    },
+    "reconciliation": {
+      "phase": "reconciliation",
+      "buyers_payments_reserves_stock_carts": [
+        500,
+        731,
+        856,
+        9144,
+        0
+      ],
+      "expected": [
+        500,
+        1500,
+        1500,
+        8500,
+        2000
+      ],
+      "actual": [
+        500,
+        731,
+        856,
+        9144,
+        0
+      ],
+      "invalid_buyers": 500,
+      "invalid_carts": 2000,
+      "reserve_rows": 856,
+      "receipt_rows": 856,
+      "receipts_match": false,
+      "reconciled": false,
+      "passed": false
+    },
+    "resources": {
+      "samples": 429,
+      "sampled_period_s": 438.03,
+      "peak_working_set_MiB": {
+        "java": 1510,
+        "node": 406,
+        "mysql": 198
+      }
+    },
+    "watch": {
+      "phase": "watch",
+      "samples": 37,
+      "failures": 0,
+      "passed": true,
+      "range_ms": [
+        0,
+        180562
+      ],
+      "observed_min_max": {
+        "requests60s": [
+          0,
+          180673
+        ],
+        "errors60s": [
+          0,
+          0
+        ],
+        "slowRequests60s": [
+          0,
+          1
+        ],
+        "slowSql60s": [
+          0,
+          0
+        ],
+        "overdueGroups": [
+          0,
+          0
+        ],
+        "oldestOverdueSeconds": [
+          0,
+          0
+        ],
+        "activeStreams": [
+          0,
+          10000
+        ],
+        "poolActive": [
+          0,
+          6
+        ],
+        "poolMax": [
+          10,
+          10
+        ],
+        "poolPending": [
+          0,
+          0
+        ],
+        "heapUsedBytes": [
+          52078488,
+          1264540616
+        ],
+        "heapMaxBytes": [
+          1342177280,
+          1342177280
+        ]
+      },
+      "at_10000_streams": 15
+    },
+    "sampling": "Probe started after application and socket ownership checks. Includes disconnected clients after driver exit. No complete latency series.",
+    "removed": 1003
+  },
+  "mixed_10000": {
+    "fixture": {
+      "visible": 1000,
+      "inserted": 1003,
+      "image_storage_bytes": 14353333
+    },
+    "preparation": {
+      "accounts": 10000,
+      "setup_seconds": 330.13
+    },
+    "channels": {
+      "ready": 10000,
+      "pulse": 10000,
+      "disconnected": 0,
+      "notifications": 9000,
+      "mismatches": 0,
+      "minFree": 543
+    },
+    "actions": {
+      "profile": {
+        "count": 58125,
+        "p50": 6.53,
+        "p95": 15.39,
+        "p99": 25.58
+      },
+      "add": {
+        "count": 6000,
+        "p50": 7.93,
+        "p95": 17.68,
+        "p99": 25.72
+      },
+      "page": {
+        "count": 53625,
+        "p50": 4.77,
+        "p95": 15.71,
+        "p99": 19.52
+      },
+      "detail": {
+        "count": 53250,
+        "p50": 4.64,
+        "p95": 15.38,
+        "p99": 18.99
+      },
+      "order": {
+        "count": 1500,
+        "p50": 14,
+        "p95": 24.1,
+        "p99": 37.93
+      },
+      "pay": {
+        "count": 1500,
+        "p50": 10.41,
+        "p95": 20.4,
+        "p99": 27.42
+      },
+      "cart": {
+        "count": 6000,
+        "p50": 5.54,
+        "p95": 14.72,
+        "p99": 20.15
+      }
+    },
+    "accounts": 10000,
+    "planned": 180000,
+    "peak": 117,
+    "overall": {
+      "count": 180000,
+      "p50": 5.56,
+      "p95": 15.75,
+      "p99": 21.54
+    },
+    "errors": 0,
+    "failures": {},
+    "confirmed": 1500,
+    "minutes": [
+      {
+        "minute": 1,
+        "base": {
+          "count": 60000,
+          "p50": 5.35,
+          "p95": 15.87,
+          "p99": 21.71
+        },
+        "refresh": {
+          "count": 120780,
+          "p50": 4.74,
+          "p95": 15.47,
+          "p99": 19.4
+        },
+        "batches": 120780,
+        "confirmed": 500,
+        "added": 2000,
+        "notifications": 3000,
+        "followup": 10000,
+        "passed": true
+      },
+      {
+        "minute": 2,
+        "base": {
+          "count": 60000,
+          "p50": 5.67,
+          "p95": 15.66,
+          "p99": 21.05
+        },
+        "refresh": {
+          "count": 110780,
+          "p50": 4.87,
+          "p95": 15.61,
+          "p99": 19.32
+        },
+        "batches": 110780,
+        "confirmed": 500,
+        "added": 2000,
+        "notifications": 3000,
+        "followup": 10000,
+        "passed": true
+      },
+      {
+        "minute": 3,
+        "base": {
+          "count": 60000,
+          "p50": 5.65,
+          "p95": 15.74,
+          "p99": 21.79
+        },
+        "refresh": {
+          "count": 110936,
+          "p50": 4.85,
+          "p95": 15.64,
+          "p99": 19.56
+        },
+        "batches": 110936,
+        "confirmed": 500,
+        "added": 2000,
+        "notifications": 3000,
+        "followup": 10000,
+        "passed": true
+      }
+    ],
+    "catalog": {
+      "events": 342496,
+      "covered": 342496,
+      "initial": 10000,
+      "followup": 30000,
+      "batches": 342496,
+      "pending": 0,
+      "tail": 0,
+      "tailDue": 0,
+      "stockChecks": 8189
+    },
+    "push": {
+      "count": 10000,
+      "p50": 2028.08,
+      "p95": 3762.02,
+      "p99": 3945.82
+    },
+    "refresh": {
+      "count": 342496,
+      "p50": 4.82,
+      "p95": 15.58,
+      "p99": 19.42
+    },
+    "restockToRead": {
+      "count": 10000,
+      "p50": 3519.3,
+      "p95": 5894.11,
+      "p99": 6406.7
+    },
+    "restockToStock": {
+      "count": 239,
+      "p50": 3642.41,
+      "p95": 5664.75,
+      "p99": 6250.5
+    },
+    "initialRefresh": {
+      "count": 10000,
+      "p50": 4.51,
+      "p95": 14.58,
+      "p99": 18.7
+    },
+    "laterRefresh": {
+      "count": 332496,
+      "p50": 4.83,
+      "p95": 15.6,
+      "p99": 19.44
+    },
+    "elapsed_seconds": 180.019,
+    "passed": true,
+    "catalog_sql": {
+      "db_queries": 17763,
+      "rows_examined": 18507752,
+      "db_ms": 38864.3
+    },
+    "reconciliation": {
+      "phase": "reconciliation",
+      "buyers_payments_reserves_stock_carts": [
+        500,
+        1500,
+        1500,
+        8500,
+        2000
+      ],
+      "expected": [
+        500,
+        1500,
+        1500,
+        8500,
+        2000
+      ],
+      "actual": [
+        500,
+        1500,
+        1500,
+        8500,
+        2000
+      ],
+      "invalid_buyers": 0,
+      "invalid_carts": 0,
+      "reserve_rows": 1500,
+      "receipt_rows": 1500,
+      "receipts_match": true,
+      "reconciled": true,
+      "passed": true
+    },
+    "removed": 1003
+  },
+  "watch": {
+    "phase": "watch",
+    "samples": 37,
+    "failures": 0,
+    "passed": true,
+    "range_ms": [
+      16,
+      180610
+    ],
+    "observed_min_max": {
+      "requests60s": [
+        2519,
+        180771
+      ],
+      "errors60s": [
+        0,
+        0
+      ],
+      "slowRequests60s": [
+        0,
+        1
+      ],
+      "slowSql60s": [
+        0,
+        4
+      ],
+      "overdueGroups": [
+        0,
+        0
+      ],
+      "oldestOverdueSeconds": [
+        0,
+        0
+      ],
+      "activeStreams": [
+        10000,
+        10000
+      ],
+      "poolActive": [
+        0,
+        9
+      ],
+      "poolMax": [
+        10,
+        10
+      ],
+      "poolPending": [
+        0,
+        3
+      ],
+      "heapUsedBytes": [
+        962875096,
+        1141871232
+      ],
+      "heapMaxBytes": [
+        1207959552,
+        1207959552
+      ]
+    },
+    "at_10000_streams": 37
+  },
+  "resources": {
+    "samples": 481,
+    "sampled_period_s": 491.35,
+    "peak_working_set_MiB": {
+      "java": 1378,
+      "node": 249,
+      "mysql": 530
+    }
+  }
+}

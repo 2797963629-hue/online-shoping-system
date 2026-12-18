@@ -12,6 +12,7 @@ python tests/run_tests.py --port 8081
 
 | `--suite` 选项 | 验收范围 |
 | --- | --- |
+| `operations` | 管理员权限、监控字段和计数范围、静态资源与 SSE 排除、组合连接生命周期 |
 | `multi_shop` | 店铺申请和并发审核、跨店权限、禁止自购、平台监管 |
 | `inventory` | 图片、商品编辑冲突、补货去重、预占与退款流水 |
 | `checkout` | 地址版本、购物车隔离、跨店拆单、重试、订单快照和缺货并发 |
@@ -38,7 +39,7 @@ python tests/run_tests.py --port 8081 --suite conversations
 python tests/run_tests.py --port 8081 --suite fulfillment --wait-expiry
 ```
 
-默认依次执行 13 组，遇到失败即退出，默认不等待自然超时。单测商城可用 `--suite catalog_page`。
+默认依次执行 14 组，遇到失败即退出，默认不等待自然超时。单测商城可用 `--suite catalog_page`。
 
 ## 付款与超时争锁
 
@@ -119,6 +120,51 @@ python -B tests/performance/capacity.py @options --customers --streams --storefr
 **如何读结果**　`overall.count` 是成功完成的基础请求数，`catalog.batches` 是计划回读批数，`refresh.count` 是成功回读数。两类请求共享 192 个 HTTP 连接和 384 个在途名额。超过名额的 `*-dropped` 表示发出前漏掉的请求，验收失败。技术错误、校验失败和验收项均可计入 `errors`。检查最后的 `reconciliation` 及退出码，对应数组依次列出有付款与预占匹配的买家数、付款组数、预占记录数、剩余库存、购物车行数。目录 SQL 统计限于脚本匹配的公开商品视图查询。复测失败批次请换独立库，避免遗留未付订单在下一次测量中到期。
 
 **关单对照**　同样的脚本先测基线 `cbeecb8`，再测当前版本。通过 HTTP 下单，核对当前实例的临时账号，只为这些结算组设置共同截止时间。按数据库时钟统计到期至状态日志写入的分位数，每约 100 ms 采样已提交的剩余组数。300 组目标是 10 秒内清空，逐单核对预占、释放、超时状态和零付款。用 `--lead 8` 可在打印 `armed` 后单独停下测试应用，保持隔离 MySQL 运行，到期后重启同一测试应用，验证积压自动恢复。采样包含停机和重启等待，超过目标会返回非零状态。
+
+### 第八轮 运行监控与故障演练
+
+[设计与阈值](../docs/superpowers/specs/2026-12-18-operations-design.md) · [实测样本](../docs/development/capacity-8.json)
+
+先按 7.2 和 7.3 准备隔离环境、`$options` 和容量配置。将 `$options` 的应用端口和客户端配置改成对应的独立实例。以下命令分场景执行。每次正式容量测试使用新库。浏览器验收与故障演练使用另一套临时实例，避免污染流量和采样窗口。脚本会写入模拟交易，请确认客户端配置只指向本地临时 MySQL，使用随机口令并保留 Python 断言。运行后停用临时实例并丢弃测试库。
+
+**监控与权限**　执行离线回归和 HTTP 套件。在管理员后台打开「运行监控」。采样接口是 `GET /api/admin/operations`，接收当前会话和可选的 `X-Expected-User`。未登录返回 401，身份不匹配或非管理员返回 403。页面每 10 秒刷新，离开、隐藏或身份失效后清空。管理员页面刷新失败应标记过期，权限失效时不能保留旧读数。
+
+```powershell
+python -B -m unittest discover -s tests/performance -p "test_*.py"
+node --test tests/frontend/*.test.cjs tests/performance/customer_load.test.cjs
+python -B tests/run_tests.py --port 18121 --suite operations
+```
+
+**热点争抢**　每档独立建店、商品、顾客和地址。核实 SQL 与 HTTP 指向同一库后，用同步起跑的线程请求同一商品，完成预占对账后再模拟付款。发送跨度是客户端最早与最晚发起请求之差，响应分位数包含缺货。行锁次数与累计等待是本次抢购区间的实例级差值。检查缺货、其他冲突、超时和错误的分类，两个对账阶段及最终退出码都要通过。
+
+```powershell
+python -B tests/performance/hot_product.py @options --users 20 --stock 3
+python -B tests/performance/hot_product.py @options --users 100 --stock 10
+python -B tests/performance/hot_product.py @options --users 300 --stock 30
+```
+
+**故障与恢复**　锁演练先生成独立结算组，设置共同到期时间，在另一连接持有首组行锁，记录首次发现、最老积压达到 10 秒及解除后的清空时间。检查 MySQL 确有等待、公开商品查询连续成功、逐组关单与库存仅释放一次。先确认没有其他待到期样本。探针约每 200 毫秒查询一次，管理员界面有自己的刷新周期。
+
+```powershell
+python -B tests/performance/operations_probe.py @options --mode lock --groups 20
+python -B tests/performance/operations_probe.py @options --mode restart --seconds 110
+```
+
+重启演练需要两个终端。探针先建立一笔已付款订单。看到第一条 `up` 后在另一个终端停掉**本次启动的临时应用**，保持临时数据库运行。看到 `down` 后用相同端口、配置和 JAR 重新启动它。探针本身不会停服务。观察中断从首次失败算到首次成功，另查启动时间、旧会话失效、新管理员会话、同库标记、已付款订单及预占流水。客户端有探测间隔和超时，结果包含人工启动等待。
+
+**三分钟组合负载**　沿用 7.3 的独立登录会话与真实 SSE。把 60 秒模型重复三次，每分钟每人发起 6 次基础操作，购物车数量按分钟累积。首条命令为小样，第二条为万人测试。若要复现运行读数，在正式测量输出 `ready` 等于人数后，在另一终端启动第三条命令。它会额外登录一个管理员，约每 5 秒取样，不占用顾客名额。
+
+```powershell
+python -B tests/performance/capacity.py @options --customers --streams --storefront --users 200 --rps 20 --seconds 180
+python -B tests/performance/capacity.py @options --customers --streams --storefront --seconds 180
+python -B tests/performance/operations_probe.py @options --mode watch --seconds 185
+```
+
+本轮首场沿用 7.3 的 1,280 MiB 堆，触发可用内存保护。复跑把启动命令的 `-Xmx1280m` 改成 `-Xmx1152m`，加 `-Xlog:gc`。在专用压测终端执行万人命令前设置 `$env:NODE_OPTIONS = '--max-old-space-size=320 --max-semi-space-size=8'`，测试后关闭该终端。两场均保留 320 MiB 整机可用内存保护。具体内存配置不能直接照搬到生产环境。
+
+- 每分钟及全程分别核对基础请求和回查的 P95、P99（毫秒），沿用 7.3 门槛。按计划发起时间分桶，超出窗口的尾批计入最后一分钟。另查心跳、通知、断开数、逐笔订单摘要、预占、剩余库存及购物车。需同时检查驱动结果、`reconciliation.passed` 和命令退出码。
+- `push` 从驱动发出补货信号计至收到通知，`restockToRead` 计至各会话首次完成目录回读，`restockToStock` 只取该次回读页面实际包含补货商品并核实库存已更新的子集。这三项从信号发出开始，包含商家请求和相应排队时间。后两项还包括客户端错峰等待，均不含浏览器绘制。
+- CI 自动运行离线用例、权限、交易、到期竞争及回滚。万人实测、持锁和重启需专用环境，CI 绿色仅表示自动回归通过。
 
 ### 7.1 商品查询、交替结算与库存竞争
 
