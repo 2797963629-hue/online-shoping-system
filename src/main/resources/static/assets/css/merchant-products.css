@@ -1,0 +1,76 @@
+/* 商家商品页。筛选和编辑区保持固定位置，实时更新只替换变动商品。 */
+#product-filter, .product-query, .product-pages, #product-jump, .product-facts, .product-image {
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap
+}
+#product-filter, #editor {scroll-margin-top:calc(var(--top) + 16px)}
+#products :is(input,textarea,select) {
+    border:1px solid #d9d6d3;background:white;padding:8px 12px;min-width:0;font-weight:400
+}
+#products :is(input,textarea,select):focus {outline:2px solid #ffb99c;outline-offset:1px;border-color:var(--accent)}
+#product-filter {padding-block:2px 4px}
+.product-query {flex:1 1 230px;max-width:480px;position:relative}
+.product-query span {position:absolute;left:12px;pointer-events:none;color:var(--soft-ink)}
+#products #product-keyword {width:100%;padding-left:43px}
+#product-state {height:42px;min-width:8.5em}
+#products .product-pages {
+    background:white;position:sticky;top:var(--top);z-index:2;font-size:15px;
+    padding:14px 0;gap:8px;color:var(--soft-ink);font-variant-numeric:tabular-nums
+}
+#product-info {margin-right:auto}
+#product-notice {color:var(--hot)}
+#product-notice:empty {display:none}
+#product-jump {gap:7px;margin-left:5px}
+#products #product-page {width:4.6em;padding:6px 4px 6px 8px;text-align:center}
+#products .action {min-height:38px;padding:.5em 1em}
+#products .action:disabled {cursor:default;background:#f7f7f7;border-color:var(--rule)}
+#products .manage-row {
+    grid-template-columns:minmax(0,1fr) auto auto;gap:clamp(14px,2vw,42px);padding:17px 6px
+}
+#products .manage-row:hover {background:#fffcfa}
+#products .item-info .photo {width:clamp(88px,8vw,132px);border:1px solid #00000008}
+#products .item-info h3 {font-size:17px;line-height:1.45}
+#products .metadata {margin:3px 0 7px;font-size:14px}
+.product-facts {font-size:14px;gap:5px 14px;font-variant-numeric:tabular-nums}
+.product-facts strong {font-size:16px}
+.product-status {font-size:13px;background:#f2f1ef;color:#5e5954;padding:2px 8px;border-radius:6px}
+.product-status[data-status=ON_SALE] {background:#eaf7f0;color:#17754b}
+.product-status[data-status=SOLD_OUT] {background:#fff2dc;color:#925706}
+.product-status:is([data-status=BLOCKED],[data-status=SHOP_PAUSED]) {background:#fff0ee;color:#bc321b}
+#products .moderation-note {font-size:14px;margin-bottom:0}
+#products .edit {border-color:#ffc3ac;color:var(--hot)}
+#products .adjust label {font-size:14px;color:#534f4b}
+#products .adjust input {padding:7px 9px;min-height:38px}
+#products .adjust [name=reason] {width:clamp(132px,11.5vw,226px)}
+#editor {border:1px solid var(--rule);padding:16px 20px;margin:16px 0 0;background:#faf9f8;border-radius:12px}
+#editor summary {font-size:18px;color:var(--ink)}
+#editor #product {padding:0;max-width:none;border:0;margin-top:16px;font-size:15px}
+#product :is(.product-basics,.product-copy) {display:grid;gap:16px;margin-bottom:14px}
+#product .product-basics {grid-template-columns:2fr 1fr 1fr}
+#product .product-copy {grid-template-columns:1.5fr 1fr}
+#product label {min-width:0;margin:0;gap:6px}
+#product :is(input,textarea,select) {width:100%}
+#product textarea {min-height:7em}
+#product .product-image {align-items:end;gap:8px 16px;margin-bottom:18px}
+#product .product-image small {flex-basis:100%;color:var(--soft-ink)}
+#product #preview {background:white;border-radius:8px}
+#product #cancel {margin-left:6px}
+@media(max-width:1180px) {
+    #products .manage-actions {flex-direction:column;align-items:stretch}
+    #products .manage-row {gap:14px;padding-inline:0}
+    #products .item-info .photo {width:76px}
+}
+@media(max-width:990px) {
+    #products .manage-row {grid-template-columns:minmax(0,1fr) auto}
+    #products .adjust {grid-column:1/-1}
+    #products .manage-actions {flex-direction:row}
+    #product .product-basics {grid-template-columns:1fr 1fr}
+    #product .product-basics label:first-child {grid-column:1/-1}
+}
+@media(max-width:780px) {
+    #products .manage-row, #product .product-copy, #product .product-basics {grid-template-columns:minmax(0,1fr)}
+    #products .adjust {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+    #products .adjust input, #products .adjust [name=reason] {width:100%}
+    #products .adjust button {grid-column:1/-1;justify-self:start}
+    #products .product-pages {position:static}
+    #product-info {flex-basis:100%}
+}

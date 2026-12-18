@@ -32,6 +32,7 @@ test('所有入口、依赖模块、CSS 背景和图标使用同一发布版本�
     assert.notEqual(release,'?v=20261217071','商城不能复用 7.1 的集中刷新脚本');
     assert.notEqual(release,'?v=202612180721','商城不能复用 7.2 的双连接脚本');
     assert.notEqual(release,'?v=202612180731','运行监控不能复用 7.3 的后台脚本');
+    assert.notEqual(release,'?v=202612180801','商品详情、店铺和缓存监控不能复用第八轮脚本');
     const assets = new Set();
     for (const path of readdirSync(root,{recursive:true})) {
         if (!/\.(html|css|js)$/.test(path)) continue;
@@ -44,7 +45,7 @@ test('所有入口、依赖模块、CSS 背景和图标使用同一发布版本�
         }
     }
     for (const file of ['js/common/ui.js','js/merchant/order-pages.js','js/customer/product-catalog.js',
-        'css/catalog.css','js/admin/operations.js','css/operations.css','images/brand/product-sprite.jpg',
+        'css/catalog.css','css/storefront.css','js/admin/operations.js','css/operations.css','images/brand/product-sprite.jpg',
         'images/brand/icons.svg','images/brand/bag.svg','css/common.css']) {
         assert.ok(assets.has('/assets/'+file),file);
     }

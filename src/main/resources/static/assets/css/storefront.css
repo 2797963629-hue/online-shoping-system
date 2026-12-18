@@ -1,0 +1,109 @@
+/* 店内搜索和筛选沿用商城布局。店铺头图只展示真实店名和简介。 */
+.store-cover {
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+    gap:clamp(14px,2vw,30px);margin:20px 0 8px;padding:clamp(24px,2.5vw,44px) 3.5%;
+    border-radius:20px;border:1px solid #f6e6d7;overflow-wrap:anywhere;
+    background:radial-gradient(ellipse 34% 160% at 85% 138%,#ffc89257 48%,transparent 48.4%),
+        radial-gradient(ellipse 36% 235% at 107% 5%,#ffe0bd77 52%,transparent 52.4%),
+        linear-gradient(112deg,#fff1e4,#fff9f2 59%,#ffebd9)
+}
+.store-mark {
+    display:grid;place-items:center;align-self:start;width:clamp(72px,6.6vw,100px);aspect-ratio:1;
+    background:linear-gradient(145deg,#ff823c,#eb4106);border-radius:26%;color:white;
+    box-shadow:0 6px 14px #db5e151a,inset 0 1px #ffffff4d
+}
+.store-mark .icon { width:58%;height:58%;stroke-width:1.55 }
+.store-copy h1 { font-size:clamp(24px,2.2vw,36px) }
+#store-intro { margin:.45em 0 0;max-width:54em;color:#674c3c;line-height:1.75;white-space:pre-wrap }
+#store-intro:empty { display:none }
+.mall-link,.visit-shop,.product-store .contact-shop,.product-trail a {
+    display:inline-flex;align-items:center;gap:6px;white-space:nowrap
+}
+.mall-link { border:1px solid #eccdbb;border-radius:24px;background:#fff9f5;color:#773619;padding:10px 20px }
+.mall-link:hover { border-color:#f2976f;background:white;color:var(--hot) }
+
+/* 独立详情页 */
+.product-page { background:#f7f7f6 }
+.product-page .store-top { background:white;border-bottom:1px solid var(--rule) }
+.product-page .mast { border:0 }
+.product-page main { width:min(93%,1340px) }
+.product-trail { display:flex;align-items:center;gap:14px;min-height:62px;font-size:15px;color:var(--soft-ink) }
+.product-trail a .icon { transform:rotate(180deg);width:1em;stroke-width:2 }
+.product-trail a:hover { color:var(--accent) }
+.product-trail span { border-left:1px solid #ccc7c2;padding-left:14px;color:var(--ink) }
+.product-page #detail-body { overflow-wrap:anywhere }
+.product-overview,.product-facts section {
+    background:white;border:1px solid #ecebe9;border-radius:20px;
+    box-shadow:0 3px 16px #321e0904;padding:clamp(20px,2.2vw,36px);min-width:0
+}
+.product-overview { display:grid;grid-template-columns:46% minmax(0,1fr);gap:clamp(24px,3.5vw,60px) }
+.product-overview .photo { aspect-ratio:4/3;border-radius:14px;background:#f6f5f3 }
+.product-overview .photo:empty::before { width:115% }
+.product-overview .photo img { background:#f6f5f3 }
+.product-summary { display:flex;flex-direction:column;padding-block:4px }
+.product-meta,.product-store { display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px }
+.product-meta { color:var(--soft-ink);font-size:14px }
+.product-meta span:first-child { border-radius:6px;color:#ad3c12;background:#fff1e8;font-weight:600;padding:4px 10px }
+.product-summary h1 { margin:14px 0 22px;font-size:clamp(25px,2.2vw,34px) }
+.product-summary .numbers {
+    padding:18px 20px;border-radius:12px;background:linear-gradient(110deg,#fff2ea,#fff9f3);
+    border:1px solid #ffebde
+}
+.product-page #detail-body .price { font-size:clamp(32px,3.1vw,46px) }
+.product-page .price small { font-size:.65em }
+.product-page .stock { color:#644d3e }
+.product-page .sold { color:var(--hot);font-weight:600 }
+.product-page .buy-actions { margin:24px 0 0;gap:12px }
+.product-page .buy-actions:empty { display:none }
+.product-page .buy-actions .cart-link { order:3;margin-left:6px }
+.product-page .buy-actions button {
+    min-height:52px;padding-inline:clamp(14px,1.65vw,32px);border-radius:12px;
+    font-size:clamp(16px,1.35vw,20px);font-weight:700;flex:1
+}
+.product-page .add:enabled { background:#fff6f0;border-color:#ff935e;color:var(--hot) }
+.product-page .add:enabled:hover { background:#ffeadf }
+.product-page .buy-actions .action { background:var(--gradient);color:white;border-color:transparent }
+.product-page .buy-actions .action:enabled:hover { background:#d93904;color:white }
+.product-store { margin-top:auto;padding-top:24px }
+.product-store::before { content:"";width:100%;border-top:1px solid var(--rule);margin-bottom:8px }
+.product-page #detail-body .shop-label { font-weight:700;color:var(--ink);margin-right:auto;gap:9px }
+.product-store .shop-label .icon:first-child { color:var(--accent);width:25px;height:25px }
+.product-store .shop-label .icon:last-child { display:none }
+.product-store .contact-shop,.visit-shop { font-size:15px;font-weight:600 }
+.product-store .contact-shop { color:var(--soft-ink);padding-block:8px }
+.product-store .visit-shop { color:var(--hot);border:1px solid #fac3ac;border-radius:20px;padding:7px 12px;gap:2px }
+.visit-shop .icon { width:1em }
+.visit-shop:hover { background:#fff5f0 }
+.product-page #detail-body .shop-label:hover,.product-store .contact-shop:hover { color:var(--accent) }
+.product-facts { display:grid;grid-template-columns:3fr 2fr;gap:20px;margin-top:20px }
+.product-page #detail-body .product-facts h2 {
+    display:flex;align-items:center;gap:10px;margin:0 0 18px;font-size:clamp(20px,1.6vw,24px)
+}
+.product-facts h2::before { content:"";width:5px;height:1em;background:var(--gradient);border-radius:4px }
+.product-facts p { margin:0;color:#403b36;white-space:pre-wrap;line-height:1.9 }
+.product-facts .empty-copy { color:#736f6a;font-size:15px }
+.product-page #detail-body .detail-note { padding-top:12vh;text-align:center }
+.product-page .detail-note + button { display:flex;margin:24px auto }
+
+@media(max-width:1000px) {
+    .product-overview { grid-template-columns:42% minmax(0,1fr);gap:20px }
+    .product-page .buy-actions .cart-link { width:100%;margin:0 }
+    .product-summary h1 { margin:12px 0 16px }
+    .product-summary .numbers { padding:12px 14px }
+    .product-page .buy-actions,.product-facts { margin-top:16px }
+}
+@media(max-width:760px) {
+    .store-cover { grid-template-columns:auto minmax(0,1fr);margin-top:12px;padding:18px;gap:10px 14px }
+    .store-mark { width:48px;align-self:center }
+    .store-copy { display:contents }
+    .store-copy h1 { font-size:21px }
+    #store-intro,.mall-link { grid-column:1/-1;justify-self:start;font-size:14px }
+    .mall-link { padding:6px 12px }
+    .product-trail { min-height:48px }
+    .product-overview,.product-facts { grid-template-columns:minmax(0,1fr);gap:14px }
+    .product-overview,.product-facts section { border-radius:14px;padding:14px }
+    .product-summary h1 { font-size:22px }
+    .product-store { gap:8px 14px;padding-top:12px }
+    .product-store .shop-label { width:100% }
+    .product-page .buy-actions button { min-height:44px;padding-inline:8px }
+}

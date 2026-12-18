@@ -4,24 +4,26 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>商家工作台 · 购go</title>
-    <link rel="icon" href="/assets/images/brand/bag.svg?v=202612180801" type="image/svg+xml">
-    <link rel="stylesheet" href="/assets/css/common.css?v=202612180801">
-    <script src="/assets/js/common/ui.js?v=202612180801" defer></script>
-    <link rel="stylesheet" href="/assets/css/product.css?v=202612180801">
-    <link rel="stylesheet" href="/assets/css/account.css?v=202612180801">
-    <link rel="stylesheet" href="/assets/css/merchant.css?v=202612180801">
-    <link rel="stylesheet" href="/assets/css/fulfillment.css?v=202612180801">
-    <link rel="stylesheet" href="/assets/css/after-sale.css?v=202612180801">
-    <link rel="stylesheet" href="/assets/css/desk.css?v=202612180801">
-    <link rel="stylesheet" href="/assets/css/inbox.css?v=202612180801">
-    <script src="/assets/js/common/inbox.js?v=202612180801" defer></script>
-    <script src="/assets/js/common/desk.js?v=202612180801" defer></script>
-    <script src="/assets/js/common/desk-live.js?v=202612180801" defer></script>
-    <script src="/assets/js/common/after-sale.js?v=202612180801" defer></script>
-    <script src="/assets/js/common/fulfillment.js?v=202612180801" defer></script>
-    <script src="/assets/js/common/product-status.js?v=202612180801" defer></script>
-    <script src="/assets/js/merchant/order-pages.js?v=202612180801" defer></script>
-    <script src="/assets/js/merchant/merchant-dashboard.js?v=202612180801" defer></script>
+    <link rel="icon" href="/assets/images/brand/bag.svg?v=202612180901" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/css/common.css?v=202612180901">
+    <script src="/assets/js/common/ui.js?v=202612180901" defer></script>
+    <link rel="stylesheet" href="/assets/css/product.css?v=202612180901">
+    <link rel="stylesheet" href="/assets/css/account.css?v=202612180901">
+    <link rel="stylesheet" href="/assets/css/merchant.css?v=202612180901">
+    <link rel="stylesheet" href="/assets/css/fulfillment.css?v=202612180901">
+    <link rel="stylesheet" href="/assets/css/after-sale.css?v=202612180901">
+    <link rel="stylesheet" href="/assets/css/desk.css?v=202612180901">
+    <link rel="stylesheet" href="/assets/css/merchant-products.css?v=202612180901">
+    <link rel="stylesheet" href="/assets/css/inbox.css?v=202612180901">
+    <script src="/assets/js/common/inbox.js?v=202612180901" defer></script>
+    <script src="/assets/js/common/desk.js?v=202612180901" defer></script>
+    <script src="/assets/js/common/desk-live.js?v=202612180901" defer></script>
+    <script src="/assets/js/common/after-sale.js?v=202612180901" defer></script>
+    <script src="/assets/js/common/fulfillment.js?v=202612180901" defer></script>
+    <script src="/assets/js/common/product-status.js?v=202612180901" defer></script>
+    <script src="/assets/js/merchant/order-pages.js?v=202612180901" defer></script>
+    <script src="/assets/js/merchant/product-pages.js?v=202612180901" defer></script>
+    <script src="/assets/js/merchant/merchant-dashboard.js?v=202612180901" defer></script>
 </head>
 <body class="desk merchant-desk">
 <header class="desk-head">
@@ -82,20 +84,52 @@
     <p id="settings-feedback" role="status"></p>
 </section>
 <section id="products" data-tab hidden>
-<details id="editor"><summary>新增或编辑商品</summary>
+<form id="product-filter" role="search" aria-label="筛选本店商品">
+    <label class="product-query"><span data-icon="search"></span>
+        <input id="product-keyword" type="search" maxlength="120" aria-label="商品名称或编号" placeholder="搜索商品名称或编号">
+    </label>
+    <select id="product-state" aria-label="商品状态">
+        <option value="">全部状态</option>
+        <option value="ON_SALE">在售</option>
+        <option value="SOLD_OUT">缺货</option>
+        <option value="OFF_SHELF">已下架</option>
+        <option value="BLOCKED">平台限制</option>
+    </select>
+    <button class="submit">查询</button>
+    <button class="action" type="button" id="product-clear">清除筛选</button>
+</form>
+<details id="editor" hidden><summary id="editor-title">新增商品</summary>
 <form id="product" class="login-form">
-    <h2 id="editor-title">新增商品</h2>
-    <label>商品名称<input name="productName" maxlength="120" required></label>
-    <label>所属分类<select name="categoryId" required></select></label>
-    <label>单价（元）<input name="unitPrice" type="number" min="0" max="9999999999.99" step="0.01" required></label>
-    <label>商品图片（选填）<input id="picture" type="file" accept="image/png,image/jpeg"></label>
-    <small>JPG 或 PNG，最大 2 MB，单边不超过 4096 像素，总计不超过 1200 万像素。</small>
-    <div id="preview-box" hidden><img id="preview" alt="商品图片预览"><button type="button" id="remove-image" class="action">移除图片</button></div>
+    <div class="product-basics">
+        <label>商品名称<input name="productName" maxlength="120" required></label>
+        <label>所属分类<select name="categoryId" required></select></label>
+        <label>单价（元）<input name="unitPrice" type="number" min="0" max="9999999999.99" step="0.01" required></label>
+    </div>
+    <div class="product-copy">
+        <label>商品描述（选填）<textarea name="description" rows="4" maxlength="2000" placeholder="介绍材质、用途或使用方法，最多 2000 字"></textarea></label>
+        <label>商品规格（选填）<textarea name="specifications" rows="4" maxlength="500" placeholder="填写尺寸、容量或包装清单等，最多 500 字"></textarea></label>
+    </div>
+    <div class="product-image">
+        <label>商品图片（选填）<input id="picture" type="file" accept="image/png,image/jpeg"></label>
+        <div id="preview-box" hidden><img id="preview" alt="商品图片预览"><button type="button" id="remove-image" class="action">移除图片</button></div>
+        <small>JPG 或 PNG，最大 2 MB，单边不超过 4096 像素，总计不超过 1200 万像素。</small>
+    </div>
     <p role="alert" id="edit-error"></p>
     <button type="button" id="reload-product" class="action" hidden>重新读取最新资料</button>
-    <button class="submit">保存商品</button> <button id="cancel" type="button" class="action" hidden>取消编辑</button>
+    <button class="submit">保存商品</button> <button id="cancel" type="button" class="action">取消编辑</button>
 </form>
 </details>
+<nav class="product-pages" aria-label="商品分页">
+    <span id="product-info" role="status"></span>
+    <span id="product-notice" role="status"></span>
+    <button id="product-retry" class="action" hidden>重试</button>
+    <button id="product-prev" class="action" disabled>上一页</button>
+    <button id="product-next" class="action" disabled>下一页</button>
+    <form id="product-jump">
+        <input type="number" id="product-page" min="1" required aria-label="目标页码" inputmode="numeric">
+        <button class="action" id="product-go" disabled>跳转</button>
+    </form>
+</nav>
 <div id="items"></div>
 </section>
 <section id="inventory" data-tab hidden>
@@ -150,7 +184,7 @@
     </form>
 </article></template>
 <template id="item"><article class="manage-row">
-    <div class="item-info"><div><h3></h3><p class="metadata"></p><p class="moderation-note" hidden></p></div></div>
+    <div class="item-info"><div><h3></h3><p class="metadata"></p><div class="product-facts"><strong class="unit-price"></strong><span class="stock-qty"></span><span class="product-status"></span></div><p class="moderation-note" hidden></p></div></div>
     <div class="manage-actions"><button type="button" class="action edit">编辑资料</button><button class="action visibility" type="button"></button></div>
     <form class="adjust"><label>库存调整量<input type="number" name="delta" step="1" required placeholder="如 5 或 -2"></label><label>原因（选填）<input name="reason" maxlength="200" placeholder="补货或盘减"></label>
         <button class="action">调整</button>

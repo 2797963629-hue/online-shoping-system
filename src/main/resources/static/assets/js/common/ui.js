@@ -12,7 +12,7 @@ const Gogo = (() => {
         svg.setAttribute('class','icon');
         svg.setAttribute('aria-hidden','true');
         const use = document.createElementNS(ns, 'use');
-        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612180801#' + name);
+        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612180901#' + name);
         svg.append(use);
         return svg;
     }
@@ -42,7 +42,7 @@ const Gogo = (() => {
     const here = () => location.pathname + location.search + location.hash;
     const login = (path = here()) => '/login.html?' + new URLSearchParams({next:path});
     function destination(raw) {
-        const allowed = ['/shop.html','/profile.html','/cart.html','/checkout.html','/addresses.html',
+        const allowed = ['/shop.html','/product.html','/store.html','/profile.html','/cart.html','/checkout.html','/addresses.html',
             '/orders.html','/merchant.html','/admin.html','/messages.html'];
         try {
             const url = new URL(raw || '/profile.html', location.origin);
@@ -314,7 +314,7 @@ const Gogo = (() => {
     }
     for (const brand of document.querySelectorAll('.brand')) {
         brand.setAttribute('aria-label','购go，返回商城');
-        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612180801" alt=""><span>购</span><i>go</i>';
+        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612180901" alt=""><span>购</span><i>go</i>';
     }
     for (const place of document.querySelectorAll('[data-icon]')) place.prepend(icon(place.dataset.icon));
     return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,storeAccount,unread};

@@ -105,14 +105,41 @@ function renderOperations(root, sample) {
     root.replaceChildren(...report);
 }
 
-// 监控不订阅业务事件。计时器只在当前管理员可见的监控页上运行。
-function createOperations(root,{headers,deny}) {
-    const interval = 10000;
-    let active = false, pending, pollTimer, timeoutTimer, staleTimer, sampledAt;
-    const visible = () => active && !document.hidden && !root.hidden;
+function renderCacheMetrics(root, sample, receivedAt) {
+    const {node} = Gogo;
+    const modes = {off:'已关闭',local:'仅本地',redis:'仅 Redis',tiered:'多级 · 本地 + Redis'};
+    if (typeof sample.mode !== 'string' || !Object.hasOwn(modes,sample.mode)) throw new Error('缓存模式无效');
+    const panel = node('section',null,'ops-panel');
+    const head = node('div',null,'ops-cache-head');
+    const time = new Date(receivedAt).toLocaleTimeString('zh-CN',{hour12:false});
+    const state = node('span','读取时间　' + time,'ops-state');
+    state.setAttribute('role','status');
+    head.append(node('h2','商品缓存'),node('span',modes[sample.mode],'ops-mode'),state);
+    const grid = node('div',null,'ops-metrics');
+    function group(title, entries) {
+        const box = node('div',null,'ops-metric');
+        const list = node('dl');
+        for (const [label,value] of entries) {
+            if (!Number.isSafeInteger(value) || value < 0) throw new Error('缓存读数无效');
+            list.append(node('dt',label),node('dd',value.toLocaleString('zh-CN')));
+        }
+        box.append(node('h3',title),list);
+        grid.append(box);
+    }
+    group('L1 · 本地缓存', [['命中',sample.l1Hits],['未命中',sample.l1Misses],['并发合并',sample.l1Coalesced]]);
+    group('L2 · Redis', [['命中',sample.l2Hits],['未命中',sample.l2Misses],['访问错误',sample.l2Errors]]);
+    group('加载与失效', [['数据库加载',sample.dbLoads],['主动失效',sample.invalidations],['本地淘汰',sample.l1Evictions]]);
+    group('本地容量', [['当前条目',sample.l1Entries],['列表页上限',sample.pageLimit],['详情页上限',sample.detailLimit]]);
+    panel.append(head,grid,node('p','次数按当前进程累计，重启后清零。并发合并指多个请求共用一次加载。','ops-note'));
+    root.dataset.state = 'ok';
+    root.replaceChildren(panel);
+}
+
+// 两类读数共用刷新节奏，分别管理请求、超时和上次成功的快照。
+function operationsSource(root,{path,label,render,serverTime},{headers,deny,visible,interval}) {
+    let pending, timeoutTimer, staleTimer, sampledAt;
 
     function clear() {
-        clearTimeout(pollTimer);
         clearTimeout(timeoutTimer);
         clearTimeout(staleTimer);
         pending?.abort();
@@ -122,32 +149,19 @@ function createOperations(root,{headers,deny}) {
         root.removeAttribute('aria-busy');
         root.replaceChildren();
     }
-    function leave() {
-        active = false;
-        clear();
-    }
     function stale(reason) {
         clearTimeout(staleTimer);
         root.dataset.state = 'stale';
         const state = root.querySelector('.ops-state');
         if (state) state.textContent = reason ? reason + '，数据已过期' : '数据已过期';
-        else root.replaceChildren(Gogo.node('p',(reason || '采样失败') + '，请点击刷新数据重试，或等待自动刷新。','ops-empty'));
-    }
-    function schedule() {
-        clearTimeout(pollTimer);
-        pollTimer = setTimeout(() => {
-            if (!visible()) return;
-            if (pending) schedule();
-            else refresh();
-        },interval);
+        else root.replaceChildren(Gogo.node('p',label + (reason || '采样失败') + '，请点击刷新数据重试，或等待自动刷新。','ops-empty'));
     }
     async function refresh() {
         if (!visible() || pending) return;
         const request = pending = new AbortController();
         const current = () => pending === request && visible();
-        schedule();
         root.setAttribute('aria-busy','true');
-        if (sampledAt == null) root.replaceChildren(Gogo.node('p','正在读取运行指标…','ops-empty'));
+        if (sampledAt == null) root.replaceChildren(Gogo.node('p','正在读取' + label + '…','ops-empty'));
         // 连接无响应也必须结束本轮，确保后续能检测到服务恢复。
         timeoutTimer = setTimeout(() => {
             if (!current()) return;
@@ -157,23 +171,24 @@ function createOperations(root,{headers,deny}) {
             stale('采样超时');
         },15000);
         try {
-            const response = await fetch('/api/admin/operations',{
+            const response = await fetch(path,{
                 cache:'no-store',headers:headers(),signal:request.signal
             });
             if (!current()) return;
             if (response.status === 401 || response.status === 403) {
-                leave();
                 deny(response.status);
                 return;
             }
             if (!response.ok) return stale('刷新失败');
             const data = await response.json();
             if (!current()) return;
-            // 不让异常的未来时间戳阻止时钟校正后的采样。
-            const age = Date.now() - data.sampledAt;
-            if (age < -2 * interval || (sampledAt != null && data.sampledAt < sampledAt)) return stale('采样时间异常');
-            renderOperations(root,data);
-            sampledAt = data.sampledAt;
+            // 只比较服务端采样时间。缓存接口没有该字段，按本次读取时间显示，顺序由请求身份保证。
+            const now = Date.now();
+            const time = serverTime ? data.sampledAt : now;
+            const age = now - time;
+            if (serverTime && (age < -2 * interval || (sampledAt != null && time < sampledAt))) return stale('采样时间异常');
+            render(root,data,time);
+            sampledAt = time;
             clearTimeout(staleTimer);
             // 跨过两个采样间隔仍未收到新数据，不能继续显示正常状态。
             const remaining = 2 * interval - Math.max(0,age);
@@ -188,6 +203,44 @@ function createOperations(root,{headers,deny}) {
                 root.removeAttribute('aria-busy');
             }
         }
+    }
+    return {refresh,clear};
+}
+
+// 监控不订阅业务事件。计时器只在当前管理员可见的监控页上运行。
+function createOperations(root,{headers,deny}) {
+    const report = Gogo.node('div',null,'ops-report');
+    const cache = Gogo.node('div',null,'ops-cache');
+    let active = false, pollTimer;
+    const controls = {
+        headers,interval:10000,
+        visible:() => active && !document.hidden && !root.hidden,
+        deny(status) { leave(); deny(status); }
+    };
+    const system = operationsSource(report,{
+        path:'/api/admin/operations',label:'运行指标',render:renderOperations,serverTime:true
+    },controls);
+    const metrics = operationsSource(cache,{
+        path:'/api/admin/cache-metrics',label:'商品缓存',render:renderCacheMetrics,serverTime:false
+    },controls);
+    function clear() {
+        clearTimeout(pollTimer);
+        system.clear();
+        metrics.clear();
+        root.replaceChildren();
+    }
+    function leave() {
+        active = false;
+        clear();
+    }
+    function refresh() {
+        if (!controls.visible()) return;
+        if (!root.contains(report)) root.replaceChildren(report,cache);
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(refresh,controls.interval);
+        const request = system.refresh();
+        metrics.refresh();
+        return request;
     }
     document.addEventListener('visibilitychange',() => {
         if (!active) return;

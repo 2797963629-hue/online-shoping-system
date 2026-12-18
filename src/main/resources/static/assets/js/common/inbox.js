@@ -160,7 +160,7 @@ window.Inbox = (() => {
                 card.append(ref);
             }
             if (positive(item.productId)) {
-                const product = link('/shop.html?detail=' + positive(item.productId),
+                const product = link('/product.html?productId=' + positive(item.productId),
                     item.productName || '商品 ' + item.productId,'box','gg-ref');
                 product.append(icon('right'));
                 card.append(product);

@@ -99,7 +99,14 @@ function page(url,fetch,{useLive=false,header=false}={}) {
         if (/\bdata-tab\b/.test(tag)) tabs.push(node);
         ids.set(id,node);
     }
-    const get = id => ids.get(id) || ids.get('detail-body')?.children.flatMap(n=>[n,...n.children]).find(n=>n.id === id);
+    function findId(node,id) {
+        if (!node || node.id === id) return node;
+        for (const child of node.children) {
+            const match = findId(child,id);
+            if (match) return match;
+        }
+    }
+    const get = id => ids.get(id) || findId(ids.get('detail-body'),id);
     const extras = new Map([['.profile-fields',new Element('dl')],['.order-search input',new Element('input')]]);
     if (header) extras.set('[data-store-header]',new Element('div'));
     if (get('sales-filter')) get('sales-filter').elements = {orderId:extras.get('.order-search input')};
@@ -110,7 +117,7 @@ function page(url,fetch,{useLive=false,header=false}={}) {
         createElement:tag => new Element(tag),createElementNS:(_,tag) => new Element(tag),
         createTextNode:text => text,getElementById:get,
         querySelectorAll:s => s === '[data-tab]' ? tabs : s === '[data-buy-id]' ?
-            [get('results'),get('dialog')].flatMap(n => n.querySelectorAll(s)) : [],
+            [get('results'),get('detail-body')].flatMap(n => n?.querySelectorAll(s) || []) : [],
         querySelector:s => extras.get(s) || null
     });
     const history = {replaceState:(_,title,path) => { location.href = new URL(path,location).href; }};

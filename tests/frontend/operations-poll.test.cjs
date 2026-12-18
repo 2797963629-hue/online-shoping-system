@@ -11,10 +11,11 @@ function sample(requests60s) {
 }
 
 function monitor() {
-    const calls = [],denied = [];
+    const calls = [],cache = [],denied = [];
     // 故意允许已取消的请求晚到，验证即使取消与响应交错也不会覆盖新数据。
     const p = page('/admin.html#operations',(url,options) => new Promise(resolve => {
-        calls.push({url,options,reply:async response => { resolve(response); await settle(); }});
+        const queue = url === '/api/admin/cache-metrics' ? cache : calls;
+        queue.push({url,options,reply:async response => { resolve(response); await settle(); }});
     }));
     const {tick,visible} = liveBrowser(p);
     p.document.hidden = false;
@@ -27,7 +28,7 @@ function monitor() {
     const poll = p.run('createOperations')(root,{
         headers:() => ({'X-Expected-User':'71'}),deny:status => denied.push(status)
     });
-    return {poll,root,calls,denied,tick,visible,window:p.window};
+    return {poll,root,calls,cache,denied,tick,visible,window:p.window};
 }
 
 test('进入监控立即取样，前台每 10 秒带管理员身份刷新，手动刷新无需等到下一次',async () => {
@@ -58,11 +59,12 @@ test('进入监控立即取样，前台每 10 秒带管理员身份刷新，手�
 });
 
 test('慢请求期间手动与定时刷新均不重叠，请求结束后仍能继续刷新',async () => {
-    const {poll,calls,tick} = monitor();
+    const {poll,calls,cache,tick} = monitor();
     poll.enter();
     poll.refresh();
     await tick(10000);
     assert.equal(calls.length,1);
+    assert.equal(cache.length,1);
     await calls[0].reply(sample(731));
     await tick(10000);
     assert.equal(calls.length,2);
@@ -98,7 +100,7 @@ test('后台打开不采样，隐藏取消在途请求，恢复即读且晚到�
 
 for (const event of ['leave','pagehide']) {
     test(event + ' 清空已显示样本、取消刷新，后续可见性变化不会重启轮询',async () => {
-        const {poll,calls,root,tick,visible,window} = monitor();
+        const {poll,calls,cache,root,tick,visible,window} = monitor();
         poll.enter();
         await calls[0].reply(sample(731));
         assert.match(root.textContent,/731/);
@@ -107,12 +109,15 @@ for (const event of ['leave','pagehide']) {
         else window.dispatchEvent(new Event('pagehide'));
         assert.doesNotMatch(root.textContent,/731/);
         assert.equal(calls[1].options.signal.aborted,true);
+        assert.equal(cache.length,1);
+        assert.equal(cache[0].options.signal.aborted,true);
         await calls[1].reply(sample(824));
         assert.doesNotMatch(root.textContent,/731|824/);
         visible(false);
         visible(true);
         await tick(20000);
         assert.equal(calls.length,2);
+        assert.equal(cache.length,1);
     });
 }
 

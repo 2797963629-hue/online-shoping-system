@@ -23,7 +23,8 @@ function productApi(items,url) {
     }
     const page = Number(q.get('page')), pageSize = Number(q.get('pageSize'));
     const sort = q.get('sort');
-    const matches = items.filter(p =>
+    const visible = items.filter(p => !q.has('shopId') || p.shopId === Number(q.get('shopId')));
+    const matches = visible.filter(p =>
         (!q.has('keyword') || p.productName.includes(q.get('keyword'))) &&
         (!q.has('categoryId') || p.categoryId === Number(q.get('categoryId'))) &&
         (q.get('inStock') !== '1' || p.stockQty > 0));
@@ -31,22 +32,23 @@ function productApi(items,url) {
         (a.unitPrice-b.unitPrice)*(sort === 'low' ? 1 : -1)) || a.productId-b.productId);
     const data = {items:matches.slice((page-1)*pageSize,page*pageSize),page,pageSize,total:matches.length};
     if (q.get('includeCategories') === 'true') {
-        data.categories = [...new Map(items.map(p => [p.categoryId,p.categoryName]))]
+        data.categories = [...new Map(visible.map(p => [p.categoryId,p.categoryName]))]
             .map(([categoryId,categoryName]) => ({categoryId,categoryName}));
     }
     return json(data);
 }
 
 // 运行真实的 Gogo.live、商品页以及购物车交互，只有 IO、时钟和 DOM 由测试提供。
-async function shop(t,n,{query='',customer=false,respond,random,header=false}={}) {
+async function shop(t,n,{route='/shop.html',query='',customer=false,respond,random,header=false}={}) {
     const calls = [],unexpected = [];
     const data = {items:products(n),cart:[],respond};
-    const p = page('/shop.html'+query,async (path,options) => {
+    const p = page(route+query,async (path,options) => {
         const url = new URL(path,'https://test.invalid/');
         calls.push({path,url,options});
         if (url.pathname === '/products') unexpected.push(path);
         const override = await data.respond?.(url,options);
         if (override) return override;
+        if (url.pathname === '/products/shops/10') return json({shopId:10,shopName:'店铺0',introduction:'欢迎来店 <b>逛逛</b>'});
         if (url.pathname.startsWith('/products/')) return productApi(data.items,url);
         if (path === '/api/me') return customer ? json({userId:17,roleCode:'customer'}) : json({},401);
         if (path === '/api/me/shop') return json({});
@@ -65,6 +67,9 @@ async function shop(t,n,{query='',customer=false,respond,random,header=false}={}
     });
     const browser = liveBrowser(p,random);
     const {source,tick} = browser;
+    const href = Object.getOwnPropertyDescriptor(URL.prototype,'href');
+    Object.defineProperty(p.location,'href',{...href,set(value){href.set.call(this,new URL(value,this).href);}});
+    assert.match(p.html,/src="\/assets\/js\/customer\/product-catalog\.js\?v=/);
     p.script('customer/product-catalog.js');
     await settle();
     source()?.onopen();
@@ -356,7 +361,7 @@ test('目录广播等待期间手动翻页无需等待，补读当前页并更�
     m.source().change();
     await m.get('quick-next').click();
     assert.deepEqual(m.ids(),[25]);
-    await m.results.querySelector('.photo').click();
+    await m.results.querySelector('.quick-view').click();
     m.data.items.pop();
     m.source().change();
     await m.tick(1519);
@@ -549,7 +554,7 @@ test('越过末页补读未完成时改筛选，旧响应不可回退新搜索',
 test('详情商品移出当前页仍更新库存，暂时失败不判下架，404 才撤下购买入口',async t => {
     const m = await shop(t,25);
     const dialog = m.get('dialog');
-    await m.results.querySelector('.photo').click();
+    await m.results.querySelector('.quick-view').click();
     assert.equal(dialog.open,true);
     m.data.items[0].stockQty=0;
     await m.change();
@@ -582,9 +587,9 @@ test('关闭详情后打开另一商品，前一个商品的迟到 404 不影响
     let release;
     m.data.respond=url => url.pathname === '/products/1' &&
         new Promise(resolve => {release = () => resolve(json({},404));});
-    const first = m.results.querySelector('.photo').click();
+    const first = m.results.querySelector('.quick-view').click();
     m.get('close').click();
-    await m.results.querySelectorAll('.photo')[1].click();
+    await m.results.querySelectorAll('.quick-view')[1].click();
     release();
     await first;
     assert.match(m.get('dialog').textContent,/文具2/);
@@ -630,7 +635,7 @@ test('离开页面时取消慢查询，返回后按原条件和页码重读，�
 
 test('加购期间收到的目录事件合并补读，列表、详情和购物车上限均可恢复',async t => {
     const m = await shop(t,25,{customer:true,query:'?page=2'});
-    await m.results.querySelector('.photo').click();
+    await m.results.querySelector('.quick-view').click();
     const dialog = m.get('dialog');
     let finish;
     m.data.respond = url => url.pathname === '/api/me/cart/25' &&
@@ -699,7 +704,6 @@ test('未登录加购后保留页码与筛选，回跳只恢复详情，不自�
     const m = await shop(t,80,{query:'?keyword=文具&categoryId=2&sort=low&inStock=1&page=2'});
     const id = m.ids()[0];
     const url = m.location;
-    m.context.location = {get href(){return url.href;}, set href(path){url.href=new URL(path,url).href;}};
     await m.results.querySelector('.add').click();
     assert.equal(url.pathname,'/login.html');
     const target = new URL(url.searchParams.get('next'),url);
@@ -764,3 +768,314 @@ test('无效分类提示修正，不循环重试 400，清除条件后可以继�
     assert.equal(m.ids().length,24);
     assert.equal(m.location.search,'');
 });
+
+test('商品图和名称可独立打开详情，快速查看与旧链接保留入口，来源携带筛选和页码',async t=>{
+    const m = await shop(t,100,{query:'?categoryId=2&sort=high&inStock=1&page=2'});
+    const photo = m.results.querySelector('.photo'), name = m.results.querySelector('.name');
+    assert.equal(photo.tag,'a');
+    assert.equal(name.href,photo.href);
+    const target = new URL(name.href,m.location);
+    assert.equal(target.pathname,'/product.html');
+    assert.equal(target.searchParams.get('productId'),photo.dataset.product);
+    assert.equal(target.searchParams.get('from'),m.gogo.here());
+    assert.match(m.results.querySelector('.shop-label').href,/^\/store\.html\?shopId=\d+/);
+    await m.results.querySelector('.quick-view').click();
+    assert.equal(m.get('dialog').querySelector('.full-detail').href,name.href);
+    assert.match(m.get('dialog').querySelector('.shop-label').href,/^\/store\.html\?shopId=/);
+});
+
+const productRoute = {route:'/product.html',query:'?productId=1'};
+const storeRoute = {route:'/store.html',query:'?shopId=10'};
+
+test('独立详情只读目标商品，文字不解析 HTML，进店、咨询、库存、下架和重新上架实时更新',async t=>{
+    const p = {...products(1)[0],description:'<img>说明\n第二行',specifications:'净重 230g',hasImage:true};
+    const m = await shop(t,1,{...productRoute,respond:url=>url.pathname === '/products/1' && json(p)});
+    const body = m.get('detail-body');
+    assert.equal(m.paths('/products/1').length,1);
+    assert.equal(body.querySelector('h1').textContent,p.productName);
+    assert.equal(body.querySelector('.photo').querySelector('img').src,'/products/1/image?v=1');
+    assert.ok(body.textContent.includes(p.description));
+    assert.ok(body.textContent.includes(p.specifications));
+    assert.equal(body.querySelectorAll('img').length,1);
+    assert.equal(body.querySelector('.visit-shop').href,'/store.html?shopId=10');
+    assert.equal(m.get('contact-shop').href,'/messages.html?channel=MERCHANT&productId=1');
+    p.stockQty=0;
+    await m.change();
+    assert.match(body.textContent,/缺货|售罄/);
+    assert.equal(body.querySelector('.add'),null);
+    m.data.respond = url=>url.pathname === '/products/1' && json({},404);
+    await m.change();
+    assert.match(body.textContent,/下架/);
+    assert.equal(body.querySelector('.buy-actions'),null);
+    assert.doesNotMatch(body.textContent,/说明/);
+    m.data.respond = undefined;
+    await m.change();
+    assert.ok(body.querySelector('.add'));
+    assert.doesNotMatch(body.textContent,/undefined|null/);
+    assert.deepEqual(m.pages(),[]);
+    assert.equal(m.paths('/products/categories').length,0);
+});
+
+test('详情重试、登录回跳和原店铺列表返回，外站及非商城来源不得作为返回地址',async t=>{
+    const from='/store.html?shopId=10&keyword=abc&page=3';
+    const m=await shop(t,1,{...productRoute,query:'?productId=1&from='+encodeURIComponent(from),
+        respond:url=>url.pathname==='/products/1' && json({},503)});
+    const body=m.get('detail-body');
+    assert.match(body.textContent,/读取失败/);
+    m.data.respond=undefined;
+    await body.querySelector('button').click();
+    assert.equal(m.get('back-list').href,from);
+    await body.querySelector('.add').click();
+    const next=m.location.searchParams.get('next');
+    const login=m.location;
+    assert.equal(login.pathname,'/login.html');
+    assert.equal(next,'/product.html?productId=1&from='+encodeURIComponent(from));
+    assert.equal(m.gogo.destination(next).pathname,'/product.html');
+    assert.equal(m.gogo.destination(from).pathname,'/store.html');
+    assert.equal(m.paths('/api/me/cart/1').length,0);
+    for (const bad of ['//elsewhere.test/shop.html','/admin.html','javascript:alert(1)']) {
+        const invalid=await shop(t,1,{...productRoute,query:'?productId=1&from='+encodeURIComponent(bad)});
+        assert.equal(invalid.get('back-list').href,'/shop.html');
+    }
+});
+
+test('详情加购校验身份和存量，已达上限仍能直接购买，店主不能购买或咨询自己',async t=>{
+    const m=await shop(t,1,{...productRoute,customer:true});
+    const body=m.get('detail-body');
+    m.data.cart=[{productId:1,stockQty:4,quantity:4}];
+    m.data.respond=url=>url.pathname==='/api/me/cart/1' && json({},201);
+    await body.querySelector('.add').click();
+    assert.equal(m.paths('/api/me/cart/1')[0].options.headers['X-Expected-User'],'17');
+    assert.equal(body.querySelector('.add').disabled,true);
+    await body.querySelector('.action').click();
+    assert.equal(m.location.href,'https://test.invalid/checkout.html?productId=1');
+    m.data.respond=url=>url.pathname==='/api/me/shop' && json({shop:{shopId:10}});
+    m.source().change('profile');
+    await m.tick();
+    assert.equal(body.querySelector('.action').disabled,true);
+    assert.equal(m.get('contact-shop').hidden,true);
+});
+
+test('店铺所有请求含店铺范围，搜索、排序、仅有货、分页与实时刷新保留条件和返回位置',async t=>{
+    const m=await shop(t,180,storeRoute);
+    assert.equal(m.get('store-name').textContent,'店铺0');
+    assert.equal(m.get('store-intro').textContent,'欢迎来店 <b>逛逛</b>');
+    assert.equal(m.get('summary').textContent,'共 60 件商品');
+    assert.ok(m.ids().every(id=>id%3===1));
+    await m.find('礼品').click();
+    await m.search('日用');
+    m.get('sort').value='high';
+    m.get('in-stock').checked=true;
+    await m.get('sort').onchange();
+    await m.get('page-next').click();
+    await m.change();
+    assert.equal(m.pages().at(-1).page,'2');
+    assert.ok(m.pages().every(q=>q.shopId==='10'));
+    assert.equal(m.paths('/products/categories').length,0);
+    assert.deepEqual(Object.fromEntries(m.location.searchParams),{
+        shopId:'10',categoryId:'2',keyword:'日用',inStock:'1',sort:'high',page:'2'});
+    const target=new URL(m.results.querySelector('.name').href,m.location);
+    assert.equal(target.searchParams.get('from'),m.gogo.here());
+    await m.results.querySelector('.add').click();
+    const next=new URL(m.location.searchParams.get('next'),m.location);
+    assert.equal(next.pathname,'/store.html');
+    assert.equal(next.searchParams.get('shopId'),'10');
+    assert.equal(next.searchParams.get('page'),'2');
+    assert.equal(next.searchParams.get('detail'),target.searchParams.get('productId'));
+});
+
+test('店铺暂停立即移除旧商品，恢复后重新加载，跨店返回的数据不能展示',async t=>{
+    const m=await shop(t,4,storeRoute);
+    assert.deepEqual(m.ids(),[1,4]);
+    m.data.respond=url=>url.pathname==='/products/shops/10' && json({},404);
+    await m.change();
+    assert.deepEqual(m.ids(),[]);
+    assert.match(m.results.textContent,/未营业|暂停|不存在/);
+    assert.equal(m.get('store-intro').textContent,'');
+    m.data.respond=undefined;
+    await m.change();
+    assert.deepEqual(m.ids(),[1,4]);
+    const wrong=await shop(t,1,{...storeRoute,respond:url=>url.pathname==='/products/page' &&
+        json({items:[products(2)[1]],pageSize:24,total:1,page:1,categories:[]})});
+    assert.deepEqual(wrong.ids(),[]);
+});
+
+test('无效店铺和商品编号不能回退为全站商品请求',async t=>{
+    for (const route of ['/store.html','/product.html']) {
+        const m=await shop(t,2,{route,query:'?shopId=0&productId=../page'});
+        assert.equal(m.calls.filter(c=>c.url.pathname.startsWith('/products')).length,0);
+        assert.match((m.results||m.get('detail-body')).textContent,/无效|不存在/);
+    }
+});
+
+test('店主资料暂时失败不能放开本店购买和咨询，确认新账号后可以恢复',async t=>{
+    const m = await shop(t,1,{...productRoute,customer:true,
+        respond:url=>url.pathname==='/api/me/shop' && json({shop:{shopId:10}})});
+    const body=m.get('detail-body');
+    assert.equal(body.querySelector('.action').disabled,true);
+    m.data.respond=url=>url.pathname==='/api/me/shop' && json({},503);
+    m.source().change('profile');
+    await m.tick();
+    assert.equal(body.querySelector('.add').disabled,true);
+    assert.equal(body.querySelector('.action').disabled,true);
+    assert.equal(m.get('contact-shop').hidden,true);
+    assert.equal(m.location.pathname,'/product.html');
+    m.data.respond=url=>url.pathname==='/api/me' && json({userId:29,roleCode:'customer'});
+    await m.tick(1000);
+    assert.equal(m.paths('/api/me/shop').at(-1).options.headers['X-Expected-User'],'29');
+    assert.equal(body.querySelector('.action').disabled,false);
+    assert.equal(m.get('contact-shop').hidden,false);
+});
+
+test('首次查店铺时身份已过期，暂停购买并停止旧会话，重新确认后恢复访客入口',async t=>{
+    const m=await shop(t,1,{...productRoute,customer:true,
+        respond:url=>url.pathname==='/api/me/shop' && json({},403)});
+    assert.equal(m.get('detail-body').querySelector('.action').disabled,true);
+    assert.equal(m.get('contact-shop').hidden,true);
+    assert.equal(m.source().url,'/api/events?scope=catalog');
+    m.data.respond=url=>url.pathname==='/api/me' && json({},401);
+    await m.tick(1000);
+    await m.get('detail-body').querySelector('.action').click();
+    assert.equal(m.location.pathname,'/login.html');
+});
+
+test('较新的购物车库存到达后，迟到的详情和列表均不能撤销上限，随后补读新商品',async t=>{
+    for (const route of [productRoute,{}]) {
+        const m=await shop(t,1,{...route,customer:true});
+        const view=m.results || m.get('detail-body');
+        let release;
+        m.data.respond=url=>{
+            if (!['/products/1','/products/page'].includes(url.pathname)) return;
+            const stale=productApi(products(1),url);
+            return new Promise(resolve=>{release=()=>resolve(stale);});
+        };
+        await m.change();
+        m.data.cart=[{productId:1,quantity:1,stockQty:1}];
+        m.source().change('cart');
+        await m.tick();
+        assert.match(view.textContent,/仅剩 1 件/);
+        assert.equal(view.querySelector('.add').disabled,true);
+        release();
+        await settle();
+        assert.match(view.textContent,/仅剩 1 件/);
+        assert.equal(view.querySelector('.add').disabled,true);
+        m.data.respond=null;
+        Object.assign(m.data.items[0],{productName:'新商品名称',stockQty:1});
+        await m.tick(2000);
+        assert.match(view.textContent,/新商品名称/);
+        assert.equal(view.querySelector('.add').disabled,true);
+    }
+});
+
+test('商城筛选进入店铺，再从店内分页返回商城，来路由页面保存且不进入商品查询',async t=>{
+    const home=await shop(t,100,{query:'?keyword=日用&inStock=1&page=2'});
+    const listing=home.gogo.here();
+    const firstCard=home.results.querySelector('.shop-label');
+    const target=new URL(firstCard.href,home.location);
+    assert.equal(target.searchParams.get('from'),listing);
+    const detail=new URL(home.results.querySelector('.name').href,home.location);
+    const product=await shop(t,100,{...productRoute,query:detail.search});
+    assert.equal(product.get('detail-body').querySelector('.visit-shop').href,firstCard.href);
+    const store=await shop(t,100,{...storeRoute,query:target.search});
+    await store.get('page-next').click();
+    assert.equal(store.get('back-mall').href,listing);
+    assert.equal(store.location.searchParams.get('from'),listing);
+    assert.equal(store.pages().some(q=>'from' in q),false);
+    const invalid=await shop(t,1,{...storeRoute,query:'?shopId=10&from=//external.example/shop.html'});
+    assert.equal(invalid.get('back-mall').href,'/shop.html');
+    assert.equal(invalid.location.searchParams.has('from'),false);
+});
+
+test('真实登录表单保留详情与店铺上下文，取消登录从店铺链接仅移除恢复弹窗参数',async ()=>{
+    for (const path of ['/product.html?productId=1&from=%2Fstore.html%3FshopId%3D10',
+        '/store.html?shopId=10&keyword=pen&page=3&detail=1']) {
+        const login=page('/login.html?'+new URLSearchParams({next:path}),async url=>{
+            assert.equal(url,'/api/session');
+            return json({roleCode:'customer',userId:17});
+        });
+        login.script('customer/login.js');
+        assert.equal(login.get('back').href,login.location.origin+path.replace('&detail=1',''));
+        await login.get('auth').submit();
+        assert.equal(login.redirects[0],login.location.origin+path);
+    }
+});
+
+test('查看另一件商品不能截断先前的购物车回读，迟到的旧页也不能重新放开加购',async t=>{
+    const m=await shop(t,2,{customer:true});
+    let releasePage,releaseCart;
+    m.data.respond=url=>{
+        if (url.pathname==='/products/page') return new Promise(resolve=>{
+            releasePage=()=>resolve(productApi(products(2),url));
+        });
+        if (url.pathname==='/api/me/cart') return new Promise(resolve=>{
+            releaseCart=()=>resolve(json([{productId:1,stockQty:1,quantity:1},{productId:2,stockQty:2,quantity:2}]));
+        });
+    };
+    await m.change();
+    m.source().change('cart');
+    await m.tick();
+    m.data.items[1].stockQty=5;
+    await m.results.querySelectorAll('.quick-view')[1].click();
+    m.get('close').click();
+    releaseCart();
+    await settle();
+    const stocks=()=>m.results.querySelectorAll('.stock').map(s=>s.textContent);
+    assert.deepEqual(stocks(),['仅剩 1 件','库存 5 件']);
+    releasePage();
+    await settle();
+    assert.deepEqual(stocks(),['仅剩 1 件','库存 5 件']);
+    const [first,second]=m.results.querySelectorAll('.add');
+    assert.equal(first.disabled,true);
+    assert.equal(second.disabled,false);
+    await first.click();
+    assert.equal(m.paths('/api/me/cart/1').length,0);
+});
+
+for (const [scenario,listStock] of [
+    ['列表已缺货，快速查看复核返回 503',0],
+    ['列表先返回有货，快速查看稍后确认缺货',1]
+]) {
+    test(scenario+'，两处均拦截旧购买操作，补货后恢复',async t=>{
+        const item={...products(1)[0],stockQty:1};
+        const m=await shop(t,1,{customer:true,respond:url=>
+            url.pathname.startsWith('/products/') && productApi([item],url)});
+        assert.ok(m.paths('/api/me/cart').length);
+        await m.results.querySelector('.quick-view').click();
+        const dialog=m.get('dialog');
+        const stocks=()=>[m.results,dialog].map(view=>view.querySelector('.stock').textContent);
+        const controls=()=>[m.results.querySelector('.add'),dialog.querySelector('.add'),dialog.querySelector('.action')];
+        const enabled=()=>controls().map(button=>Boolean(button && !button.disabled));
+        assert.deepEqual(stocks(),['仅剩 1 件','仅剩 1 件']);
+        assert.deepEqual(enabled(),[true,true,true]);
+        // 模拟刷新前已进入事件队列的点击，按钮即使被替换也要按最新库存判断。
+        const queued=controls().map(button=>button.onclick);
+        let release;
+        m.data.items[0].stockQty=listStock;
+        m.data.respond=url=>{
+            if (url.pathname==='/products/1') return new Promise(resolve=>{
+                release=()=>resolve(listStock ? json({...item,stockQty:0}) : json({},503));
+            });
+            if (url.pathname==='/api/me/cart/1') return json(null,204);
+        };
+        await m.change();
+        assert.equal(m.pages().length,2);
+        assert.equal(stocks()[0],listStock ? '仅剩 1 件' : '暂时缺货');
+        release();
+        await settle();
+        assert.equal(dialog.open,true);
+        assert.equal(dialog.dataset.id,'1');
+        assert.deepEqual(m.ids(),[1]);
+        const displayed={stocks:stocks(),enabled:enabled()};
+        for (const click of queued) await click();
+        const posts=m.calls.filter(c=>c.options.method==='POST').map(c=>c.path);
+        assert.deepEqual({...displayed,posts,path:m.location.pathname},{
+            stocks:['暂时缺货','暂时缺货'],enabled:[false,false,false],posts:[],path:'/shop.html'
+        });
+        m.data.respond=null;
+        m.data.items[0].stockQty=1;
+        await m.change();
+        await m.tick(2100);
+        assert.deepEqual(stocks(),['仅剩 1 件','仅剩 1 件']);
+        assert.deepEqual(enabled(),[true,true,true]);
+    });
+}

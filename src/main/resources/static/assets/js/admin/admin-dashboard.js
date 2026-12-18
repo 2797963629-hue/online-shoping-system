@@ -223,12 +223,14 @@ function productControl(p) {
 }
 
 function productDetail(p) {
+    const copy = value => el('span',value?.trim() ? value : '未填写','product-copy');
     const fields = [['商品编号',p.productId],['所属店铺',p.shopName],['商品分类',p.categoryName],
         ['当前单价',money(p.unitPrice)],['库存',p.stockQty + ' 件'],['销售状态',productStatusLabels[p.status]],
         ['商家设置',p.isActive ? '已上架' : '已下架'],['平台限制',p.blocked ? '已限制' : '无限制'],
         ['店铺状态',p.enabled ? '营业中' : '已暂停']];
     if (p.blocked) fields.push(['下架原因',p.blockReason || '此前未记录原因']);
     if (!p.enabled) fields.push(['暂停原因',dashboard.shops.find(s=>s.shopId===p.shopId)?.pauseReason || '此前未记录原因']);
+    fields.push(['商品描述',copy(p.description)],['商品规格',copy(p.specifications)]);
     details(p.productName,fields,group(button('查看店内商品',()=> {
         $('detail').close();
         go('products',{shopId:p.shopId});

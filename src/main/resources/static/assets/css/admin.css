@@ -52,6 +52,10 @@ dialog { padding:26px; overflow-wrap:anywhere; }
 dialog h2 { font-size:1.45rem; margin:0; }
 .dialog-head button { flex:none; }
 #detail-body .photo { width:11rem; aspect-ratio:1.8; margin-inline:auto; }
+#detail-body .product-copy { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; }
+#detail-body:has(.product-copy) > .operations {
+    position:sticky; bottom:0; flex-wrap:wrap; padding-block:10px; background:white;
+}
 dl { display:grid; grid-template-columns:6em minmax(0,1fr); margin-bottom:22px; }
 dt, dd { margin:0; padding-block:9px; border-bottom:1px solid #eee; }
 dt, #effect { color:var(--soft-ink); }

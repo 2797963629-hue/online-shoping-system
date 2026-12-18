@@ -3,6 +3,12 @@ const assert = require('node:assert/strict');
 const {page,json,settle,liveBrowser} = require('./page.cjs');
 
 const path = '/api/admin/operations';
+const cachePath = '/api/admin/cache-metrics';
+const cacheSample = (overrides={}) => ({
+    mode:'tiered',pageLimit:128,detailLimit:512,l1Hits:2201,l1Misses:422,
+    l1Evictions:51,l1Coalesced:32,l1Entries:276,l2Hits:290,l2Misses:98,l2Errors:2,
+    dbLoads:100,invalidations:34,...overrides
+});
 const sample = (overrides={}) => ({
     sampledAt:Date.now(), uptimeSeconds:1000, heapUsedBytes:134217728, heapMaxBytes:536870912,
     poolActive:2, poolMax:12, poolPending:0, activeStreams:23, requests60s:817,
@@ -19,6 +25,7 @@ async function admin({hash='operations',identity,read}={}) {
         if (url === '/api/me') return identity || json({roleCode:'admin',userId:19,loginName:'admin-test'});
         if (url === '/api/admin/platform') return json({applications:[],shops:[],categories:[]});
         if (url === path) return json(sample());
+        if (url === cachePath) return json(cacheSample());
         return json({},404);
     });
     const clock = liveBrowser(p);
@@ -40,12 +47,12 @@ async function admin({hash='operations',identity,read}={}) {
     p.window.dispatchEvent(new Event('pageshow'));
     await settle();
     return {...p,...clock,calls,monitor:p.get('operations'),link:id=>links.find(a=>a.hash==='#'+id),
-        reads:()=>calls.filter(c=>c.url === path)};
+        reads:()=>calls.filter(c=>c.url === path),cacheReads:()=>calls.filter(c=>c.url === cachePath)};
 }
 
 test('运行监控直接进入只取身份和监控，手动刷新不再读取平台业务数据',async () => {
     const p = await admin();
-    assert.deepEqual(p.calls.map(c=>c.url),['/api/me',path]);
+    assert.deepEqual(p.calls.map(c=>c.url),['/api/me',path,cachePath]);
     assert.equal(p.reads()[0].options.headers['X-Expected-User'],'19');
     assert.equal(p.get('platform').hidden,false);
     assert.match(p.get('desk-title').textContent,/运行监控/);
@@ -53,12 +60,137 @@ test('运行监控直接进入只取身份和监控，手动刷新不再读取�
     assert.match(p.monitor.textContent,/817/);
     await p.get('refresh').click();
     await settle();
-    assert.deepEqual(p.calls.map(c=>c.url),['/api/me',path,path]);
+    assert.deepEqual(p.calls.map(c=>c.url),['/api/me',path,cachePath,path,cachePath]);
+    for (const {options} of p.cacheReads()) {
+        assert.equal(options.headers['X-Expected-User'],'19');
+        assert.equal(options.cache,'no-store');
+        assert.equal(options.method ?? 'GET','GET');
+    }
 });
+
+test('缓存面板区分各层计数、容量和累计范围，忽略非约定信息',async () => {
+    const data = cacheSample({key:'private-key',detail:'internal failure'});
+    const p = await admin({read:url=>url===cachePath && json(data)});
+    const text = p.monitor.textContent;
+    assert.match(text,/多级/);
+    assert.match(text,/进程.*累计|累计.*进程/);
+    for (const pattern of [/列表.*128/,/详情.*512/,/条目.*276/,/L1.*命中2,201/,/未命中422/,
+        /淘汰51/,/合并32/,/L2.*命中290/,/未命中98/,/错误2/,/数据库加载100/,/失效34/]) {
+        assert.match(text,pattern);
+    }
+    assert.doesNotMatch(text,/private-key|internal failure/);
+});
+
+test('支持关闭、单层及多级缓存，零值正常显示，非法数据只标记缓存过期',async () => {
+    let data = cacheSample({mode:'off',l1Hits:0,l2Errors:0});
+    const p = await admin({read:url=>url===cachePath && json(data)});
+    assert.match(p.monitor.textContent,/关闭/);
+    assert.match(p.monitor.textContent,/命中0/);
+    for (const [mode,label] of [['local',/仅本地/],['redis',/仅 Redis/],['tiered',/多级/]]) {
+        data = cacheSample({mode});
+        await p.tick(10000);
+        assert.match(p.monitor.textContent,label);
+    }
+    for (const bad of [{mode:'unsupported'},{l1Misses:-1},{dbLoads:null},{l2Errors:1.5},{pageLimit:'128'}]) {
+        data = cacheSample({...bad,l1Hits:16372});
+        await p.tick(10000);
+        assert.match(p.monitor.textContent,/过期/);
+        assert.match(p.monitor.textContent,/2,201/);
+        assert.doesNotMatch(p.monitor.textContent,/16,372|unsupported/);
+        assert.match(p.monitor.textContent,/未触发告警/);
+    }
+    data = cacheSample({l1Hits:3210});
+    await p.tick(10000);
+    assert.match(p.monitor.textContent,/3,210/);
+    assert.doesNotMatch(p.monitor.textContent,/过期/);
+});
+
+test('缓存接口首次失败不妨碍查看运行读数，手动刷新可恢复',async () => {
+    let failed = true;
+    const p = await admin({read:url=>url===cachePath && failed && json({detail:'private error'},503)});
+    assert.match(p.monitor.textContent,/817/);
+    assert.match(p.monitor.textContent,/缓存.*失败/);
+    assert.doesNotMatch(p.monitor.textContent,/private error/);
+    failed = false;
+    await p.get('refresh').click();
+    await settle();
+    assert.match(p.monitor.textContent,/2,201/);
+    assert.doesNotMatch(p.monitor.textContent,/失败/);
+});
+
+test('缓存挂起时原监控照常自动刷新，超时后恢复并忽略迟到的旧响应',async () => {
+    let release, count=810;
+    const p = await admin({read:url=>{
+        if (url===path) return json(sample({requests60s:++count}));
+        if (url===cachePath && !release) return new Promise(resolve=>{release=resolve;});
+    }});
+    assert.equal(p.cacheReads().length,1);
+    assert.match(p.monitor.textContent,/811/);
+    await p.tick(10000);
+    assert.equal(p.cacheReads().length,1);
+    assert.match(p.monitor.textContent,/812/);
+    await p.tick(5000);
+    assert.equal(p.cacheReads()[0].options.signal.aborted,true);
+    assert.match(p.monitor.textContent,/缓存.*超时/);
+    await p.tick(5000);
+    assert.equal(p.cacheReads().length,2);
+    assert.match(p.monitor.textContent,/2,201/);
+    release(json(cacheSample({l1Hits:6381})));
+    await settle();
+    assert.doesNotMatch(p.monitor.textContent,/6,381|超时/);
+});
+
+test('客户端时钟回拨后，缓存仍按请求先后刷新，不使用额外的时间字段覆盖结果',async () => {
+    let data = cacheSample();
+    const p = await admin({read:url=>url===cachePath && json(data)});
+    p.context.Date = class extends Date {
+        static now() { return Date.now()-3600000; }
+    };
+    data = cacheSample({l1Hits:4379,sampledAt:1});
+    await p.tick(10000);
+    assert.match(p.monitor.textContent,/4,379/);
+    assert.doesNotMatch(p.monitor.textContent,/2,201/);
+});
+
+test('隐藏取消缓存读取，恢复后旧响应无权终止新采样',async () => {
+    let release;
+    const p = await admin({read:url=>{
+        if (url===cachePath && !release) return new Promise(resolve=>{release=resolve;});
+    }});
+    assert.equal(p.cacheReads().length,1);
+    p.visible(false);
+    assert.equal(p.cacheReads()[0].options.signal.aborted,true);
+    assert.equal(p.monitor.textContent,'');
+    await p.tick(25000);
+    assert.equal(p.cacheReads().length,1);
+    p.visible(true);
+    await settle();
+    assert.match(p.monitor.textContent,/2,201/);
+    release(json({},403));
+    await settle();
+    assert.equal(p.get('platform').hidden,false);
+    assert.match(p.monitor.textContent,/2,201/);
+});
+
+for (const status of [401,403]) {
+    test('缓存先发现身份失效 '+status+' 时同时清空并停止两类读数',async () => {
+        let denied=false;
+        const p = await admin({read:url=>url===cachePath && denied && json({},status)});
+        assert.match(p.monitor.textContent,/2,201/);
+        denied=true;
+        await p.tick(10000);
+        assert.equal(p.get('platform').hidden,true);
+        assert.equal(p.monitor.textContent,'');
+        await p.tick(20000);
+        assert.equal(p.cacheReads().length,2);
+        assert.equal(p.reads().length,2);
+    });
+}
 
 test('从入驻审核点击进入，切回业务页清空采样并停止刷新，再返回重读',async () => {
     const p = await admin({hash:'applications'});
     assert.equal(p.reads().length,0);
+    assert.equal(p.cacheReads().length,0);
     assert.ok(p.link('operations'),'导航缺少运行监控');
     p.link('operations').click();
     await settle();
@@ -70,10 +202,12 @@ test('从入驻审核点击进入，切回业务页清空采样并停止刷新�
     assert.equal(p.monitor.textContent,'');
     await p.tick(30000);
     assert.equal(p.reads().length,1);
+    assert.equal(p.cacheReads().length,1);
     p.location.hash='#operations';
     p.window.dispatchEvent(new Event('hashchange'));
     await settle();
     assert.equal(p.reads().length,2);
+    assert.equal(p.cacheReads().length,2);
     assert.match(p.monitor.textContent,/817/);
 });
 
@@ -84,6 +218,7 @@ test('匿名和顾客直达均不发起采样，也不会绘制后台',async () 
         assert.equal(p.get('platform').hidden,true);
         assert.equal(p.get('login').hidden,false);
         assert.equal(p.reads().length,0);
+        assert.equal(p.cacheReads().length,0);
     }
 });
 
@@ -122,10 +257,11 @@ test('直达监控时身份核对一直挂起，外层可见提示超时并支�
 });
 
 test('其他后台接口先发现身份失效时立即清除监控，旧请求和路由均不能重新展示',async () => {
-    let finish,hold=false;
+    let finish,finishCache,hold=false;
     const p = await admin({read:url => {
         if (url === '/api/admin/conversations/unread') return json({},403);
         if (url === path && hold) return new Promise(resolve => finish=resolve);
+        if (url === cachePath && hold) return new Promise(resolve => finishCache=resolve);
     }});
     assert.equal(p.reads().length,1);
     hold=true;
@@ -135,13 +271,16 @@ test('其他后台接口先发现身份失效时立即清除监控，旧请求�
     assert.equal(p.monitor.textContent,'');
     assert.equal(p.get('platform').hidden,true);
     assert.equal(p.reads()[1].options.signal.aborted,true);
+    assert.equal(p.cacheReads()[1].options.signal.aborted,true);
     finish(json(sample({requests60s:222})));
+    finishCache(json(cacheSample({l1Hits:3321})));
     await settle();
     p.window.dispatchEvent(new Event('hashchange'));
     await p.tick(20000);
     assert.equal(p.monitor.textContent,'');
     assert.equal(p.get('platform').hidden,true);
     assert.equal(p.reads().length,2);
+    assert.equal(p.cacheReads().length,2);
 });
 
 test('页面往返后换成另一管理员，即使身份接口成功也不能沿用原账号采样',async () => {
@@ -157,6 +296,7 @@ test('页面往返后换成另一管理员，即使身份接口成功也不能�
     assert.equal(p.get('platform').hidden,true);
     assert.equal(p.monitor.textContent,'');
     assert.equal(p.reads().length,1);
+    assert.equal(p.cacheReads().length,1);
 });
 
 test('过期样本和失败响应不能伪报正常，也不回显异常详情，恢复时清除过期提示',async () => {

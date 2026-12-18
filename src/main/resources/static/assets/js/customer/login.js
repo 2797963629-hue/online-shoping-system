@@ -9,7 +9,8 @@ const confirmation = byId('confirmation');
 const error = byId('error');
 const reveal = byId('reveal');
 let registering = params.get('mode') === 'register';
-if (dest.pathname === '/shop.html') {
+const catalogPage = ['/shop.html','/store.html','/product.html'].includes(dest.pathname);
+if (catalogPage) {
     const back = new URL(dest);
     back.searchParams.delete('detail');
     byId('back').href = back.href;
@@ -77,7 +78,7 @@ form.onsubmit = async event => {
         if (!response.ok) throw new Error('账户服务暂时不可用，请稍后再试。');
         const account = await response.json();
         form.reset();
-        if (account.roleCode === 'admin' && !['/admin.html','/shop.html'].includes(dest.pathname))
+        if (account.roleCode === 'admin' && !catalogPage && dest.pathname !== '/admin.html')
             location.replace('/admin.html');
         else if (account.roleCode !== 'admin' && dest.pathname === '/admin.html')
             location.replace('/profile.html');
