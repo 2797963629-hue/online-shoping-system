@@ -4,6 +4,7 @@ import cn.edu.shoppinglab.account.AccountMapper;
 import cn.edu.shoppinglab.common.exception.BusinessException;
 import cn.edu.shoppinglab.common.security.SessionAccess;
 import cn.edu.shoppinglab.events.EventStreams;
+import cn.edu.shoppinglab.product.CatalogCache;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import jakarta.servlet.ServletException;
@@ -56,7 +57,7 @@ class OperationsEndpointTest {
     @Profile("operations-test")
     @EnableWebMvc
     @ComponentScan(basePackageClasses = {OperationsEndpointTest.class, BusinessException.class})
-    @Import({SessionAccess.class, EventStreams.class})
+    @Import({SessionAccess.class, EventStreams.class, CatalogCache.class})
     @ImportAutoConfiguration(MybatisAutoConfiguration.class)
     static class Config {
         @Bean DataSource source() { return mock(HikariDataSource.class); }
@@ -120,6 +121,26 @@ class OperationsEndpointTest {
         // MockMvc 遇到控制器向外抛错时无法走到恢复上下文的步骤。
         RequestContextHolder.resetRequestAttributes();
         context.close();
+    }
+
+    @Test
+    void cacheCountersAreAdminOnlyAndDoNotExposeKeysOrConnectionSettings() throws Exception {
+        String path = "/api/admin/cache-metrics";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).sessionAttr(SessionAccess.USER_ID, 8L)).andExpect(status().isForbidden());
+        mvc.perform(get(path).sessionAttr(SessionAccess.USER_ID, 7L).header("X-Expected-User", "8"))
+                .andExpect(status().isForbidden());
+        var data = mvc.perform(get(path).sessionAttr(SessionAccess.USER_ID, 7L))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsByteArray();
+        var json = new tools.jackson.databind.json.JsonMapper().readTree(data);
+        assertEquals("off", json.get("mode").asString());
+        assertEquals(13, json.size());
+        for (String field : new String[]{"pageLimit", "detailLimit", "l1Hits", "l1Misses", "l1Evictions",
+                "l1Coalesced", "l1Entries", "l2Hits", "l2Misses", "l2Errors", "dbLoads", "invalidations"}) {
+            assertTrue(json.get(field).isIntegralNumber() && json.get(field).asLong() >= 0, field);
+        }
+        mvc.perform(get(PATH).sessionAttr(SessionAccess.USER_ID, 7L)).andExpect(jsonPath("$.requests60s").value(0));
     }
 
     @Test

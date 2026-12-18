@@ -34,6 +34,15 @@ public class ProductService {
     public record Page(List<Product> items, long total, int page, int pageSize) {}
 
     public Page page(String keyword, String categoryId, String inStock, String sort, String page, String pageSize) {
+        return page(keyword, categoryId, inStock, sort, page, pageSize, null);
+    }
+
+    static Long parseShopId(String value) {
+        return value == null ? null : positive(value, 4294967295L, "店铺编号");
+    }
+
+    public Page page(String keyword, String categoryId, String inStock, String sort, String page, String pageSize,
+                     Long shopId) {
         int number = page == null ? 1 : (int) positive(page, Integer.MAX_VALUE, "页码");
         int size = pageSize == null ? 24 : (int) positive(pageSize, 100, "每页商品数");
         Long category = categoryId == null ? null : positive(categoryId, 4294967295L, "分类编号");
@@ -43,7 +52,7 @@ public class ProductService {
         if (!"stock".equals(sort) && !"low".equals(sort) && !"high".equals(sort))
             throw new BusinessException(HttpStatus.BAD_REQUEST, "不支持该商品排序方式。");
 
-        var filter = new ProductMapper.Filter(keyword, category, "1".equals(inStock));
+        var filter = new ProductMapper.Filter(keyword, category, "1".equals(inStock), shopId);
         var key = new CatalogCache.PageKey(filter, sort, number, size);
         return cache.page(key, () -> snapshot.execute(status -> queryPage(key)));
     }
@@ -71,7 +80,12 @@ public class ProductService {
     }
 
     public List<Category> categories() {
-        return cache.categories(() -> List.copyOf(products.categories()));
+        return categories(null);
+    }
+
+    public List<Category> categories(Long shopId) {
+        return cache.categories(shopId, () -> List.copyOf(
+                shopId == null ? products.categories() : products.shopCategories(shopId)));
     }
 
     public Optional<Product> findById(long productId) {

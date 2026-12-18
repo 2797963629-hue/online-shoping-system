@@ -29,7 +29,7 @@ public class ProductController {
         return products.search(keyword, categoryId);
     }
 
-    // 目录广播下，浏览器可一次取回当页和全站可见分类。普通翻页保持原响应。
+    // 目录广播下，浏览器可一次取回当页和同一范围的可见分类。普通翻页保持原响应。
     public record CatalogPage(List<Product> items, long total, int page, int pageSize, List<Category> categories) {}
 
     @GetMapping("/page")
@@ -37,17 +37,27 @@ public class ProductController {
             @RequestParam(required=false) String keyword, @RequestParam(required=false) String categoryId,
             @RequestParam(required=false) String inStock, @RequestParam(required=false) String sort,
             @RequestParam(required=false) String page, @RequestParam(required=false) String pageSize,
+            @RequestParam(required=false) String shopId,
             @RequestParam(defaultValue="false") boolean includeCategories) {
-        var result = products.page(keyword, categoryId, inStock, sort, page, pageSize);
+        Long shop = ProductService.parseShopId(shopId);
+        var result = products.page(keyword, categoryId, inStock, sort, page, pageSize, shop);
         var response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
         if (!includeCategories) return response.body(result);
         return response.body(new CatalogPage(result.items(), result.total(), result.page(),
-                result.pageSize(), products.categories()));
+                result.pageSize(), products.categories(shop)));
     }
 
     @GetMapping("/categories")
-    public ResponseEntity<List<Category>> categories() {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(products.categories());
+    public ResponseEntity<List<Category>> categories(@RequestParam(required=false) String shopId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(products.categories(ProductService.parseShopId(shopId)));
+    }
+
+    @GetMapping("/shops/{shopId}")
+    public ResponseEntity<ProductMapper.PublicShop> shop(@PathVariable long shopId) {
+        var shop = mapper.publicShop(shopId);
+        if (shop == null) return ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(shop);
     }
 
     @GetMapping("/{productId}/image")

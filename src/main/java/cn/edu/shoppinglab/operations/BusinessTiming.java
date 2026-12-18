@@ -19,7 +19,8 @@ final class BusinessTiming extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-        if (path.equals(OperationsController.PATH) || path.equals("/api/events")) return true;
+        if (path.equals(OperationsController.PATH) || path.equals(CacheMetricsController.PATH)
+                || path.equals("/api/events")) return true;
         return !(path.startsWith("/api/") || path.equals("/products") || path.startsWith("/products/"));
     }
 

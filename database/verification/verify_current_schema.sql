@@ -1,4 +1,4 @@
--- MySQL 8.4。适用于已升级至 13 的 shopping_lab，整文件只读，不依赖固定样例行数。
+-- MySQL 8.4。适用于已升级至 14 的 shopping_lab，整文件只读，不依赖固定样例行数。
 USE shopping_lab;
 
 -- 先看结构。预期分别为 23、3、3。若缺失，先确认数据源及已执行的迁移。
@@ -14,6 +14,14 @@ SELECT COUNT(CASE WHEN table_type='BASE TABLE' AND engine='InnoDB' AND table_nam
          AND ((table_name='checkout_group' AND column_name IN ('pay_status','expires_at'))
            OR (table_name='sales_order' AND column_name='order_status'))) AS fulfillment_columns
 FROM information_schema.tables WHERE table_schema=DATABASE();
+
+-- 14 号迁移。预期为 2，兼容没有填写详情的旧商品。
+SELECT COUNT(*) AS product_detail_columns
+FROM information_schema.columns
+WHERE table_schema=DATABASE() AND table_name='product'
+  AND data_type='varchar' AND is_nullable='YES' AND character_set_name='utf8mb4'
+  AND ((column_name='description' AND character_maximum_length=2000)
+    OR (column_name='specifications' AND character_maximum_length=500));
 
 -- 交易对账。各列均为异常记录数，正常结果全为 0。
 WITH order_totals AS (

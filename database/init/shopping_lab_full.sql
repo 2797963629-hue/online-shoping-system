@@ -1,4 +1,4 @@
--- MySQL 8.4。仅供新建空库使用，相当于依次执行 01、02、05 至 13。
+-- MySQL 8.4。仅供新建空库使用，相当于依次执行 01、02、05 至 14。
 -- 旧库请使用 migrations。整文件运行，已有表或视图时不会导入或覆盖数据。
 CREATE DATABASE IF NOT EXISTS shopping_lab CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE shopping_lab;
@@ -6,7 +6,7 @@ SET NAMES utf8mb4;
 SET SESSION time_zone = '+08:00';
 
 DELIMITER $$
-CREATE PROCEDURE lab_bootstrap_shopping_v13()
+CREATE PROCEDURE lab_bootstrap_shopping_v14()
 SQL SECURITY INVOKER
 bootstrap: BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE()) THEN
@@ -98,6 +98,8 @@ bootstrap: BEGIN
       `blocked` tinyint NOT NULL DEFAULT '0',
       `edit_version` bigint unsigned NOT NULL DEFAULT '0',
       `image_data` mediumblob,
+      `description` varchar(2000) NULL,
+      `specifications` varchar(500) NULL,
       PRIMARY KEY (`product_id`),
       KEY `ix_product_category_active` (`category_id`,`is_active`),
       KEY `ix_product_shop` (`shop_id`,`product_id`),
@@ -586,5 +588,5 @@ bootstrap: BEGIN
            (SELECT COUNT(*) FROM sales_order) AS orders_total;
 END$$
 DELIMITER ;
-CALL lab_bootstrap_shopping_v13();
-DROP PROCEDURE lab_bootstrap_shopping_v13;
+CALL lab_bootstrap_shopping_v14();
+DROP PROCEDURE lab_bootstrap_shopping_v14;

@@ -31,7 +31,8 @@ public interface AdminMapper {
     record Filter(String keyword, Long shopId, Long categoryId, ProductStatus status) {}
     record Listing(long productId, String productName, long shopId, String shopName, int enabled,
                    long categoryId, String categoryName, BigDecimal unitPrice, int stockQty, int isActive,
-                   int blocked, ProductStatus status, boolean hasImage, long lastLogId, String blockReason) {}
+                   int blocked, ProductStatus status, boolean hasImage, long lastLogId, String blockReason,
+                   String description, String specifications) {}
 
     String PRODUCT_FILTER = """
         <where>
@@ -57,7 +58,8 @@ public interface AdminMapper {
                p.unit_price,p.stock_qty,p.is_active,p.blocked,
         """ + ProductStatus.EXPRESSION + """
                AS status,p.image_data IS NOT NULL AS has_image,COALESCE(l.log_id,0) AS last_log_id,
-               IF(p.blocked=1 AND l.action_type='PRODUCT_BLOCK',l.reason,NULL) AS block_reason
+               IF(p.blocked=1 AND l.action_type='PRODUCT_BLOCK',l.reason,NULL) AS block_reason,
+               p.description,p.specifications
         FROM product p JOIN shop s ON p.shop_id=s.shop_id JOIN category c ON c.category_id=p.category_id
         LEFT JOIN admin_action_log l ON l.log_id=(
             SELECT log_id FROM admin_action_log WHERE product_id=p.product_id ORDER BY log_id DESC LIMIT 1)

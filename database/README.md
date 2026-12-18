@@ -6,18 +6,19 @@
 
 | 当前情况 | 操作 |
 | --- | --- |
-| 已完成 09 至 11 | 停写并备份，按下表从下一号依次执行至 13，核对权限后再启动应用 |
-| 已完成 12 | 停写并备份，整文件执行 [13 双客服](migrations/13_conversations.sql)，核对新表权限和当前库核验结果后重启应用 |
-| 已完成 13 | 执行 [当前库核验](verification/verify_current_schema.sql) 和 [逐单库存核验](verification/verify_order_stock.sql)，本轮无需结构迁移 |
+| 已完成 09 至 11 | 停写并备份，按下表从下一号依次执行至 14，核对权限后再启动应用 |
+| 已完成 12 | 停写并备份，整文件执行 [13 双客服](migrations/13_conversations.sql) 和 [14 商品详情](migrations/14_product_details.sql)，核对新表权限和当前库核验结果后重启应用 |
+| 已完成 13 | 停写并备份，整文件执行 [14 商品详情](migrations/14_product_details.sql)，核验两列后再上线 |
+| 已完成 14 | 执行 [当前库核验](verification/verify_current_schema.sql) 和 [逐单库存核验](verification/verify_order_stock.sql) |
 | 全新实验实例或空库 | 执行一次 [shopping_lab_full.sql](init/shopping_lab_full.sql)，再核验 |
 | 已有旧版数据 | 停止写入并备份表、数据及视图，按下表补齐缺少的迁移，再核验 |
-| 从头复现第三阶段实验 | 在另一个空实例按 [01 建表](init/01_schema.sql) → [02 样例](init/02_seed.sql) → [03 查询](verification/03_verify.sql) → [04 约束](verification/04_constraints.sql) 执行，然后按顺序完成 05 到 13 |
+| 从头复现第三阶段实验 | 在另一个空实例按 [01 建表](init/01_schema.sql) → [02 样例](init/02_seed.sql) → [03 查询](verification/03_verify.sql) → [04 约束](verification/04_constraints.sql) 执行，然后按顺序完成 05 到 14 |
 
 整库脚本直接创建当前表、索引、约束、视图及演示数据。成功会返回 `INITIALIZED`。库中已有表或视图时返回 `SKIPPED_NONEMPTY`，跳过建表和写入。若此前建库中途中断，应先核对对象和报错，跳过提示不能证明库完整。不要在升级后的库执行 01 或 02，03、04 的预期只适用于早期五表结构。
 
 ## 可选的商城展示数据
 
-完成迁移 13 或整库初始化后，可用 [导入脚本](demo/import_catalog.py) 一次追加 5 家店铺，每店 20 件带图在售商品。原有表结构、商品、订单和库存不变。该脚本只用于本机实验库，应用启动时不会自动执行。
+完成迁移 14 或整库初始化后，可用 [导入脚本](demo/import_catalog.py) 一次追加 5 家店铺，每店 20 件带图在售商品。原有表结构、商品、订单和库存不变。该脚本只用于本机实验库，应用启动时不会自动执行。
 
 | 店铺 | 店主登录名 | 主要商品 |
 | --- | --- | --- |
@@ -55,6 +56,7 @@ python database/demo/import_catalog.py
 | [11_order_returns.sql](migrations/11_order_returns.sql) | 调整直接退款的唯一索引及审核约束，保留撤销记录，新增退货、争议表与已退款视图。重复运行后应无重复退款 |
 | [12_arbitration.sql](migrations/12_arbitration.sql) | 新增店铺退货地址，扩展退货状态、双方补证和超时记录，更新退款视图。旧的待裁定申请保持原状态 |
 | [13_conversations.sql](migrations/13_conversations.sql) | 新增客服会话与消息表，可重复运行。已有消息和双方已读位置保留，初次升级时两张表均为空 |
+| [14_product_details.sql](migrations/14_product_details.sql) | 为商品增加可空的介绍与规格，保留旧数据。脚本可重跑，若已有同名列定义不符则停止 |
 
 13 中，`support_conversation` 用顾客与店铺的组合唯一键限定每店一个会话。平台会话的店铺编号为 NULL，另用生成列 `platform_customer` 的唯一键限定每位顾客一个平台会话。顾客与客服分别维护已读位置，同一平台收件箱的管理员共用客服侧进度。将平台会话标为已处理后，新消息会重新打开会话。
 
@@ -70,10 +72,10 @@ python database/demo/import_catalog.py
 
 运行 [verify_current_schema.sql](verification/verify_current_schema.sql)。该脚本只读取元数据和业务数据。
 
-1. 第一组结果依次应为 23 张 InnoDB 表、3 个视图和 3 个履约字段。若缺少字段，在 DataGrip 中刷新数据源并核实迁移执行记录。
-2. 第二组核对库存流水、店铺归属、孤立结算组、支付、订单状态、退款、退货、回补、争议和处理时限，十列都应为 0。
-3. 第三组显示实际业务汇总。刚初始化的样例有 8 件商品、7 件在售、3 笔历史订单，明细总额 123.30 元，库存合计 106 件。产生交易后这些数字会变化。
-4. 第四组核对客服会话归属、消息发送者、商品与订单关联、双方已读位置，四列都应为 0。
+1. 第一组结果依次应为 23 张 InnoDB 表、3 个视图和 3 个履约字段。接着核对 `product_detail_columns` 为 2。若缺少字段，在 DataGrip 中刷新数据源并核实迁移执行记录。
+2. 第三组核对库存流水、店铺归属、孤立结算组、支付、订单状态、退款、退货、回补、争议和处理时限，十列都应为 0。
+3. 第四组显示实际业务汇总。刚初始化的样例有 8 件商品、7 件在售、3 笔历史订单，明细总额 123.30 元，库存合计 106 件。产生交易后这些数字会变化。
+4. 第五组核对客服会话归属、消息发送者、商品与订单关联、双方已读位置，四列都应为 0。
 
 ## 权限和维护
 

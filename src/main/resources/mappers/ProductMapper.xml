@@ -2,14 +2,22 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.edu.shoppinglab.product.ProductMapper">
     <sql id="productColumns">
-        product_id, product_name, category_id, category_name, unit_price, stock_qty, shop_id, shop_name, edit_version, has_image
+        v.product_id, v.product_name, v.category_id, v.category_name, v.unit_price,
+        v.stock_qty, v.shop_id, v.shop_name, v.edit_version, v.has_image
+    </sql>
+
+    <sql id="summaryColumns">
+        <include refid="productColumns"/>, NULL AS description, NULL AS specifications
     </sql>
 
     <sql id="filteredProducts">
-        FROM v_active_product
+        FROM v_active_product v
         <where>
+            <if test="filter.shopId != null">
+                shop_id = #{filter.shopId}
+            </if>
             <if test="filter.categoryId != null">
-                category_id = #{filter.categoryId}
+                AND category_id = #{filter.categoryId}
             </if>
             <if test="filter.keyword != null and filter.keyword != ''">
                 AND LOCATE(#{filter.keyword}, product_name) > 0
@@ -21,7 +29,7 @@
     </sql>
 
     <select id="search" resultType="cn.edu.shoppinglab.product.Product">
-        SELECT <include refid="productColumns"/>
+        SELECT <include refid="summaryColumns"/>
         <include refid="filteredProducts"/>
         ORDER BY product_id
     </select>
@@ -31,7 +39,7 @@
     </select>
 
     <select id="page" resultType="cn.edu.shoppinglab.product.Product">
-        SELECT <include refid="productColumns"/>
+        SELECT <include refid="summaryColumns"/>
         <include refid="filteredProducts"/>
         ORDER BY
         <choose>
@@ -43,17 +51,19 @@
         LIMIT #{size} OFFSET #{offset}
     </select>
 
-    <select id="categories" resultType="cn.edu.shoppinglab.category.CategoryMapper$Category">
+    <select id="shopCategories" resultType="cn.edu.shoppinglab.category.CategoryMapper$Category">
         <!-- 每个分类找到首件可见商品即可，避免汇总全部商品后再去重。 -->
         SELECT c.category_id, c.category_name
         FROM category c
-        WHERE (SELECT 1 FROM v_active_product v WHERE v.category_id = c.category_id LIMIT 1) IS NOT NULL
+        WHERE (SELECT 1 FROM v_active_product v WHERE v.category_id = c.category_id
+               <if test="shopId != null">AND v.shop_id = #{shopId}</if>
+               LIMIT 1) IS NOT NULL
         ORDER BY c.category_id
     </select>
 
     <select id="findById" resultType="cn.edu.shoppinglab.product.Product">
-        SELECT <include refid="productColumns"/>
-        FROM v_active_product
-        WHERE product_id = #{productId}
+        SELECT <include refid="productColumns"/>, p.description, p.specifications
+        FROM v_active_product v JOIN product p ON p.product_id = v.product_id
+        WHERE v.product_id = #{productId}
     </select>
 </mapper>

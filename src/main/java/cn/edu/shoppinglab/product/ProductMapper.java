@@ -16,7 +16,20 @@ public interface ProductMapper {
         """)
     ProductImage image(long id);
 
-    record Filter(String keyword, Long categoryId, boolean inStock) {
+    record PublicShop(long shopId, String shopName, String introduction) {}
+
+    @Select("""
+        SELECT s.shop_id,s.shop_name,s.introduction FROM shop s
+        WHERE s.shop_id=#{id} AND s.enabled=1
+          AND EXISTS (SELECT 1 FROM v_active_product v WHERE v.shop_id=s.shop_id)
+        """)
+    PublicShop publicShop(long id);
+
+    record Filter(String keyword, Long categoryId, boolean inStock, Long shopId) {
+        public Filter(String keyword, Long categoryId, boolean inStock) {
+            this(keyword, categoryId, inStock, null);
+        }
+
         public Filter {
             keyword = keyword == null ? null : keyword.strip();
         }
@@ -29,7 +42,11 @@ public interface ProductMapper {
     List<Product> page(@Param("filter") Filter filter, @Param("sort") String sort,
                        @Param("size") int size, @Param("offset") long offset);
 
-    List<Category> categories();
+    default List<Category> categories() {
+        return shopCategories(null);
+    }
+
+    List<Category> shopCategories(@Param("shopId") Long shopId);
 
     Optional<Product> findById(@Param("productId") long productId);
 }
