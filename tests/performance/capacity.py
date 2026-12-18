@@ -1,4 +1,4 @@
-"""在可丢弃的独立库压测公开浏览和真实 SSE。保留用于触发补货的测试店铺和订单相关数据。"""
+"""在可丢弃的独立库压测公开浏览、登录混合操作和真实 SSE。保留用于触发补货的测试店铺和订单相关数据。"""
 import argparse
 import json
 from pathlib import Path
@@ -16,27 +16,35 @@ def run(args, tag):
     # 先验证两个端口指向同一测试数据，再通过 HTTP 新建可补货的店铺。
     full = fetch(args.port, '/products?keyword=' + tag)[0]
     assert len(full) == 1000 and all(p['productName'].startswith(tag) for p in full)
-    ordered = sorted(full, key=lambda p: (p['stockQty'] == 0, p['productId']))
-    ids = [p['productId'] for p in ordered]
     if args.customers:
         owner = store(args.port)
         item = product(owner, "混合负载测试", 1, args.users)
-    if args.streams and not args.customers:
+    if args.storefront:
+        # 单独的补货商品也在关键词结果中。1 → 2 不改变有货优先的顺序。
+        trigger = product(owner, tag + ' 容量测试补货', 1, 1)
+        full = fetch(args.port, '/products?keyword=' + tag)[0]
+        assert len(full) == 1001 and any(p['productId'] == trigger and p['stockQty'] == 1 for p in full)
+    elif args.streams and not args.customers:
         owner = store(args.port)
         trigger = product(owner, '容量测试补货', 1, 1)
+    ordered = sorted(full, key=lambda p: (p['stockQty'] == 0, p['productId']))
+    ids = [p['productId'] for p in ordered]
     # 生成样本使用直接 SQL。先预热，确认应用可以看到这个批次。
     categories = fetch(args.port, '/products/categories')[0]
     for _ in range(2):
         for page in (1, 21, 42):
-            assert fetch(args.port, f'/products/page?keyword={tag}&page={page}')[0]['total'] == 1000
+            assert fetch(args.port, f'/products/page?keyword={tag}&page={page}')[0]['total'] == len(ids)
     config = dict(port=args.port, users=args.users, seconds=args.seconds, rps=args.rps,
                   keyword=tag, ids=ids, streams=args.streams, burst=args.burst, combined=args.combined,
-                  categoryIds=[c['categoryId'] for c in categories])
+                  storefront=args.storefront, categoryIds=[c['categoryId'] for c in categories])
     if args.customers:
         config['productId'] = item
+    if args.storefront:
+        config['triggerId'] = trigger
     driver = Path(__file__).with_name('customer_load.cjs' if args.customers else 'catalog_load.cjs')
     before = db_cost(args)
     ok = False
+    changes = 0
     with subprocess.Popen(['node', str(driver)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding='utf8') as child:
         try:
@@ -46,6 +54,8 @@ def run(args, tag):
                 event = json.loads(line)
                 print(line.strip(), flush=True)
                 if event.get('phase') == 'change':
+                    changes += 1
+                    assert changes == 1
                     owner.check(f'{GOODS}/{trigger}/stock', dict(requestId=str(uuid4()), delta=1))
                 if 'passed' in event:
                     ok = event['passed']
@@ -71,7 +81,7 @@ def run(args, tag):
         values = list(map(int, counts.split()))
         print(json.dumps(dict(buyers_payments_reserves_stock_carts=values)), flush=True)
         assert values == [expected, expected, expected, args.users-expected, args.users//5]
-    return ok and child.returncode == 0
+    return ok and child.returncode == 0 and (not args.storefront or changes == 1)
 
 
 def main():
@@ -87,9 +97,13 @@ def main():
     parser.add_argument('--burst', action='store_true', help='补货后每条 SSE 追加列表和分类两次回查')
     parser.add_argument('--combined', action='store_true', help='使用新版广播回读，一次请求校验列表和分类')
     parser.add_argument('--customers', action='store_true', help='通过真实注册建立独立会话，每人发起六个请求')
+    parser.add_argument('--storefront', action='store_true',
+                        help='配合 --customers --streams，每人用一条连接接收私有通知及目录变更，持续合并回读')
     args = parser.parse_args()
+    if args.storefront and not (args.customers and args.streams):
+        parser.error('--storefront 需要同时指定 --customers 和 --streams。')
     if args.customers and (args.users % 20 or args.burst or args.seconds != 60 or args.rps != args.users//10):
-        parser.error('混合场景固定六轮、每轮 10 秒。人数是 20 的倍数，rps 为人数的十分之一，不触发目录广播压测。')
+        parser.error('混合场景固定六轮、每轮 10 秒。人数是 20 的倍数，rps 为人数的十分之一，不能使用 --burst。')
     if not (args.isolated_test_db and __debug__ and args.mysql and shutil.which('node')
             and args.client_config.is_file() and 1024 <= args.port <= 65535 and args.port != 8080
             and 1 <= args.users <= 10000 and 1 <= args.rps <= 5000 and 5 <= args.seconds <= 300

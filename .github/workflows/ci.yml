@@ -22,8 +22,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Frontend tests
-        run: node --test tests/frontend/*.test.cjs
+      - name: Frontend and load driver tests
+        run: node --test tests/frontend/*.test.cjs tests/performance/customer_load.test.cjs
       - name: Configure temporary database
         run: |
           echo "GOUGO_DEMO_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
