@@ -32,7 +32,7 @@
     "notes": [
       "Each sample uses an isolated database. Counter windows can overlap. No public network, cluster, real payment or browser rendering in load tests.",
       "Only matching public catalog SQL is counted. Cache dbLoads are logical loads, not statement counts. Times in ms unless noted.",
-      "Peak working sets are sampled, not allocation counters. Matrix memory is an end snapshot. Setup windows overlapped with light tests on a separate DB, timed load windows did not."
+      "Peak working sets are sampled, not allocation counters. Matrix memory is an end snapshot. Account creation for the 180s candidate overlapped with isolated functional and hot-product tests on a different DB. Timed load windows did not."
     ]
   },
   "matrixNotes": {
@@ -1678,6 +1678,141 @@
         "l2Errors": 0,
         "dbLoads": 1050,
         "invalidations": 1501
+      }
+    },
+    "extension": {
+      "app": "2f9d7ae",
+      "targetSeconds": 900,
+      "planned": 900000,
+      "stagger": "candidate",
+      "passed": false,
+      "fixture": {
+        "visible": 1000,
+        "inserted": 1003,
+        "image_storage_bytes": 14353333
+      },
+      "setup": {
+        "accounts": 10000,
+        "setup_seconds": 309.73
+      },
+      "ready": {
+        "ready": 10000,
+        "disconnected": 0,
+        "minFree": 933
+      },
+      "failure": {
+        "error": "free-memory-under-320-MiB",
+        "accounts": 10000,
+        "passed": false
+      },
+      "note": "Aborted around second 148. Estimated from sampler and load log, not an exact driver timestamp. The driver checked memory every 500 ms. Its failing value was not reported in that version. No completed latency report or receipt proof output.",
+      "externalSampleIntervalSec": 1,
+      "externalLastSamplesMiB": [
+        {
+          "available": 1169.0,
+          "java": 1339.0,
+          "node": 229.0,
+          "mysql": 213.0
+        },
+        {
+          "available": 1183.0,
+          "java": 1327.0,
+          "node": 229.0,
+          "mysql": 213.0
+        },
+        {
+          "available": 869.0,
+          "java": 1315.0,
+          "node": 229.0,
+          "mysql": 214.0
+        },
+        {
+          "available": 493.0,
+          "java": 1169.0,
+          "node": 230.0,
+          "mysql": 139.0
+        }
+      ],
+      "untilAbort": {
+        "samples": 30,
+        "lastMs": 145484,
+        "minStreams": 10000,
+        "max_samples": {
+          "heapUsedBytes": 1133954840,
+          "poolActive": 10,
+          "poolPending": 1,
+          "errors60s": 0,
+          "slowRequests60s": 1,
+          "slowSql60s": 0,
+          "overdueGroups": 0
+        },
+        "waitingAtMs": [
+          50203
+        ]
+      },
+      "cache_delta": {
+        "mode": "tiered",
+        "pageLimit": 64,
+        "detailLimit": 256,
+        "l1Hits": 634934,
+        "l1Misses": 5830,
+        "l1Evictions": 0,
+        "l1Coalesced": 882,
+        "l1Entries": 0,
+        "l2Hits": 4930,
+        "l2Misses": 900,
+        "l2Errors": 0,
+        "dbLoads": 900,
+        "invalidations": 1231
+      },
+      "catalog_sql": {
+        "db_queries": 6201,
+        "rows_examined": 1785275,
+        "db_ms": 5336.3
+      },
+      "fullTargetReconciliation": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          500,
+          1106,
+          1230,
+          8770,
+          0
+        ],
+        "expected": [
+          500,
+          7500,
+          7500,
+          2500,
+          2000
+        ],
+        "actual": [
+          500,
+          1106,
+          1230,
+          8770,
+          0
+        ],
+        "invalid_buyers": 500,
+        "invalid_carts": 2000,
+        "reserve_rows": 1230,
+        "receipt_rows": 1230,
+        "receipts_match": false,
+        "reconciled": false,
+        "passed": false
+      },
+      "afterAbort": {
+        "observed": true,
+        "initialStock": 10000,
+        "reserved": 1230,
+        "paid": 1106,
+        "unpaid": 124,
+        "availableApi": 8770,
+        "availableSql": 8770,
+        "activeCartRows": 2000,
+        "cartQuantity": 4920,
+        "orderStockAnomalies": 0,
+        "notes": "The full target counts carts with the planned final quantity 15. Partial-run cart rows are not at this quantity. No full-run pass."
       }
     }
   }

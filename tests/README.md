@@ -189,7 +189,7 @@ python -B tests/performance/cache_fault.py @options --timeout 150
 python -B tests/integration/test_cache_access.py --port 18121 --expect online
 ```
 
-3. 按第八轮组合负载准备新的独立库。对照时每次重建，旧节奏显式传 `--stagger legacy`，候选为 `--stagger candidate`。每轮单独监控内存，保留 320 MiB 保护线。将 180 改为 900 可做 15 分钟扩展测试，每分钟需独立达标。
+3. 按第八轮组合负载准备新的独立库。对照时每次重建，旧节奏显式传 `--stagger legacy`，候选为 `--stagger candidate`。每轮单独监控内存，保留 320 MiB 保护线。将 180 改为 900 可做 15 分钟扩展测试，每分钟需独立达标。内存保护中止时记录 `minFree`（MiB）和 `elapsed_seconds`，正式计时前中止则耗时为 `null`。按失败样本保存并另做逐单核验，不要在内存不足的机器上反复加压。
 
 ```powershell
 python -B tests/performance/capacity.py @options --customers --streams --storefront --seconds 180 --stagger legacy
