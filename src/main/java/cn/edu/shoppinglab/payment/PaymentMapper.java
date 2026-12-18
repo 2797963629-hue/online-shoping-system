@@ -5,14 +5,16 @@ import org.apache.ibatis.annotations.*;
 
 @Mapper
 public interface PaymentMapper {
+    int OVERDUE_BATCH_SIZE = 100;
+
     record OrderState(long orderId, String orderStatus) {}
     record Release(long shopId, long productId, long orderId, int quantity) {}
 
     @Select("""
         SELECT group_id FROM checkout_group
         WHERE pay_status='UNPAID' AND expires_at<=CURRENT_TIMESTAMP(6)
-        ORDER BY expires_at,group_id LIMIT 100
-        """)
+        ORDER BY expires_at,group_id
+        """ + "LIMIT " + OVERDUE_BATCH_SIZE)
     List<Long> overdue();
 
     @Select("""
