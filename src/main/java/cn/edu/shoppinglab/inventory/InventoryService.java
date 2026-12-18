@@ -53,7 +53,8 @@ public class InventoryService {
         }
         if (ledger.appendReservations(actor, lines) != lines.size())
             throw new IllegalStateException("预占流水写入不完整");
-        for (var line : lines) changes.product(line.shopId(), line.productId(), ChangeEvents.ProductChange.STOCK);
+        for (var line : lines)
+            changes.stock(line.shopId(), line.productId(), line.beforeQty(), line.beforeQty() - line.quantity());
     }
 
     @Transactional
@@ -83,6 +84,6 @@ public class InventoryService {
         if (ledger.update(shop, id, (int) after) != 1)
             throw new BusinessException(HttpStatus.CONFLICT, "库存更新失败。");
         ledger.append(shop, id, actor, type, before, delta, (int) after, reason, orderId, key);
-        changes.product(shop, id, ChangeEvents.ProductChange.STOCK);
+        changes.stock(shop, id, before, (int) after);
     }
 }

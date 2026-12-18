@@ -4,10 +4,12 @@ import cn.edu.shoppinglab.category.CategoryMapper.Category;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -35,6 +37,17 @@ public final class CatalogCache {
     // 提交时先换代，再通知浏览器。仍在执行的旧查询只持有旧代，无法填回新代。
     public void invalidate() {
         if (enabled) current = new Snapshot();
+    }
+
+    // 库存始终为正时，筛选、排序、总数和分类均不变，仅命中该商品的页面和详情需要重读。
+    public void invalidateStock(Set<Long> productIds) {
+        if (!enabled || productIds.isEmpty()) return;
+        var snapshot = current;
+        snapshot.details.removeKeys(productIds);
+        snapshot.pages.removeMatchingOrLoading(page -> {
+            for (var item : page.items()) if (productIds.contains(item.productId())) return true;
+            return false;
+        });
     }
 
     private boolean bypass() {
@@ -71,6 +84,22 @@ public final class CatalogCache {
         Bucket(int limit, LongSupplier clock) {
             this.limit = limit;
             this.clock = clock;
+        }
+
+        void removeKeys(Set<K> keys) {
+            synchronized (entries) {
+                for (var key : keys) entries.remove(key);
+            }
+        }
+
+        void removeMatchingOrLoading(Predicate<V> changed) {
+            synchronized (entries) {
+                // 未完成的旧查询还不能判断包含哪些商品，直接摘除，提交线程不等待数据库。
+                entries.values().removeIf(entry -> {
+                    var value = entry.result.getNow(null);
+                    return value == null || changed.test(value);
+                });
+            }
         }
 
         // 锁只保护小型 LRU。首个请求在锁外查询数据库，同键等待者不占连接池。

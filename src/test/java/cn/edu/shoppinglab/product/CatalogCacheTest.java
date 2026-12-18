@@ -1,8 +1,10 @@
 package cn.edu.shoppinglab.product;
 
 import cn.edu.shoppinglab.category.CategoryMapper.Category;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -65,6 +67,37 @@ class CatalogCacheTest {
             assertSame(before, delayed.get());
             assertSame(after, cache.categories(() -> fail("旧代不能覆盖新代")));
         }
+    }
+
+    @Test
+    void loadingPageCannotRefillAfterAStockChange() throws Exception {
+        var key = new CatalogCache.PageKey(new ProductMapper.Filter(null, null, false), "stock", 1, 24);
+        var before = pageWithStock(3);
+        var after = pageWithStock(2);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var delayed = pool.submit(() -> cache.page(key, () -> {
+                started.countDown();
+                await(release);
+                return before;
+            }));
+            await(started);
+            try {
+                cache.invalidateStock(Set.of(11L));
+                var fresh = pool.submit(() -> cache.page(key, () -> after));
+                assertSame(after, fresh.get(2, TimeUnit.SECONDS));
+            } finally {
+                release.countDown();
+            }
+            assertSame(before, delayed.get());
+            assertSame(after, cache.page(key, () -> fail("提交前的加载不能污染新页")));
+        }
+    }
+
+    private static ProductService.Page pageWithStock(int qty) {
+        var product = new Product(11, "笔", 1, "文具", BigDecimal.ONE, qty, 3, "店", 1, false);
+        return new ProductService.Page(List.of(product), 1, 1, 24);
     }
 
     @Test
