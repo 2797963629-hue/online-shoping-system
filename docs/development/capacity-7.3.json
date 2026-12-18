@@ -1,0 +1,911 @@
+{
+  "version": "7.3",
+  "date": "2026-12-18",
+  "environment": {
+    "network": "Windows, HTTP 127.0.0.1, single JVM with local MySQL and Node.js driver",
+    "cpu": "Ryzen 7 7745HX",
+    "physical_memory_MiB": 15541,
+    "jdk": 21,
+    "mysql": "8.4",
+    "buffer_pool_MiB": 64,
+    "binlog": false
+  },
+  "units": {
+    "latency": "ms",
+    "remaining_samples": "[ms since deadline, remaining groups]",
+    "db_queries": "SELECT matching v_active_product only",
+    "minFree": "MiB, host sampled",
+    "buyers_payments_reserves_stock_carts": "matched buyers, matched paid groups, matched reserve rows, remaining stock, cart rows"
+  },
+  "expiry": {
+    "baseline": {
+      "application": "cbeecb8",
+      "groups": 300,
+      "p50_ms": 8187.928,
+      "p95_ms": 14011.448,
+      "max_ms": 14088.558,
+      "drained_ms": 14094,
+      "remaining_samples": [
+        [
+          68,
+          300
+        ],
+        [
+          2354,
+          297
+        ],
+        [
+          2462,
+          277
+        ],
+        [
+          2572,
+          258
+        ],
+        [
+          2681,
+          239
+        ],
+        [
+          2789,
+          220
+        ],
+        [
+          2898,
+          200
+        ],
+        [
+          8010,
+          180
+        ],
+        [
+          8117,
+          162
+        ],
+        [
+          8225,
+          144
+        ],
+        [
+          8333,
+          125
+        ],
+        [
+          8440,
+          106
+        ],
+        [
+          8548,
+          100
+        ],
+        [
+          13549,
+          88
+        ],
+        [
+          13656,
+          70
+        ],
+        [
+          13766,
+          54
+        ],
+        [
+          13877,
+          37
+        ],
+        [
+          13985,
+          20
+        ],
+        [
+          14094,
+          0
+        ]
+      ],
+      "released": 300,
+      "paid": 0,
+      "passed": false
+    },
+    "bounded": {
+      "application": "54e42bd",
+      "groups": 300,
+      "p50_ms": 1905.67,
+      "p95_ms": 2660.666,
+      "max_ms": 2741.905,
+      "drained_ms": 2781,
+      "remaining_samples": [
+        [
+          68,
+          300
+        ],
+        [
+          1158,
+          283
+        ],
+        [
+          1266,
+          265
+        ],
+        [
+          1373,
+          248
+        ],
+        [
+          1482,
+          229
+        ],
+        [
+          1591,
+          209
+        ],
+        [
+          1701,
+          189
+        ],
+        [
+          1810,
+          168
+        ],
+        [
+          1917,
+          149
+        ],
+        [
+          2025,
+          134
+        ],
+        [
+          2132,
+          114
+        ],
+        [
+          2241,
+          94
+        ],
+        [
+          2350,
+          75
+        ],
+        [
+          2461,
+          54
+        ],
+        [
+          2568,
+          34
+        ],
+        [
+          2674,
+          13
+        ],
+        [
+          2781,
+          0
+        ]
+      ],
+      "released": 300,
+      "paid": 0,
+      "passed": true
+    },
+    "restart": {
+      "application": "54e42bd",
+      "groups": 300,
+      "p50_ms": 8368.115,
+      "p95_ms": 9224.133,
+      "max_ms": 9345.677,
+      "drained_ms": 9397,
+      "remaining_samples": [
+        [
+          46,
+          300
+        ],
+        [
+          7227,
+          296
+        ],
+        [
+          7336,
+          286
+        ],
+        [
+          7443,
+          274
+        ],
+        [
+          7553,
+          261
+        ],
+        [
+          7663,
+          247
+        ],
+        [
+          7771,
+          233
+        ],
+        [
+          7879,
+          218
+        ],
+        [
+          7987,
+          202
+        ],
+        [
+          8096,
+          186
+        ],
+        [
+          8205,
+          170
+        ],
+        [
+          8316,
+          158
+        ],
+        [
+          8426,
+          143
+        ],
+        [
+          8534,
+          127
+        ],
+        [
+          8642,
+          109
+        ],
+        [
+          8749,
+          91
+        ],
+        [
+          8858,
+          75
+        ],
+        [
+          8966,
+          59
+        ],
+        [
+          9075,
+          42
+        ],
+        [
+          9182,
+          22
+        ],
+        [
+          9290,
+          6
+        ],
+        [
+          9397,
+          0
+        ]
+      ],
+      "released": 300,
+      "paid": 0,
+      "passed": true
+    }
+  },
+  "workload": {
+    "profile": "capacity",
+    "seconds": 60,
+    "rounds": 6,
+    "users_per_sse": 1,
+    "http_sockets": 192,
+    "in_flight_limit": 384,
+    "latency_from": "scheduled send time including driver queues, after configured jitter",
+    "ten_thousand": {
+      "java_heap_limit_MiB": 1280,
+      "java_active_processor_count": 6,
+      "rps_base": 1000,
+      "expected_reconciliation": [
+        500,
+        500,
+        500,
+        9500,
+        2000
+      ]
+    }
+  },
+  "storefront": {
+    "smoke": {
+      "application": "pre-release",
+      "setup": {
+        "accounts": 200,
+        "setup_seconds": 6.79
+      },
+      "connections": {
+        "ready": 200,
+        "disconnected": 0,
+        "minFree": 996
+      },
+      "change": {
+        "phase": "change",
+        "at_ms": 2007.88
+      },
+      "events": {
+        "ready": 200,
+        "pulse": 200,
+        "disconnected": 0,
+        "notifications": 60,
+        "mismatches": 0,
+        "minFree": 739
+      },
+      "by_operation": {
+        "profile": {
+          "count": 390,
+          "p50": 9.29,
+          "p95": 16.52,
+          "p99": 17.44
+        },
+        "order": {
+          "count": 10,
+          "p50": 17.61,
+          "p95": 26.03,
+          "p99": 26.03
+        },
+        "add": {
+          "count": 40,
+          "p50": 10.92,
+          "p95": 18.9,
+          "p99": 19.93
+        },
+        "detail": {
+          "count": 354,
+          "p50": 7.79,
+          "p95": 15.7,
+          "p99": 17.32
+        },
+        "page": {
+          "count": 356,
+          "p50": 11.72,
+          "p95": 23.94,
+          "p99": 26.3
+        },
+        "pay": {
+          "count": 10,
+          "p50": 14.92,
+          "p95": 20.33,
+          "p99": 20.33
+        },
+        "cart": {
+          "count": 40,
+          "p50": 8.99,
+          "p95": 16.47,
+          "p99": 17.39
+        }
+      },
+      "result": {
+        "accounts": 200,
+        "planned": 1200,
+        "peak": 7,
+        "overall": {
+          "count": 1200,
+          "p50": 9.73,
+          "p95": 19.28,
+          "p99": 24.41
+        },
+        "errors": 0,
+        "failures": {},
+        "confirmed": 10,
+        "catalog": {
+          "events": 2200,
+          "covered": 2200,
+          "initial": 200,
+          "followup": 200,
+          "batches": 2200,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 55
+        },
+        "push": {
+          "count": 200,
+          "p50": 250.33,
+          "p95": 496.49,
+          "p99": 496.81
+        },
+        "refresh": {
+          "count": 2200,
+          "p50": 9.28,
+          "p95": 21.85,
+          "p99": 25.75
+        },
+        "initialRefresh": {
+          "count": 200,
+          "p50": 9.79,
+          "p95": 23.48,
+          "p99": 30.83
+        },
+        "laterRefresh": {
+          "count": 2000,
+          "p50": 9.27,
+          "p95": 21.63,
+          "p99": 25.63
+        },
+        "elapsed_seconds": 60.013,
+        "passed": true
+      },
+      "catalog_sql": {
+        "db_queries": 2035,
+        "rows_examined": 3672389,
+        "db_ms": 6672.54
+      },
+      "reconciliation": {
+        "buyers_payments_reserves_stock_carts": [
+          10,
+          10,
+          10,
+          190,
+          40
+        ]
+      }
+    },
+    "first": {
+      "application": "7074776",
+      "setup": {
+        "accounts": 10000,
+        "setup_seconds": 349.75
+      },
+      "connections": {
+        "ready": 10000,
+        "disconnected": 0,
+        "minFree": 846
+      },
+      "change": {
+        "phase": "change",
+        "at_ms": 2000.93
+      },
+      "events": {
+        "ready": 10000,
+        "pulse": 10000,
+        "disconnected": 0,
+        "notifications": 1917,
+        "mismatches": 920,
+        "minFree": 719
+      },
+      "by_operation": {
+        "profile": {
+          "count": 19231,
+          "p50": 6.82,
+          "p95": 55.22,
+          "p99": 95
+        },
+        "detail": {
+          "count": 11712,
+          "p50": 94.78,
+          "p95": 147.58,
+          "p99": 182.8
+        },
+        "page": {
+          "count": 11814,
+          "p50": 91.44,
+          "p95": 147.5,
+          "p99": 185.92
+        },
+        "add": {
+          "count": 1333,
+          "p50": 100.98,
+          "p95": 169.24,
+          "p99": 204.26
+        },
+        "order": {
+          "count": 337,
+          "p50": 118.52,
+          "p95": 180.57,
+          "p99": 222.61
+        },
+        "cart": {
+          "count": 1029,
+          "p50": 78.39,
+          "p95": 146.49,
+          "p99": 187.63
+        },
+        "pay": {
+          "count": 247,
+          "p50": 86.39,
+          "p95": 155.99,
+          "p99": 191.71
+        }
+      },
+      "result": {
+        "accounts": 10000,
+        "planned": 60000,
+        "peak": 384,
+        "overall": {
+          "count": 45703,
+          "p50": 66.53,
+          "p95": 137.45,
+          "p99": 176.18
+        },
+        "errors": 114570,
+        "failures": {
+          "detail-dropped": 6038,
+          "refresh-dropped": 100271,
+          "page-dropped": 6061,
+          "order-dropped": 163,
+          "add-dropped": 667,
+          "cart-dropped": 425,
+          "pay-dropped": 122,
+          "pay-invalid-response": 131,
+          "cart-invalid-response": 546,
+          "profile-dropped": 144
+        },
+        "confirmed": 247,
+        "catalog": {
+          "events": 825000,
+          "covered": 470799,
+          "initial": 10000,
+          "followup": 10000,
+          "batches": 242717,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 3419
+        },
+        "push": {
+          "count": 10000,
+          "p50": 302.04,
+          "p95": 538.16,
+          "p99": 545.06
+        },
+        "refresh": {
+          "count": 142446,
+          "p50": 94.75,
+          "p95": 152.75,
+          "p99": 190.73
+        },
+        "initialRefresh": {
+          "count": 10000,
+          "p50": 4.11,
+          "p95": 64.02,
+          "p99": 95.07
+        },
+        "laterRefresh": {
+          "count": 132446,
+          "p50": 97.53,
+          "p95": 154.75,
+          "p99": 192.11
+        },
+        "elapsed_seconds": 75.047,
+        "passed": false
+      },
+      "catalog_sql": {
+        "db_queries": 39753,
+        "rows_examined": 64437141,
+        "db_ms": 219405.34
+      },
+      "reconciliation": {
+        "buyers_payments_reserves_stock_carts": [
+          247,
+          247,
+          247,
+          9663,
+          1333
+        ]
+      },
+      "sampled_peak_working_set_MiB": {
+        "application": 1529,
+        "driver": 412,
+        "mysql": 148
+      }
+    },
+    "second": {
+      "application": "31547f3",
+      "setup": {
+        "accounts": 10000,
+        "setup_seconds": 354.23
+      },
+      "connections": {
+        "ready": 10000,
+        "disconnected": 0,
+        "minFree": 738
+      },
+      "change": {
+        "phase": "change",
+        "at_ms": 2012.37
+      },
+      "events": {
+        "ready": 10000,
+        "pulse": 10000,
+        "disconnected": 0,
+        "notifications": 3000,
+        "mismatches": 0,
+        "minFree": 735
+      },
+      "by_operation": {
+        "profile": {
+          "count": 19363,
+          "p50": 6.26,
+          "p95": 18.81,
+          "p99": 119.77
+        },
+        "detail": {
+          "count": 17750,
+          "p50": 5.16,
+          "p95": 16.94,
+          "p99": 24.14
+        },
+        "page": {
+          "count": 17875,
+          "p50": 5.29,
+          "p95": 17.32,
+          "p99": 25.13
+        },
+        "add": {
+          "count": 2000,
+          "p50": 9.48,
+          "p95": 21.46,
+          "p99": 38.84
+        },
+        "order": {
+          "count": 500,
+          "p50": 15.71,
+          "p95": 29.38,
+          "p99": 48.47
+        },
+        "cart": {
+          "count": 2000,
+          "p50": 6.01,
+          "p95": 16.11,
+          "p99": 25.48
+        },
+        "pay": {
+          "count": 500,
+          "p50": 11.37,
+          "p95": 22.98,
+          "p99": 33.19
+        }
+      },
+      "result": {
+        "accounts": 10000,
+        "planned": 60000,
+        "peak": 384,
+        "overall": {
+          "count": 59988,
+          "p50": 5.85,
+          "p95": 17.95,
+          "p99": 32.71
+        },
+        "errors": 37,
+        "failures": {
+          "refresh-dropped": 24,
+          "profile-dropped": 12
+        },
+        "confirmed": 500,
+        "catalog": {
+          "events": 140000,
+          "covered": 139976,
+          "initial": 9976,
+          "followup": 10000,
+          "batches": 140000,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 3346
+        },
+        "push": {
+          "count": 10000,
+          "p50": 329.36,
+          "p95": 538.66,
+          "p99": 547.17
+        },
+        "refresh": {
+          "count": 139976,
+          "p50": 5.36,
+          "p95": 18.03,
+          "p99": 37.25
+        },
+        "initialRefresh": {
+          "count": 9976,
+          "p50": 6.33,
+          "p95": 74.81,
+          "p99": 147.24
+        },
+        "laterRefresh": {
+          "count": 130000,
+          "p50": 5.3,
+          "p95": 17.51,
+          "p99": 28.13
+        },
+        "elapsed_seconds": 60.018,
+        "passed": false
+      },
+      "catalog_sql": {
+        "db_queries": 5858,
+        "rows_examined": 6034020,
+        "db_ms": 14947.26
+      },
+      "reconciliation": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          500,
+          500,
+          500,
+          9500,
+          2000
+        ],
+        "expected": [
+          500,
+          500,
+          500,
+          9500,
+          2000
+        ],
+        "actual": [
+          500,
+          500,
+          500,
+          9500,
+          2000
+        ],
+        "reconciled": true,
+        "passed": false
+      },
+      "sampled_peak_working_set_MiB": {
+        "application": 1520,
+        "driver": 388,
+        "mysql": 530
+      }
+    },
+    "retest": {
+      "application": "7bc2dcb",
+      "setup": {
+        "accounts": 10000,
+        "setup_seconds": 347.51
+      },
+      "connections": {
+        "ready": 10000,
+        "disconnected": 0,
+        "minFree": 1078
+      },
+      "change": {
+        "phase": "change",
+        "at_ms": 2013.67
+      },
+      "events": {
+        "ready": 10000,
+        "pulse": 10000,
+        "disconnected": 0,
+        "notifications": 3000,
+        "mismatches": 0,
+        "minFree": 888
+      },
+      "by_operation": {
+        "profile": {
+          "count": 19375,
+          "p50": 5.67,
+          "p95": 15.43,
+          "p99": 24.58
+        },
+        "detail": {
+          "count": 17750,
+          "p50": 4.78,
+          "p95": 15.46,
+          "p99": 19.63
+        },
+        "page": {
+          "count": 17875,
+          "p50": 4.88,
+          "p95": 15.92,
+          "p99": 20.36
+        },
+        "add": {
+          "count": 2000,
+          "p50": 8.51,
+          "p95": 17.29,
+          "p99": 24.03
+        },
+        "order": {
+          "count": 500,
+          "p50": 14.99,
+          "p95": 24.02,
+          "p99": 28.69
+        },
+        "cart": {
+          "count": 2000,
+          "p50": 5.61,
+          "p95": 14.75,
+          "p99": 18.53
+        },
+        "pay": {
+          "count": 500,
+          "p50": 10.68,
+          "p95": 20.65,
+          "p99": 30.26
+        }
+      },
+      "result": {
+        "accounts": 10000,
+        "planned": 60000,
+        "peak": 145,
+        "overall": {
+          "count": 60000,
+          "p50": 5.4,
+          "p95": 15.95,
+          "p99": 21.5
+        },
+        "errors": 0,
+        "failures": {},
+        "confirmed": 500,
+        "catalog": {
+          "events": 120780,
+          "covered": 120780,
+          "initial": 10000,
+          "followup": 10000,
+          "batches": 120780,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 2887
+        },
+        "push": {
+          "count": 10000,
+          "p50": 2000.52,
+          "p95": 3782.93,
+          "p99": 3967.35
+        },
+        "refresh": {
+          "count": 120780,
+          "p50": 4.91,
+          "p95": 15.77,
+          "p99": 20.02
+        },
+        "initialRefresh": {
+          "count": 10000,
+          "p50": 4.88,
+          "p95": 15.36,
+          "p99": 20.72
+        },
+        "laterRefresh": {
+          "count": 110780,
+          "p50": 4.91,
+          "p95": 15.81,
+          "p99": 19.97
+        },
+        "elapsed_seconds": 60.017,
+        "passed": true
+      },
+      "catalog_sql": {
+        "db_queries": 6130,
+        "rows_examined": 6626893,
+        "db_ms": 14963.43
+      },
+      "reconciliation": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          500,
+          500,
+          500,
+          9500,
+          2000
+        ],
+        "expected": [
+          500,
+          500,
+          500,
+          9500,
+          2000
+        ],
+        "actual": [
+          500,
+          500,
+          500,
+          9500,
+          2000
+        ],
+        "reconciled": true,
+        "passed": true
+      },
+      "sampled_peak_working_set_MiB": {
+        "application": 1524,
+        "driver": 363,
+        "mysql": 530
+      }
+    }
+  }
+}

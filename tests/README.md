@@ -100,6 +100,26 @@ python -B tests/verify_database.py --client-config C:\临时目录\client.cnf
 - 读请求成功率目标至少 99.9%，返回内容错误为 0。混合场景要求零失败并通过数据库对账。两类场景均要求整体 P95 不超过 300 ms、P99 不超过 1 s。脚本不下载页面图片或执行浏览器渲染，不覆盖 TLS、公网、外部支付、跨节点一致性与长时间运行。
 - 复测 7.1 时，保留本版测试脚本，切换到 `07858f3` 构建的应用，省略 `--spring.profiles.active=capacity`。对照当前版本直查时加 `--shop.catalog.cache-enabled=false`。相同数据和请求组合下交替复测，记录堆上限、预热、延迟、错误、数据库检查行数及机器负载。不要在资源紧张的机器上强行建立超出基线能力的连接。
 
+### 7.3 登录商城与关单积压
+
+复用上节隔离环境与 `$options`，使用新建的专用测试库。7.3 万人对照使用 `java -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xms64m -Xmx1280m -XX:ActiveProcessorCount=6` 启动同一 JAR，保留上节独立端口和 `capacity` 参数。测试会创建账号、店铺和交易记录。关单实验会改动本批测试订单的截止时间。禁止在接收业务流量或其他写入的实例运行。不同场景分时运行，避免其他订单到期造成无关通知。
+
+```powershell
+node --test tests/frontend/*.test.cjs tests/performance/customer_load.test.cjs
+python -B tests/run_tests.py --port 18121 --suite events
+python -B tests/performance/expiry_backlog.py @options --groups 300
+python -B tests/performance/capacity.py @options --customers --streams --storefront --users 200 --rps 20
+python -B tests/performance/capacity.py @options --customers --streams --storefront
+```
+
+**登录商城**　先注册独立账号，每人以自己的 Cookie 和预期顾客编号打开一条组合 SSE。握手后按上节登录模型发送六轮基础请求。第 2 秒测试商家给关键词范围内的指定商品补货，要求每个订阅者在下单阶段前收到通知并完成回读。商品库存从 1 变成 2，不改变排序。交易商品单独核账。
+
+每次库存预占还会引发目录通知。按首页的 120–2,919 ms 错峰调度合并通知，回读时同时核对分页、分类和商品顺序。每人还须成功处理下单阶段的目录变化。记录目录事件数、合并回查次数及尾批。以计划发出时刻为起点，基础与额外回读分别要求 P95 ≤ 300 ms、P99 ≤ 1 s。定时等待单独看待，计时包括压测端排队。所有请求须成功，心跳齐全，零断开，私有主题数及数据库对账一致。身份隔离另由 HTTP 多会话测试验证。模拟的是协议和首页的目录刷新，不含所有页面的私有附加请求、渲染和图片传输。
+
+**如何读结果**　`overall.count` 是成功完成的基础请求数，`catalog.batches` 是计划回读批数，`refresh.count` 是成功回读数。两类请求共享 192 个 HTTP 连接和 384 个在途名额。超过名额的 `*-dropped` 表示发出前漏掉的请求，验收失败。技术错误、校验失败和验收项均可计入 `errors`。检查最后的 `reconciliation` 及退出码，对应数组依次列出有付款与预占匹配的买家数、付款组数、预占记录数、剩余库存、购物车行数。目录 SQL 统计限于脚本匹配的公开商品视图查询。复测失败批次请换独立库，避免遗留未付订单在下一次测量中到期。
+
+**关单对照**　同样的脚本先测基线 `cbeecb8`，再测当前版本。通过 HTTP 下单，核对当前实例的临时账号，只为这些结算组设置共同截止时间。按数据库时钟统计到期至状态日志写入的分位数，每约 100 ms 采样已提交的剩余组数。300 组目标是 10 秒内清空，逐单核对预占、释放、超时状态和零付款。用 `--lead 8` 可在打印 `armed` 后单独停下测试应用，保持隔离 MySQL 运行，到期后重启同一测试应用，验证积压自动恢复。采样包含停机和重启等待，超过目标会返回非零状态。
+
 ### 7.1 商品查询、交替结算与库存竞争
 
 准备可丢弃的独立库，允许测试客户端读 Performance Schema 汇总并写合成样本。不要对日常实例执行。实际端口和文件路径按隔离环境替换，所有应用均绑定本机。下列命令在仓库根目录用本版脚本执行。
