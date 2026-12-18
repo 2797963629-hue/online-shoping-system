@@ -24,6 +24,8 @@ jobs:
           python-version: "3.12"
       - name: Frontend and load driver tests
         run: node --test tests/frontend/*.test.cjs tests/performance/customer_load.test.cjs
+      - name: Offline incident and contention checks
+        run: python -B -m unittest discover -s tests/performance -p "test_*.py"
       - name: Configure temporary database
         run: |
           echo "GOUGO_DEMO_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"

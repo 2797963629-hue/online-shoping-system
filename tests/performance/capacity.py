@@ -1,5 +1,8 @@
 """在可丢弃的独立库压测公开浏览、登录混合操作和真实 SSE。保留用于触发补货的测试店铺和订单相关数据。"""
 import argparse
+from contextlib import ExitStack, redirect_stdout
+from hashlib import sha256
+from io import StringIO
 import json
 from pathlib import Path
 import shutil
@@ -12,10 +15,64 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'integration'))
 from helpers import GOODS, product, store
 
 
+def reconcile(args, item, receipt_proofs):
+    """同一批买家每分钟各一单，购物车每人每分钟增加一件。只输出汇总差异。"""
+    repeats = args.seconds // 60
+    buyers = args.users // 20
+    orders = buyers * repeats
+    expected = [buyers, orders, orders, args.users - orders, args.users // 5]
+    rows = sql(args, f"""
+        SELECT (SELECT stock_qty FROM product WHERE product_id={item}),
+               (SELECT COUNT(*) FROM stock_log WHERE product_id={item} AND change_type='RESERVE'),
+               COUNT(CASE WHEN quantity={repeats} THEN 1 END),
+               COUNT(CASE WHEN quantity<>{repeats} THEN 1 END)
+        FROM cart_item WHERE product_id={item};
+        SELECT COUNT(*),
+               COUNT(DISTINCT CASE WHEN g.user_id=o.user_id AND g.pay_status='PAID'
+                   AND p.paid_amount=1 AND o.order_status='TO_SHIP' AND i.quantity=1 AND i.sale_price=1
+                   THEN p.group_id END),
+               COUNT(l.log_id)
+        FROM order_item i JOIN sales_order o ON o.order_id=i.order_id
+        JOIN checkout_group g ON g.group_id=o.group_id
+        LEFT JOIN payment_record p ON p.group_id=o.group_id
+        LEFT JOIN stock_log l ON l.order_id=o.order_id AND l.product_id=i.product_id
+            AND l.shop_id=o.shop_id AND l.actor_id=o.user_id AND l.change_type='RESERVE' AND l.delta=-1
+        WHERE i.product_id={item} GROUP BY o.user_id;
+    """).splitlines()
+    stock, reserve_rows, carts, invalid_carts = map(int, rows[0].split())
+    per_buyer = [tuple(map(int, row.split())) for row in rows[1:]]
+    invalid_buyers = sum(counts != (repeats, repeats, repeats) for counts in per_buyer)
+    actual = [len(per_buyer), sum(row[1] for row in per_buyer), sum(row[2] for row in per_buyer),
+              stock, carts]
+    # 订单与结算组共用同一请求号和买家。每笔摘要比对四个字段，不把原始标识写入日志。
+    receipts = sql(args, f"""
+        SELECT LOWER(BIN_TO_UUID(o.request_id)), o.user_id, o.order_id, o.group_id
+        FROM order_item i JOIN sales_order o ON o.order_id=i.order_id
+        JOIN checkout_group g ON g.group_id=o.group_id
+        WHERE i.product_id={item} AND g.source='DIRECT'
+            AND g.request_id=o.request_id AND g.user_id=o.user_id;
+    """).splitlines()
+    db_proofs = [sha256(':'.join(row.split()).encode('ascii')).hexdigest() for row in receipts]
+    receipts_match = (len(db_proofs) == orders and len(set(receipt_proofs)) == orders
+                      and sorted(db_proofs) == sorted(receipt_proofs))
+    return dict(phase='reconciliation', buyers_payments_reserves_stock_carts=actual,
+                expected=expected, actual=actual, invalid_buyers=invalid_buyers, invalid_carts=invalid_carts,
+                reserve_rows=reserve_rows, receipt_rows=len(receipts), receipts_match=receipts_match,
+                reconciled=receipts_match and actual == expected and reserve_rows == orders
+                and not invalid_buyers and not invalid_carts)
+
+
 def run(args, tag):
     # 先验证两个端口指向同一测试数据，再通过 HTTP 新建可补货的店铺。
+    if not tag.isascii() or not tag.isalnum():
+        raise ValueError('测试批次标识无效')
+    fixture_ids = set(map(int, sql(args, f"""
+        SELECT product_id FROM v_active_product WHERE product_name LIKE '{tag} %';
+    """).split()))
     full = fetch(args.port, '/products?keyword=' + tag)[0]
-    assert len(full) == 1000 and all(p['productName'].startswith(tag) for p in full)
+    if (len(fixture_ids) != 1000 or len(full) != 1000 or {p['productId'] for p in full} != fixture_ids
+            or not all(p['productName'].startswith(tag + ' ') for p in full)):
+        raise ValueError('应用与测试库中的本批商品不一致，已停止 HTTP 写入')
     if args.customers:
         owner = store(args.port)
         item = product(owner, "混合负载测试", 1, args.users)
@@ -45,6 +102,7 @@ def run(args, tag):
     before = db_cost(args)
     ok = False
     changes = 0
+    receipt_proofs = []
     with subprocess.Popen(['node', str(driver)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding='utf8') as child:
         try:
@@ -52,7 +110,9 @@ def run(args, tag):
             child.stdin.close()
             for line in child.stdout:
                 event = json.loads(line)
-                print(line.strip(), flush=True)
+                if 'receiptProofs' in event:
+                    receipt_proofs = event.pop('receiptProofs')
+                print(json.dumps(event), flush=True)
                 if event.get('phase') == 'change':
                     changes += 1
                     assert changes == 1
@@ -69,22 +129,9 @@ def run(args, tag):
     print(json.dumps(dict(db_queries=calls, rows_examined=rows, db_ms=round(timer/1e9, 2))), flush=True)
     passed = ok and child.returncode == 0 and (not args.storefront or changes == 1)
     if args.customers:
-        buyers = args.users // 20
-        expected = [buyers, buyers, buyers, args.users-buyers, args.users//5]
-        counts = sql(args, f"""
-            SELECT COUNT(DISTINCT o.user_id), COUNT(DISTINCT p.group_id), COUNT(*)
-            FROM stock_log l JOIN sales_order o ON l.order_id=o.order_id
-            JOIN payment_record p ON p.group_id=o.group_id
-            WHERE l.product_id={item} AND l.change_type='RESERVE' AND l.delta=-1
-              AND p.paid_amount=1 AND o.order_status='TO_SHIP';
-            SELECT stock_qty FROM product WHERE product_id={item};
-            SELECT COUNT(*) FROM cart_item WHERE product_id={item} AND quantity=1;
-        """)
-        actual = list(map(int, counts.split()))
-        reconciled = actual == expected
-        passed = passed and reconciled
-        print(json.dumps(dict(phase='reconciliation', buyers_payments_reserves_stock_carts=actual,
-                              expected=expected, actual=actual, reconciled=reconciled, passed=passed)), flush=True)
+        result = reconcile(args, item, receipt_proofs)
+        passed = passed and result['reconciled']
+        print(json.dumps(dict(result, passed=passed)), flush=True)
     return passed
 
 
@@ -100,14 +147,16 @@ def main():
     parser.add_argument('--streams', action='store_true', help='每个用户保持一条 SSE，匿名订阅目录或登录订阅私有通知')
     parser.add_argument('--burst', action='store_true', help='补货后每条 SSE 追加列表和分类两次回查')
     parser.add_argument('--combined', action='store_true', help='使用新版广播回读，一次请求校验列表和分类')
-    parser.add_argument('--customers', action='store_true', help='通过真实注册建立独立会话，每人发起六个请求')
+    parser.add_argument('--customers', action='store_true', help='通过真实注册建立独立会话，每人每分钟发起六个请求')
     parser.add_argument('--storefront', action='store_true',
-                        help='配合 --customers --streams，每人用一条连接接收私有通知及目录变更，持续合并回读')
+                        help='配合 --customers --streams，单连接接收私有通知及目录变更，支持 60 或 180 秒')
     args = parser.parse_args()
     if args.storefront and not (args.customers and args.streams):
         parser.error('--storefront 需要同时指定 --customers 和 --streams。')
-    if args.customers and (args.users % 20 or args.burst or args.seconds != 60 or args.rps != args.users//10):
-        parser.error('混合场景固定六轮、每轮 10 秒。人数是 20 的倍数，rps 为人数的十分之一，不能使用 --burst。')
+    durations = (60, 180) if args.storefront else (60,)
+    if args.customers and (args.users % 20 or args.burst or args.seconds not in durations or args.rps != args.users//10):
+        parser.error('混合场景固定每分钟六轮，默认 60 秒，--storefront 可选 180 秒。'
+                     '人数是 20 的倍数，rps 为人数的十分之一，不能使用 --burst。')
     if not (args.isolated_test_db and __debug__ and args.mysql and shutil.which('node')
             and args.client_config.is_file() and 1024 <= args.port <= 65535 and args.port != 8080
             and 1 <= args.users <= 10000 and 1 <= args.rps <= 5000 and 5 <= args.seconds <= 300
@@ -116,7 +165,12 @@ def main():
         parser.error('仅限本机独立测试环境。检查端口、Node、MySQL、参数范围和 Python 断言。')
     if int(sql(args, 'SELECT @@port')) == 3306:
         parser.error('请使用非默认端口的独立库')
-    with fixture(args, 1000) as tag:
+    with ExitStack() as stack:
+        # catalog_probe 的准备日志含随机查询词。这里只转发样本规模，清理仍由原上下文执行。
+        with redirect_stdout(StringIO()) as output:
+            tag = stack.enter_context(fixture(args, 1000))
+        setup = json.loads(output.getvalue())
+        print(json.dumps({k: setup[k] for k in ('visible', 'inserted', 'image_storage_bytes')}), flush=True)
         if not run(args, tag):
             raise SystemExit('未达到容量门槛，请检查上方输出')
 

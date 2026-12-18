@@ -2,26 +2,31 @@
 // Prepare distinct accounts using the unmodified registration / session flow.
 'use strict';
 const http = require('node:http');
-const {randomUUID} = require('node:crypto');
+const {createHash,randomUUID} = require('node:crypto');
 const {performance} = require('node:perf_hooks');
 const {setTimeout:sleep} = require('node:timers/promises');
-const {port, users, productId, keyword, ids, rps, streams, storefront, categoryIds, triggerId} =
-    JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+function readConfig() {
+    try { return JSON.parse(require('node:fs').readFileSync(0,'utf8')) || {}; }
+    catch { return {}; } // Do not echo a malformed input, which can include the fixture keyword.
+}
+const {port, users, productId, keyword, ids, rps, seconds=60, streams, storefront, categoryIds, triggerId} =
+    readConfig();
 const agent = new http.Agent({keepAlive:true,maxSockets:192,maxFreeSockets:96});
 const report = obj => console.log(JSON.stringify(obj));
 const now = () => performance.now();
-const members = [], groups = new Set();
+const members = [], groups = new Set(), orderIds = new Set(), receiptProofs = [];
 const subscriptions = new http.Agent({keepAlive:true,maxSockets:users,maxFreeSockets:1});
 const freeMiB = () => Math.floor(require('node:os').freemem()/1048576);
 let ready = 0, pulse = 0, disconnected = 0, notifications = 0, minFree = Infinity;
-let begin, changeStart, firstOrder, deadline;
+let begin, changeStart, orderMinute, deadline;
 const catalog = {events:0, covered:0, initial:0, followup:0, batches:0, pending:0, tail:0, tailDue:0,
     stockChecks:0};
-const pushes = [], firstReads = [], laterReads = [];
+const pushes = [], firstReads = [], laterReads = [], restockToRead = [], restockToStock = [];
+const minutes = [];
 
 function resources() {
     minFree = Math.min(minFree, freeMiB());
-    if (minFree<320) throw new Error('Host free memory under 320 MiB');
+    if (minFree<320) throw new Error('free-memory-under-320-MiB');
 }
 
 function subscribe(member) {
@@ -42,11 +47,19 @@ function subscribe(member) {
             const records = (tail+chunk).split(/\r?\n\r?\n/);
             tail = records.pop();
             for (const record of records) {
-                if (!opened && record.includes('event:ready')) { opened=true; ready++; }
-                if (!heartbeat && record.includes('keepalive')) { heartbeat=true; pulse++; }
-                if (!record.includes('event:change')) continue;
+                let event, data = '';
+                for (const line of record.split(/\r?\n/)) {
+                    if (line.startsWith('event:')) event = line.slice(line[6]===' ' ? 7 : 6);
+                    else if (line.startsWith('data:')) data += line.slice(5)+'\n';
+                    else if (!heartbeat && (line===':keepalive' || line===': keepalive')) {
+                        heartbeat=true;
+                        pulse++;
+                    }
+                }
+                if (!opened && event==='ready') { opened=true; ready++; }
+                if (event!=='change') continue;
                 try {
-                    const {topics} = JSON.parse(record.split('data:')[1]);
+                    const {topics} = JSON.parse(data);
                     check(opened && Array.isArray(topics) && topics.length>0);
                     for (const topic of topics) {
                         if (topic==='catalog' && storefront) {
@@ -56,6 +69,12 @@ function subscribe(member) {
                             check(topic==='cart' || topic==='orders');
                             member[topic]++;
                             notifications++;
+                            // Match a private event to the operation that caused it, even if
+                            // the response comes in just after the next minute starts.
+                            if (member.waiting?.topic===topic) {
+                                member.waiting.minute.notifications++;
+                                member.waiting = null;
+                            } else fail('stream','unexpected-private');
                         }
                     }
                 } catch { fail('stream','invalid-event'); }
@@ -82,6 +101,14 @@ const timings = new Map();
 const failures = {};
 let active = 0, peak = 0, errors = 0, confirmed = 0, accounts = 0;
 function check(valid) { if (!valid) throw new Error('invalid-response'); }
+function validId(value) { return Number.isSafeInteger(value) && value>0; }
+function reason(e) {
+    if (['ECONNRESET','ECONNREFUSED','ETIMEDOUT','EPIPE','EADDRINUSE','EMFILE'].includes(e?.code))
+        return e.code;
+    if (/^(HTTP-\d{3}|invalid-response|invalid-json|timeout|free-memory-under-320-MiB)$/.test(e?.message))
+        return e.message;
+    return 'unexpected-error';
+}
 function fail(name, reason) {
     errors++;
     const key = name+'-'+reason;
@@ -121,7 +148,7 @@ async function prepare() {
             const i = cursor++;
             const m = {name:'qa72_'+randomUUID(),kind:i%20,index:i,dirty:0};
             const created = await api(m,'/api/accounts','POST',{loginName:m.name,password:randomUUID()});
-            check(m.cookie && created.loginName===m.name && created.roleCode==='customer');
+            check(m.cookie && validId(created.userId) && created.loginName===m.name && created.roleCode==='customer');
             m.id = created.userId;
             if (m.kind === 0) {
                 const path = '/api/me/addresses';
@@ -147,7 +174,7 @@ function action(m, cycle, i) {
     return (i+cycle)%2 ? 'page' : 'detail';
 }
 
-async function operate(m, i, name) {
+async function operate(m, i, name, period) {
     switch (name) {
         case 'profile': {
             const me = await api(m,'/api/me');
@@ -173,6 +200,7 @@ async function operate(m, i, name) {
                     check(trigger.stockQty===2);
                     catalog.stockChecks++;
                 }
+                return Boolean(trigger);
             }
             break;
         }
@@ -183,45 +211,62 @@ async function operate(m, i, name) {
         }
         case 'add':
             await api(m,'/api/me/cart/'+productId,'POST',{quantity:1});
+            period.added++;
             break;
         case 'cart': {
             const items = await api(m,'/api/me/cart');
-            check(items.length===1 && items[0].quantity===1 && items[0].productId===productId);
+            check(items.length===1 && items[0].quantity===period.minute && items[0].productId===productId);
             break;
         }
         case 'order': {
-            firstOrder ??= now();
+            orderMinute = period;
+            const requestId = randomUUID();
             const result = await api(m,'/api/orders','POST',{...m.address,productId,quantity:1,
-                confirmedPrice:1,expectedUserId:m.id,requestId:randomUUID()});
-            check(result.productId===productId && result.orderAmount===1 && result.payStatus==='UNPAID'
-                && result.groupId>0 && !groups.has(result.groupId));
+                confirmedPrice:1,expectedUserId:m.id,requestId});
+            check(result.productId===productId && result.quantity===1 && result.salePrice===1
+                && result.orderAmount===1 && result.payStatus==='UNPAID'
+                && validId(result.orderId) && !orderIds.has(result.orderId)
+                && validId(result.groupId) && !groups.has(result.groupId));
             groups.add(result.groupId);
-            m.groupId = result.groupId;
+            orderIds.add(result.orderId);
+            // Only a digest goes through the pipe. capacity.py consumes it before logging.
+            receiptProofs.push(createHash('sha256')
+                .update([requestId,m.id,result.orderId,result.groupId].join(':')).digest('hex'));
+            m.payment = {groupId:result.groupId,period};
             break;
         }
-        case 'pay':
-            check(m.groupId);
-            await api(m,'/api/me/groups/'+m.groupId+'/pay','PUT',{});
+        case 'pay': {
+            const payment = m.payment;
+            check(payment?.period===period);
+            m.payment = null; // A failed request also consumes this slot. Never retry in a later minute.
+            await api(m,'/api/me/groups/'+payment.groupId+'/pay','PUT',{});
+            period.confirmed++;
             confirmed++;
             break;
+        }
     }
 }
 
 // Keep the open-loop base schedule independent of the additional reads. Both
 // use the same HTTP pool and bound on outstanding work. A dropped slot fails.
-async function issue(member, name, due) {
+async function issue(member, name, due, minute) {
     if (active>=384) { fail(name,'dropped'); return; }
     active++;
     peak = Math.max(active,peak);
     try {
-        await operate(member,member.index,name);
+        if (streams && (name==='order' || name==='pay' || name==='add')) {
+            if (member.waiting) fail('stream','missing-private');
+            member.waiting = {topic:name==='add'?'cart':'orders',minute};
+        }
+        const stock = await operate(member,member.index,name,minute);
         const finished = now();
         if (name!=='refresh') {
             if (!timings.has(name)) timings.set(name,[]);
             timings.get(name).push(finished-due);
+            minute.base.push(finished-due);
         }
-        return finished;
-    } catch (e) { fail(name,e.code||e.message); }
+        return {finished,stock};
+    } catch (e) { fail(name,reason(e)); }
     finally { active--; }
 }
 
@@ -230,9 +275,10 @@ function onCatalog(member) {
     catalog.events++;
     if (received<begin+10000 && !member.initialPush) {
         member.initialPush = true;
+        member.restockPending = true;
         pushes.push(received-changeStart);
     }
-    if (firstOrder!==undefined) member.followupPush = true;
+    member.followupPush = orderMinute;
     member.dirty++;
     if (!member.timer) schedule(member);
 }
@@ -242,24 +288,33 @@ function schedule(member) {
     // while reading remain dirty and start a new window only after completion.
     const delay = 120+Math.floor(Math.random()*2800);
     const due = now()+delay;
+    // Bucket by scheduled HTTP start, folding the drain into the last minute.
+    const minute = minutes[Math.min(minutes.length-1,Math.floor((due-begin)/60000))];
+    minute.batches++;
     catalog.batches++;
     catalog.pending++;
     if (due>=deadline) catalog.tailDue++;
     member.timer = setTimeout(async () => {
-        const events = member.dirty, afterOrder = member.followupPush;
+        const events = member.dirty, afterOrder = member.followupPush, restock = member.restockPending;
         member.dirty = 0;
-        const finished = await issue(member,'refresh',due);
-        if (finished!==undefined) {
+        member.restockPending = false;
+        const result = await issue(member,'refresh',due,minute);
+        if (result) {
+            const {finished,stock} = result;
             const latency = Math.max(0,finished-due);
+            minute.refresh.push(latency);
             catalog.covered += events;
             if (finished>=deadline) catalog.tail++;
-            if (finished<begin+10000 && !member.initial) {
-                member.initial = true;
-                catalog.initial++;
+            if (restock) {
+                // A late completion misses the pre-order gate but is still a latency sample.
+                if (finished<begin+10000) catalog.initial++;
                 firstReads.push(latency);
+                restockToRead.push(finished-changeStart);
+                if (stock) restockToStock.push(finished-changeStart);
             } else laterReads.push(latency);
-            if (afterOrder && !member.followup) {
-                member.followup = true;
+            if (afterOrder && member.followup!==afterOrder) {
+                member.followup = afterOrder;
+                afterOrder.followup++;
                 catalog.followup++;
             }
         }
@@ -271,18 +326,44 @@ function schedule(member) {
 
 function stats(times) {
     times.sort((a,b)=>a-b);
-    const at = p=>+times[Math.ceil(times.length*p)-1]?.toFixed(2);
+    const at = p=>times.length ? +times[Math.ceil(times.length*p)-1].toFixed(2) : null;
     return {count:times.length,p50:at(.50),p95:at(.95),p99:at(.99)};
 }
 
+function withinLimits(metric) {
+    return metric.count>0 && metric.p95<=300 && metric.p99<=1000;
+}
+
+function summarize(period) {
+    const base = stats(period.base), refresh = stats(period.refresh);
+    const passed = base.count===users*6 && withinLimits(base) &&
+        period.confirmed===users/20 && period.added===users/5 &&
+        (!streams || period.notifications===users*.3) &&
+        (!storefront || (period.followup===users && refresh.count===period.batches && withinLimits(refresh)));
+    if (!passed) fail('minute-'+period.minute,'target');
+    return {...period,base,refresh,passed};
+}
+
 async function run() {
+    check(Number.isInteger(port) && port>=1024 && port<=65535 && port!==8080 &&
+        Number.isInteger(users) && users>=20 && users<=10000 && users%20===0 && rps===users/10 &&
+        typeof streams==='boolean' && typeof storefront==='boolean' &&
+        validId(productId) && typeof keyword==='string' && keyword.length>0 &&
+        Array.isArray(ids) && ids.length>=100 && ids.every(validId) &&
+        (seconds===60 || (seconds===180 && storefront)) &&
+        (!storefront || (streams && ids.includes(triggerId) && triggerId!==productId &&
+            Array.isArray(categoryIds) && categoryIds.every(validId))));
+    const repeats = seconds/60;
+    for (let minute=1;minute<=repeats;minute++) {
+        minutes.push({minute,base:[],refresh:[],batches:0,confirmed:0,added:0,notifications:0,followup:0});
+    }
     const start = now();
     await prepare();
     report({accounts,setup_seconds:+((now()-start)/1000).toFixed(2)});
     if (streams) await subscribeAll();
-    const planned = users*6;
+    const planned = users*6*repeats;
     begin = now();
-    deadline = begin+60000;
+    deadline = begin+seconds*1000;
     let probe = 0;
     let cursor = 0;
     while (cursor < planned) {
@@ -294,21 +375,22 @@ async function run() {
         const end = Math.min(planned, Math.floor((now()-begin)*rps/1000)+1);
         for (;cursor<end;cursor++) {
             const i = cursor%users, member = members[i], due = begin+cursor*1000/rps;
-            const name = action(member, Math.floor(cursor/users), i);
-            issue(member,name,due);
+            const cycle = Math.floor(cursor/users);
+            const name = action(member,cycle%6,i);
+            issue(member,name,due,minutes[Math.floor(cycle/6)]);
         }
         await sleep(1);
     }
     while (active || now()<deadline) await sleep(10);
     if (streams) {
         const limit = now()+15000;
-        while ((notifications<users*.3 || catalog.pending || (storefront && catalog.followup<users))
+        while ((notifications<users*.3*repeats || catalog.pending || (storefront && catalog.followup<users*repeats))
                && now()<limit) {
             resources();
             await sleep(20);
         }
-        const mismatches = members.filter(m=>m.orders!==(m.kind===0?2:0) ||
-            m.cart!==(m.kind>=1 && m.kind<=4?1:0)).length;
+        const mismatches = members.filter(m=>m.orders!==(m.kind===0?2*repeats:0) ||
+            m.cart!==(m.kind>=1 && m.kind<=4?repeats:0) || m.waiting).length;
         report({ready,pulse,disconnected,notifications,mismatches,minFree});
         if (pulse!==users || disconnected || mismatches) errors++;
     }
@@ -317,21 +399,23 @@ async function run() {
     if (storefront) {
         const refresh = stats(firstReads.concat(laterReads));
         Object.assign(extra,{catalog,push:stats(pushes),refresh,
+            restockToRead:stats(restockToRead),restockToStock:stats(restockToStock),
             initialRefresh:stats(firstReads),laterRefresh:stats(laterReads)});
-        if (pushes.length!==users || catalog.initial!==users || catalog.followup!==users ||
-            !catalog.stockChecks || catalog.pending || catalog.covered!==catalog.events ||
-            refresh.count!==catalog.batches || refresh.p95>300 || refresh.p99>1000) errors++;
+        if (pushes.length!==users || catalog.initial!==users || catalog.followup!==users*repeats ||
+            !restockToStock.length || catalog.pending || catalog.covered!==catalog.events ||
+            refresh.count!==catalog.batches || !withinLimits(refresh)) errors++;
     }
     const overall = stats([...timings.values()].flat());
     for (const [name,times] of timings) report({name,...stats(times)});
-    const passed = !errors && overall.count===planned && confirmed===users/20 &&
-        groups.size===confirmed && overall.p95<=300 && overall.p99<=1000;
-    report({accounts,planned,peak,overall,errors,failures,confirmed,...extra,
+    const breakdown = minutes.map(summarize);
+    const passed = !errors && overall.count===planned && confirmed===users/20*repeats &&
+        groups.size===confirmed && withinLimits(overall);
+    report({accounts,planned,peak,overall,errors,failures,confirmed,receiptProofs,minutes:breakdown,...extra,
             elapsed_seconds:+elapsed.toFixed(3),passed});
     if (!passed) process.exitCode=1;
 }
 run().catch(e=>{
-    report({error:e.code||e.message,accounts,passed:false});
+    report({error:reason(e),accounts,passed:false});
     process.exitCode = 1;
 }).finally(()=>{
     if (storefront) for (const m of members) clearTimeout(m?.timer);
