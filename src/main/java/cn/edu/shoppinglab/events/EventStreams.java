@@ -54,7 +54,15 @@ class EventStreams implements HttpSessionListener {
     SseEmitter newEmitter() { return new SseEmitter(0L); }
 
     SseEmitter open(Audience audience, HttpSession session, long user) throws IOException {
-        var client = new Connection(audience, session, user);
+        return open(audience, session, user, Audience.CATALOG.equals(audience));
+    }
+
+    SseEmitter openStorefront(HttpSession session, long user) throws IOException {
+        return open(Audience.customer(user), session, user, true);
+    }
+
+    private SseEmitter open(Audience audience, HttpSession session, long user, boolean includeCatalog) throws IOException {
+        var client = new Connection(audience, session, user, includeCatalog);
         var emitter = client.emitter;
         emitter.onCompletion(client::remove);
         emitter.onTimeout(client::remove);
@@ -120,14 +128,14 @@ class EventStreams implements HttpSessionListener {
         private boolean sending;
         private volatile boolean closed;
 
-        Connection(Audience audience, HttpSession session, long user) {
+        Connection(Audience audience, HttpSession session, long user, boolean includeCatalog) {
             this.audience = audience;
             this.session = session;
             this.sessionId = session == null ? null : session.getId();
             this.user = user;
             int slot = sequence.getAndIncrement();
             this.heartbeatGroup = heartbeats.get(Math.floorMod(slot, heartbeats.size()));
-            this.catalogGroup = Audience.CATALOG.equals(audience)
+            this.catalogGroup = includeCatalog
                     ? catalog.get(Math.floorMod(catalogSequence.getAndIncrement(), catalog.size())) : null;
             this.joinedVersion = catalogVersion.get();
         }
@@ -136,7 +144,7 @@ class EventStreams implements HttpSessionListener {
             heartbeatGroup.add(this);
             if (sessionId != null) EventStreams.register(sessions, sessionId, this);
             if (catalogGroup != null) catalogGroup.clients.add(this);
-            else EventStreams.register(recipients, audience, this);
+            if (!Audience.CATALOG.equals(audience)) EventStreams.register(recipients, audience, this);
         }
 
         boolean valid() {
@@ -154,7 +162,7 @@ class EventStreams implements HttpSessionListener {
             heartbeatGroup.remove(this);
             if (sessionId != null) unregister(sessions, sessionId, this);
             if (catalogGroup != null) catalogGroup.clients.remove(this);
-            else unregister(recipients, audience, this);
+            if (!Audience.CATALOG.equals(audience)) unregister(recipients, audience, this);
             return true;
         }
 

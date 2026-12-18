@@ -19,15 +19,15 @@ let purchaseVersion = 0, stockVersion = 0;
 let categoryId = params.get('categoryId') || '';
 let keyword = params.get('keyword')?.trim() || '';
 let rows = [], categories, activeRequest, detailRequest, toastTimer;
-let identity, user, identityToken = 0, cartQuantities, detail, latestCart, customerStream;
+let identity, user, identityToken = 0, cartQuantities, detail, latestCart, catalogStream;
 const limitMessage = '已达库存上限，请到购物车查看';
 const currency = new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 search.value = keyword;
 only.checked = params.get('inStock') === '1';
 if (['low','high'].includes(params.get('sort'))) sort.value = params.get('sort');
 
-async function read(path, signal) {
-    const response = await fetch(path, {signal,cache:'no-store'});
+async function read(path, signal, headers) {
+    const response = await fetch(path, {signal,headers,cache:'no-store'});
     if (!response.ok) throw Object.assign(new Error(), {status:response.status});
     return response.json();
 }
@@ -59,7 +59,7 @@ function updateStock(stock) {
     }
     if (changed && !loading) draw();
     // 购物车或详情发现有货状态变化，重新取得服务端分组后的整页。
-    if (regroup && (only.checked || sort.value === 'stock')) catalogStream.request(['catalog']);
+    if (regroup && (only.checked || sort.value === 'stock')) catalogStream?.request(['catalog']);
     if (detail && stock.has(detail.productId) && detail.stockQty !== stock.get(detail.productId)) {
         detail.stockQty = stock.get(detail.productId);
         showDetail(detail);
@@ -68,6 +68,18 @@ function updateStock(stock) {
 function atLimit(p) {
     return p.stockQty <= 0 || cartQuantities?.get(p.productId) >= p.stockQty;
 }
+function subscribeCustomer(userId) {
+    const stream = Gogo.live('storefront',async topics => {
+        if (busy.size) return false;
+        if (topics.has('profile')) refreshIdentity();
+        if (topics.has('cart') || topics.has('*')) {
+            const synced = await readCart(userId);
+            if (synced === false && stream === catalogStream) refreshIdentity();
+        }
+    },{userId,catalogRefresh:syncCatalog});
+    return stream;
+}
+
 // 浏览公开商品不依赖登录。账号切换后重新同步角标和店主身份。
 function refreshIdentity() {
     const token = ++identityToken;
@@ -79,29 +91,24 @@ function refreshIdentity() {
         try { account = await read('/api/me'); }
         catch (error) { account = error.status === 401 ? null : undefined; }
         if (token !== identityToken) return;
-        if (account?.userId !== user?.userId) {
-            customerStream?.stop();
-            customerStream = null;
+        if (account?.userId !== user?.userId || account?.roleCode !== user?.roleCode) {
+            catalogStream?.stop();
+            catalogStream = null;
             cartQuantities = null;
             Gogo.count();
         }
         user = account;
         Gogo.storeAccount(account);
         if (user?.roleCode === 'customer') {
-            const [shopInfo] = await Promise.all([
-                read('/api/me/shop').catch(() => null), readCart(user.userId)
-            ]);
+            const userId = account.userId;
+            catalogStream ??= subscribeCustomer(userId);
+            const shopInfo = await read('/api/me/shop',undefined,Gogo.userHeaders(userId)).catch(() => null);
             if (token !== identityToken) return;
             user.shopId = shopInfo?.shop?.shopId;
-            customerStream ??= Gogo.live('customer',async topics => {
-                if (busy.size) return false;
-                if (topics.has('profile')) return refreshIdentity();
-                if (topics.has('cart') || topics.has('*')) {
-                    const synced = await readCart(account.userId);
-                    if (synced === false && account.userId === user?.userId) refreshIdentity();
-                }
-            });
-        } else Gogo.count();
+        } else {
+            catalogStream ??= Gogo.live('catalog',syncCatalog);
+            Gogo.count();
+        }
         updateButtons();
     })();
 }
@@ -173,10 +180,11 @@ async function purchase(p, direct) {
     ++purchaseVersion;
     busy.add(id);
     updateButtons();
+    let expected = user?.userId;
+    const switched = () => expected !== user?.userId;
     try {
-        const initial = user?.userId;
         await identity;
-        if (initial && initial !== user?.userId) return feedback(id,'登录状态已变化，请重新确认。');
+        if (expected && switched()) return feedback(id,'登录状态已变化，请重新确认。');
         if (user === null) return loginFor(id);
         if (!user) {
             refreshIdentity();
@@ -188,28 +196,31 @@ async function purchase(p, direct) {
             location.href = '/checkout.html?productId=' + id;
             return;
         }
-        const expected = user.userId;
+        expected = user.userId;
         if (!cartQuantities && !await readCart(expected)) {
+            if (switched()) return;
             return feedback(id,'购物车同步失败，请稍后重试。');
         }
-        if (expected !== user?.userId) return feedback(id,'登录状态已变化，请重新确认。');
+        if (switched()) return;
         if (atLimit(p)) return feedback(id,limitMessage);
         const response = await fetch('/api/me/cart/' + id, {
             method:'POST',headers:{'Content-Type':'application/json','X-Expected-User':String(expected)},
             body:JSON.stringify({quantity:1})
         });
+        if (switched()) return;
         if (response.status === 401) return loginFor(id);
         if (!response.ok) {
             if (response.status === 403) refreshIdentity();
             const problem = await response.json().catch(() => ({}));
+            if (switched()) return;
             return feedback(id, problem.detail || '加购失败，请核对账户和商品状态。');
         }
-        if (expected !== user?.userId) return;
         const synced = await readCart(expected);
-        if (synced === undefined || expected !== user?.userId) return;
+        if (synced === undefined || switched()) return;
         if (!synced) return feedback(id, '已加入购物车，数量同步失败，请到购物车查看。');
         feedback(id, atLimit(p) ? '已加入购物车 1 件。' + limitMessage : '已加入购物车 1 件');
     } catch {
+        if (switched()) return;
         if (user?.roleCode === 'customer') {
             cartQuantities = null;
             Gogo.count();
@@ -560,20 +571,32 @@ async function syncCatalog(topics) {
     ]);
     if (updates.includes(false)) return false;
 }
+// 标签隐藏期间其他窗口可能换号，恢复时先读身份，避免旧订阅抢先重连。
+function suspendCatalog() {
+    ++identityToken;
+    catalogStream?.stop();
+    catalogStream = null;
+}
 window.addEventListener('pagehide', () => {
     away = true;
-    ++identityToken;
+    suspendCatalog();
     for (const pending of [activeRequest,categoryRequest,detailRequest]) pending?.abort();
     activeRequest = categoryRequest = detailRequest = null;
 });
 window.addEventListener('pageshow', event => {
     away = false;
-    if (event.persisted) refreshIdentity();
+    if (event.persisted && !document.hidden) refreshIdentity();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !away) refreshIdentity(); });
-// 订阅建立、恢复前台和断线重连都会发起校准，首屏与校准共用一次查询。
-const catalogStream = Gogo.live('catalog',syncCatalog);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) suspendCatalog();
+    else if (!away) refreshIdentity();
+});
+window.addEventListener('online', () => {
+    if (!away && !document.hidden && user === undefined) refreshIdentity();
+});
+// 身份确认后只建一条连接。身份查询慢时，公开首屏仍可先行显示。
 refreshIdentity();
 if (!navigator.onLine) syncCatalog();
+else setTimeout(() => { if (!catalogStream && !document.hidden && !away) syncCatalog(); },120);
 const resume = params.get('detail');
 if (/^\d+$/.test(resume || '')) openDetail(resume);

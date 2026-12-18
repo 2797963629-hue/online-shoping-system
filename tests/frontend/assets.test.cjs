@@ -30,6 +30,7 @@ test('所有入口、依赖模块、CSS 背景和图标使用同一发布版本�
     assert.match(release,/^\?v=\d{8,}$/);
     assert.notEqual(release,'?v=2026121706','分页页面不能复用第六轮的全量列表脚本');
     assert.notEqual(release,'?v=20261217071','商城不能复用 7.1 的集中刷新脚本');
+    assert.notEqual(release,'?v=202612180721','商城不能复用 7.2 的双连接脚本');
     const assets = new Set();
     for (const path of readdirSync(root,{recursive:true})) {
         if (!/\.(html|css|js)$/.test(path)) continue;

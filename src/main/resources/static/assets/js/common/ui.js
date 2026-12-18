@@ -12,7 +12,7 @@ const Gogo = (() => {
         svg.setAttribute('class','icon');
         svg.setAttribute('aria-hidden','true');
         const use = document.createElementNS(ns, 'use');
-        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612180721#' + name);
+        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612180731#' + name);
         svg.append(use);
         return svg;
     }
@@ -86,19 +86,16 @@ const Gogo = (() => {
         }
     }
 
-    // 消息只标记需要重读的业务数据。首次连接和恢复前台均补读一次，覆盖断线期间的变化。
-    function live(scope, refresh) {
-        let stream, retry, poll, timer, running = false, active = false, connected = false;
-        let attempts = 0, changes = new Set(), urgent = false;
-        const listen = new AbortController();
-        const catalog = scope === 'catalog';
-        const jitter = ms => catalog ? Math.floor(Math.random() * ms) : 0;
+    const jitter = ms => Math.floor(Math.random() * ms);
+    // 每个队列串行读取。目录与私有消息分开排队，慢查询不会推迟另一类通知。
+    function refreshQueue(refresh, catalog, active) {
+        let timer, running = false, changes = new Set(), urgent = false;
 
         // 公共目录变更会抵达所有浏览器。每批只抽一次延时，后续事件合并但不延后截止时间。
         // 仅主动操作、首屏及私有通知可以提前已有的后台回读。
         function schedule(retrying = false) {
-            if (!active || running || timer || !changes.size) return;
-            const delay = urgent ? 120 : retrying ? 2000 + jitter(2000) : 120 + jitter(2800);
+            if (!active() || running || timer || !changes.size) return;
+            const delay = retrying ? 2000 + (catalog ? jitter(2000) : 0) : 120 + (catalog && !urgent ? jitter(2800) : 0);
             timer = setTimeout(flush, delay);
         }
         function enqueue(topics = ['*'], immediate = !catalog) {
@@ -112,15 +109,13 @@ const Gogo = (() => {
         }
         async function flush() {
             timer = null;
-            if (!active || running) return;
+            if (!active() || running) return;
             const batch = changes;
             changes = new Set();
             urgent = false;
             running = true;
             let defer = false;
             try {
-                if (scope === 'customer' && mast && location.pathname !== '/messages.html' &&
-                    (batch.has('messages') || batch.has('*'))) syncUnread();
                 defer = await refresh(batch) === false;
             } catch {
                 // 网络中断时保留旧画面和待刷新主题，不把读取失败渲染为空列表。
@@ -132,17 +127,49 @@ const Gogo = (() => {
                 schedule(!fresh);
             }
         }
+        return {enqueue, pause() {
+            clearTimeout(timer);
+            timer = null;
+            urgent = false;
+        }};
+    }
+
+    // 一条连接可同时承载目录和顾客通知。首页分开校准，购物车和结算页一次校准已包含库存。
+    function live(scope, refresh, {userId,catalogRefresh}={}) {
+        let stream, retry, poll, active = false, connected = false, attempts = 0;
+        const listen = new AbortController();
+        const storefront = scope === 'storefront';
+        const catalog = storefront || scope === 'catalog';
+        const url = '/api/events?scope=' + encodeURIComponent(scope) +
+            (storefront ? '&expectedUserId=' + encodeURIComponent(userId) : '');
+        const primary = refreshQueue(batch => {
+            if ((scope === 'customer' || storefront) && mast && location.pathname !== '/messages.html' &&
+                (batch.has('messages') || batch.has('*'))) syncUnread();
+            return refresh(batch);
+        },scope === 'catalog',()=>active);
+        const directory = storefront ? refreshQueue(catalogRefresh || refresh,true,()=>active) : null;
+
+        function enqueue(topics,immediate) {
+            if (storefront && topics && !topics.includes('*')) {
+                if (topics.includes('catalog')) directory.enqueue(['catalog'],immediate);
+                const personal = topics.filter(topic=>topic !== 'catalog');
+                if (personal.length) primary.enqueue(personal,true);
+                return;
+            }
+            primary.enqueue(topics,storefront || immediate);
+            if (directory && catalogRefresh) directory.enqueue(undefined,immediate);
+        }
         function calibrate() {
             clearTimeout(poll);
             poll = setTimeout(() => {
                 enqueue();
                 calibrate();
-            }, connected ? 90000 + jitter(10000) : 10000 + jitter(2000));
+            }, connected ? 90000 + (catalog ? jitter(10000) : 0) : 10000 + (catalog ? jitter(2000) : 0));
         }
         function connect() {
             if (!active || !window.EventSource) return;
             let source;
-            try { source = new EventSource('/api/events?scope=' + encodeURIComponent(scope)); }
+            try { source = new EventSource(url); }
             catch { return; } // 浏览器拒绝建立长连接时仍可定时校准。
             stream = source;
             source.onopen = () => {
@@ -177,11 +204,10 @@ const Gogo = (() => {
             active = connected = false;
             stream?.close();
             stream = null;
-            clearTimeout(timer);
+            primary.pause();
+            directory?.pause();
             clearTimeout(poll);
             clearTimeout(retry);
-            timer = null;
-            urgent = false;
         }
         function resume(event) {
             if (document.hidden || !navigator.onLine) return suspend();
@@ -288,7 +314,7 @@ const Gogo = (() => {
     }
     for (const brand of document.querySelectorAll('.brand')) {
         brand.setAttribute('aria-label','购go，返回商城');
-        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612180721" alt=""><span>购</span><i>go</i>';
+        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612180731" alt=""><span>购</span><i>go</i>';
     }
     for (const place of document.querySelectorAll('[data-icon]')) place.prepend(icon(place.dataset.icon));
     return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,storeAccount,unread};

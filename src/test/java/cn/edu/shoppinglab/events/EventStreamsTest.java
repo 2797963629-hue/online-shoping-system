@@ -1,20 +1,27 @@
 package cn.edu.shoppinglab.events;
 
+import cn.edu.shoppinglab.account.AccountMapper;
 import cn.edu.shoppinglab.common.security.SessionAccess;
 import jakarta.servlet.http.HttpSessionEvent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class EventStreamsTest {
     private static final Map<Audience, Set<String>> CHANGE = Map.of(Audience.CATALOG, Set.of("catalog"));
@@ -58,6 +65,74 @@ class EventStreamsTest {
 
     private void catalogRound() {
         for (int i = 0; i < 8; i++) streams.broadcastCatalog();
+    }
+
+    private RecordingEmitter storefront(MockHttpSession session, String... expected) throws IOException {
+        var accounts = mock(AccountMapper.class);
+        when(accounts.profile(7)).thenReturn(Optional.of(new AccountMapper.Profile(7, "buyer", "customer")));
+        when(accounts.hasRole(7, "customer")).thenReturn(true);
+        var controller = new EventController(new SessionAccess(accounts), null, streams);
+        var request = new MockHttpServletRequest();
+        session.setAttribute(SessionAccess.USER_ID, 7L);
+        request.setSession(session);
+        if (expected.length > 0) request.addParameter("expectedUserId", expected);
+        return (RecordingEmitter) controller.subscribe("storefront", request, new MockHttpServletResponse());
+    }
+
+    @Test
+    void storefrontRejectsAStaleIdentityAndRequiresOnePositiveId() {
+        var session = new MockHttpSession();
+        var stale = assertThrows(ResponseStatusException.class, () -> storefront(session, "8"));
+        assertEquals(HttpStatus.FORBIDDEN, stale.getStatusCode());
+        for (var invalid : List.of(new String[0], new String[]{"7", "7"}, new String[]{""},
+                new String[]{"+7"}, new String[]{"0"}, new String[]{"9223372036854775808"})) {
+            var error = assertThrows(ResponseStatusException.class, () -> storefront(session, invalid));
+            assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+        }
+    }
+
+    @Test
+    void storefrontCombinesPendingCatalogAndPrivateTopicsOnOneWriter() throws Exception {
+        var client = storefront(new MockHttpSession(), "7");
+        client.release = new CountDownLatch(1);
+        streams.publish(Map.of(Audience.customer(7), Set.of("orders")));
+        try {
+            assertTrue(client.started.await(3, TimeUnit.SECONDS));
+            streams.publish(CHANGE);
+            catalogRound();
+            streams.publish(Map.of(Audience.customer(7), Set.of("cart"), Audience.customer(8), Set.of("messages")));
+        } finally {
+            client.release.countDown();
+        }
+        assertEquals(Set.of("orders"), client.next());
+        assertEquals(Set.of("catalog", "cart"), client.next());
+        for (int i = 0; i < 15; i++) streams.heartbeat();
+        assertEquals("keepalive", client.next());
+        assertTrue(client.received.isEmpty());
+    }
+
+    @Test
+    void storefrontClosesEveryTabInTheExpiredSessionAndRechecksIdentityOnCatalogWrites() throws Exception {
+        var session = new MockHttpSession();
+        var first = storefront(session, "7");
+        var second = storefront(session, "7");
+        var other = new MockHttpSession();
+        var survivor = storefront(other, "7");
+        streams.sessionDestroyed(new HttpSessionEvent(session));
+        assertTrue(first.closed.await(3, TimeUnit.SECONDS));
+        assertTrue(second.closed.await(3, TimeUnit.SECONDS));
+        streams.publish(CHANGE);
+        catalogRound();
+        assertEquals(Set.of("catalog"), survivor.next());
+        streams.publish(Map.of(Audience.customer(7), Set.of("messages")));
+        assertEquals(Set.of("messages"), survivor.next());
+        assertTrue(first.received.isEmpty());
+        assertTrue(second.received.isEmpty());
+        other.setAttribute(SessionAccess.USER_ID, 8L);
+        streams.publish(CHANGE);
+        catalogRound();
+        assertTrue(survivor.closed.await(3, TimeUnit.SECONDS));
+        assertTrue(survivor.received.isEmpty());
     }
 
     @Test

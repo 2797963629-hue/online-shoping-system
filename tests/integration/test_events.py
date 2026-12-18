@@ -6,7 +6,7 @@ from contextlib import ExitStack, closing
 from http.client import HTTPConnection
 from queue import Empty, Queue
 from threading import Event, Thread
-from time import sleep
+from time import monotonic, sleep
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request
 from uuid import uuid4
@@ -70,10 +70,23 @@ class Stream:
             raise result
         return result
 
-    def expect(self, topics, timeout=4):
+    def change(self, timeout):
         name, payload = self.next_event(timeout)
         assert name == "change" and set(payload) == {"topics"}
-        assert isinstance(payload["topics"], list) and sorted(payload["topics"]) == sorted(topics.split())
+        topics = payload["topics"]
+        assert isinstance(topics, list) and topics and len(topics) == len(set(topics))
+        return set(topics)
+
+    def expect(self, topics, timeout=4):
+        assert self.change(timeout) == set(topics.split())
+
+    def expect_storefront(self, topics):
+        # 目录由分组调度，私有消息可先到、后到或与之合帧。缺失、重复和多余主题都应失败。
+        deadline = monotonic() + 4
+        while topics:
+            frame = self.change(max(0, deadline - monotonic()))
+            assert frame <= topics, (frame, topics)
+            topics -= frame
 
     def close(self):
         connection = self.http.sock
@@ -108,6 +121,15 @@ def verify(port):
         denied(buyer, scope, 403)
     denied(admin, "customer", 403)
     denied(guest, "unknown", 400)
+    buyer_id = buyer.check("/api/me")["userId"]
+    other_id = outsider.check("/api/me")["userId"]
+    storefront = f"storefront&expectedUserId={buyer_id}"
+    denied(guest, storefront, 401)
+    denied(admin, "storefront&expectedUserId=" + str(admin.check("/api/me")["userId"]), 403)
+    denied(outsider, storefront, 403)
+    for suffix in ("", "&expectedUserId=", "&expectedUserId=abc", "&expectedUserId=0",
+                   f"&expectedUserId={buyer_id}&expectedUserId={buyer_id}"):
+        denied(buyer, "storefront" + suffix, 400)
 
     with ExitStack() as stack:
         streams = {}
@@ -118,6 +140,11 @@ def verify(port):
         def expect(**changes):
             for key, topics in changes.items():
                 streams[key].expect(topics)
+            for key, private in (("tab1", "buyer"), ("tab2", "buyer"), ("independent", "buyer"),
+                                 ("other_tab", "other")):
+                if key in streams:
+                    topics = changes.get("public", "") + " " + changes.get(private, "")
+                    streams[key].expect_storefront(set(topics.split()))
             # 同时排查重复事件、无关店铺和旁观账号收到的事件。
             sleep(0.12)
             for key, stream in streams.items():
@@ -127,7 +154,12 @@ def verify(port):
         connect("admin", admin, "admin")
         connect("buyer", buyer, "customer")
         connect("owner", seller, "customer")
-        connect("other", outsider, "customer&userId=" + str(buyer.check("/api/me")["userId"]))
+        connect("other", outsider, f"customer&userId={buyer_id}")
+        connect("tab1", buyer, storefront)
+        connect("tab2", buyer, storefront)
+        independent = Session(port, buyer.user)
+        connect("independent", independent, storefront)
+        connect("other_tab", outsider, f"storefront&expectedUserId={other_id}&userId={buyer_id}")
         seller.check("/api/me/shop-applications", dict(shopName="实时店" + uuid4().hex[:8],
                      introduction="同步验收", requestId=str(uuid4())))
         expect(owner="profile", admin="platform")
@@ -219,14 +251,28 @@ def verify(port):
         buyer.check(me + "/returns", dict(requestId=str(uuid4()), reason="整单退回"), "PUT")
         expect(buyer="orders", shop="orders")
         assert streams["public"].heartbeat.wait(17), "未收到 SSE 心跳注释"
+        assert streams["tab1"].heartbeat.wait(17), "组合订阅未收到 SSE 心跳注释"
         expect()
         register_user(buyer)
-        assert streams.pop("buyer").next_event() is None
+        for key in ("buyer", "tab1", "tab2"):
+            assert streams.pop(key).next_event() is None
+        denied(buyer, storefront, 403)
+        new_id = buyer.check("/api/me")["userId"]
+        connect("reconnected", buyer, f"storefront&expectedUserId={new_id}")
+        buyer.check(cart, dict(quantity=1))
+        expect(reconnected="cart")
+        outsider.check(cart, dict(quantity=1))
+        expect(other="cart")
+        independent.check(cart, dict(quantity=1))
+        expect(independent="cart")
+        independent.check("/api/session", method="DELETE")
+        assert streams.pop("independent").next_event() is None
+        denied(independent, storefront, 401)
         seller.check("/api/session", method="DELETE")
         for key in ("shop", "owner"):
             assert streams.pop(key).next_event() is None
         expect()
-        print("通过　发货、收货、店铺设置、退货、心跳、跨店隔离和会话失效断开")
+        print("通过　发货、收货、店铺设置、退货、心跳、跨店隔离、组合订阅、多标签换号与登出")
 
 
 if __name__ == "__main__":

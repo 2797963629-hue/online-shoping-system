@@ -8,7 +8,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const json = (data,status=200) => ({ok:status >= 200 && status < 300,status,
     json:async () => structuredClone(data),headers:{get:() => null}});
 
-function page(url,fetch,{useLive=false}={}) {
+function page(url,fetch,{useLive=false,header=false}={}) {
     const location = new URL(url,'https://test.invalid/');
     const redirects = [];
     location.replace = path => redirects.push(new URL(path,location).href);
@@ -68,6 +68,7 @@ function page(url,fetch,{useLive=false}={}) {
             if (selector.endsWith('[open]')) return this.open && this.matches(selector.slice(0,-6));
             if (selector === '[data-busy]') return 'busy' in this.dataset;
             if (selector === '[data-buy-id]') return 'buyId' in this.dataset;
+            if (selector.startsWith('[data-product-id=')) return selector === '[data-product-id="'+this.dataset.productId+'"]';
             return selector.startsWith('.') ? this.classList.contains(selector.slice(1)) : this.tag === selector;
         }
         querySelectorAll(selector) {
@@ -99,6 +100,7 @@ function page(url,fetch,{useLive=false}={}) {
     }
     const get = id => ids.get(id) || ids.get('detail-body')?.children.flatMap(n=>[n,...n.children]).find(n=>n.id === id);
     const extras = new Map([['.profile-fields',new Element('dl')],['.order-search input',new Element('input')]]);
+    if (header) extras.set('[data-store-header]',new Element('div'));
     if (get('sales-filter')) get('sales-filter').elements = {orderId:extras.get('.order-search input')};
     if (get('auth')) get('auth').append(new Element('button','submit'));
     if (get('dialog')) get('dialog').append(get('detail-body'));
@@ -127,4 +129,42 @@ function page(url,fetch,{useLive=false}={}) {
     return {document,window,location,get,redirects,gogo,script,run,context,html};
 }
 
-module.exports = {page,read,root,json,settle};
+// 页面测试使用可控的 EventSource 和时钟，执行真实的连接管理、请求和渲染。
+function liveBrowser(p,random=()=>0) {
+    const sources = [],timers = new Map();
+    let now = 0,serial = 0;
+    class Source extends EventTarget {
+        constructor(url) { super(); this.url=url; sources.push(this); }
+        close() { this.closed=true; }
+        change(...topics) {
+            if (!topics.length) topics.push('catalog');
+            this.dispatchEvent(Object.assign(new Event('change'),{data:JSON.stringify({topics})}));
+        }
+    }
+    Object.assign(p.context,{
+        navigator:{onLine:true},EventSource:Source,
+        Math:Object.assign(Object.create(Math),{random}),
+        setTimeout(fn,delay) { timers.set(++serial,{at:now+delay,fn}); return serial; },
+        clearTimeout(id) { timers.delete(id); }
+    });
+    p.window.EventSource = Source;
+    async function tick(ms=120) {
+        const end = now+ms;
+        while (timers.size) {
+            const [id,task] = [...timers].sort((a,b)=>a[1].at-b[1].at)[0];
+            if (task.at > end) break;
+            now = task.at;
+            timers.delete(id);
+            task.fn();
+            await settle();
+        }
+        now = end;
+    }
+    function visible(value) {
+        p.document.hidden = !value;
+        p.document.dispatchEvent(new Event('visibilitychange'));
+    }
+    return {sources,timers,tick,visible,source:()=>sources.findLast(s=>!s.closed)};
+}
+
+module.exports = {page,read,root,json,settle,liveBrowser};

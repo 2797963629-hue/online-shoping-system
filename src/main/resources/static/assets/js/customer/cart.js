@@ -1,5 +1,5 @@
-import {$, el, api, customer, feedback} from '../common/request.js?v=202612180721';
-import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612180721';
+import {$, el, api, customer, feedback} from '../common/request.js?v=202612180731';
+import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612180731';
 
 let items = [], busy = false, revision = 0;
 const emptyMessage = '购物车是空的，去商品目录挑选喜欢的商品吧。';
@@ -82,11 +82,13 @@ function row(p) {
 }
 
 async function load(silent = false) {
-    const version = revision;
     const editing = () => busy || $('basket').inert || document.activeElement?.matches('.step input');
     if (silent && editing()) return false;
+    // 私有变化与公开库存可以并发重读，较早返回的快照不能覆盖新请求。
+    const version = ++revision;
     const latest = await api('me/cart');
-    if (version !== revision || (silent && editing())) return false;
+    if (version !== revision) return;
+    if (silent && editing()) return false;
     if (silent && JSON.stringify(latest) === JSON.stringify(items)) return;
     items = latest;
     const valid = new Set(items.filter(orderable).map(p => p.productId));
@@ -130,18 +132,17 @@ customer().then(async user => {
         $('basket').inert = true;
         return;
     }
-    const cartStream = Gogo.live('customer',async topics => {
-        if (!topics.has('cart') && !topics.has('*')) return;
+    const cartStream = Gogo.live('storefront',async topics => {
+        if (!topics.has('cart') && !topics.has('catalog') && !topics.has('*')) return;
         try { return await load(true); }
         catch (error) {
             if (![401,403].includes(error.status)) throw error;
             cartStream.stop();
-            stockStream.stop();
+            ++revision;
             $('basket').hidden = true;
             Gogo.count();
             feedback(error);
             $('sign-in').hidden = false;
         }
-    });
-    const stockStream = Gogo.live('catalog',() => cartStream.request(['cart']));
+    },{userId:user});
 }).catch(feedback);

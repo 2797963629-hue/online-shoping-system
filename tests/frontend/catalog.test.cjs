@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {page,json,settle} = require('./page.cjs');
+const {page,json,settle,liveBrowser} = require('./page.cjs');
 
 function products(n) {
     return Array.from({length:n},(_,i) => ({
@@ -38,9 +38,8 @@ function productApi(items,url) {
 }
 
 // 运行真实的 Gogo.live、商品页以及购物车交互，只有 IO、时钟和 DOM 由测试提供。
-async function shop(t,n,{query='',customer=false,respond,random=()=>0}={}) {
-    const calls = [],sources = [],timers = new Map(),unexpected = [];
-    let now = 0,serial = 0;
+async function shop(t,n,{query='',customer=false,respond,random,header=false}={}) {
+    const calls = [],unexpected = [];
     const data = {items:products(n),cart:[],respond};
     const p = page('/shop.html'+query,async (path,options) => {
         const url = new URL(path,'https://test.invalid/');
@@ -52,9 +51,10 @@ async function shop(t,n,{query='',customer=false,respond,random=()=>0}={}) {
         if (path === '/api/me') return customer ? json({userId:17,roleCode:'customer'}) : json({},401);
         if (path === '/api/me/shop') return json({});
         if (path === '/api/me/cart') return json(data.cart);
+        if (path === '/api/me/conversations/unread') return json({unreadCount:1});
         unexpected.push(path);
         return json({},404);
-    },{useLive:true});
+    },{useLive:true,header});
     t.after(() => {
         assert.deepEqual(unexpected,[]);
         for (const {url} of calls.filter(c=>c.url.pathname === '/products/page')) {
@@ -63,41 +63,16 @@ async function shop(t,n,{query='',customer=false,respond,random=()=>0}={}) {
             assert.match(url.searchParams.get('sort'),/^(low|high|stock)$/);
         }
     });
-    class Source extends EventTarget {
-        constructor(url) { super(); this.url=url; sources.push(this); }
-        close() { this.closed=true; }
-        change(topic='catalog') {
-            this.dispatchEvent(Object.assign(new Event('change'),{data:JSON.stringify({topics:[topic]})}));
-        }
-    }
-    const source = () => sources.findLast(s => s.url === '/api/events?scope=catalog');
-    Object.assign(p.context,{
-        navigator:{onLine:true},EventSource:Source,
-        Math:Object.assign(Object.create(Math),{random}),
-        setTimeout(fn,delay) { timers.set(++serial,{at:now+delay,fn}); return serial; },
-        clearTimeout(id) { timers.delete(id); }
-    });
-    p.window.EventSource = Source;
-    async function tick(ms=120) {
-        const end = now+ms;
-        while (timers.size) {
-            const [id,task] = [...timers].sort((a,b)=>a[1].at-b[1].at)[0];
-            if (task.at > end) break;
-            now = task.at;
-            timers.delete(id);
-            task.fn();
-            await settle();
-        }
-        now = end;
-    }
+    const browser = liveBrowser(p,random);
+    const {source,tick} = browser;
     p.script('customer/product-catalog.js');
     await settle();
-    source().onopen();
+    source()?.onopen();
     await tick();
     const paths = name => calls.filter(c => c.url.pathname === name);
     const pages = () => paths('/products/page').map(c => Object.fromEntries(c.url.searchParams));
     const results = p.get('results');
-    return {...p,data,calls,tick,source,paths,pages,results,
+    return {...p,...browser,data,calls,paths,pages,results,
         change:async () => {source().change();await tick();},
         ids:() => results.querySelectorAll('.photo').map(image=>Number(image.dataset.product)),
         jump:n => {p.get('page-input').value=String(n);return p.get('page-jump').submit();},
@@ -105,6 +80,174 @@ async function shop(t,n,{query='',customer=false,respond,random=()=>0}={}) {
         search:q => {p.get('keyword').value=q;return p.get('search').submit();}
     };
 }
+
+test('登录首页只握手一次，目录与购物车、未读消息同帧时仍分别错峰和及时刷新',async t => {
+    const m = await shop(t,2,{customer:true,header:true,random:()=>.5});
+    assert.deepEqual(m.sources.map(s=>s.url),['/api/events?scope=storefront&expectedUserId=17']);
+    const carts = m.paths('/api/me/cart').length, unread = m.paths('/api/me/conversations/unread').length;
+    m.data.cart = [{productId:1,quantity:4,stockQty:4}];
+    m.source().change('catalog','cart','messages');
+    await m.tick();
+    assert.equal(m.paths('/api/me/cart').length,carts+1);
+    assert.equal(m.paths('/api/me/conversations/unread').length,unread+1);
+    assert.equal(m.results.querySelector('.add').disabled,true);
+    m.source().change('catalog');
+    await m.tick(1399);
+    assert.equal(m.pages().length,1);
+    await m.tick(1);
+    assert.equal(m.pages().length,2);
+    assert.equal(m.pages().at(-1).includeCategories,'true');
+    assert.equal(m.paths('/api/me/cart').length,carts+1);
+});
+
+test('顾客资料和购物车同时变更时同时恢复店铺身份与加购上限',async t => {
+    const m = await shop(t,2,{customer:true});
+    m.data.respond = url=>url.pathname === '/api/me/shop' && json({shop:{shopId:11}});
+    m.data.cart = [{productId:1,quantity:4,stockQty:4}];
+    m.source().change('catalog','profile','cart');
+    await m.tick();
+    assert.equal(m.sources.length,1);
+    assert.equal(m.paths('/api/me/shop').at(-1).options.headers['X-Expected-User'],'17');
+    assert.deepEqual(m.results.querySelectorAll('.add').map(b=>b.disabled),[true,true]);
+});
+
+test('慢目录请求不阻塞私有变更，期间的多次广播保留末次且重新错峰',async t => {
+    const m = await shop(t,1,{customer:true,random:()=>.5});
+    let release;
+    m.data.respond = url => url.pathname === '/products/page' &&
+        new Promise(resolve => { release=()=>resolve(productApi(products(1),url)); });
+    m.source().change('catalog');
+    await m.tick(1520);
+    assert.equal(m.pages().length,2);
+    m.data.cart = [{productId:1,quantity:4,stockQty:4}];
+    m.source().change('cart','catalog');
+    m.source().change('catalog');
+    await m.tick();
+    assert.equal(m.results.querySelector('.add').disabled,true);
+    m.data.respond = null;
+    m.data.items[0].productName = '尾次变更';
+    release();
+    await settle();
+    await m.tick(1519);
+    assert.equal(m.pages().length,2);
+    await m.tick(1);
+    assert.equal(m.pages().length,3);
+    assert.match(m.results.textContent,/尾次变更/);
+});
+
+test('身份慢时首屏仍能浏览商品，确认顾客后只开一次连接',async t => {
+    let release;
+    const m = await shop(t,1,{respond:url=>url.pathname==='/api/me' &&
+        new Promise(resolve=>{ release=()=>resolve(json({userId:17,roleCode:'customer'})); })});
+    assert.deepEqual(m.ids(),[1]);
+    assert.equal(m.sources.length,0);
+    release();
+    await settle();
+    assert.deepEqual(m.sources.map(s=>s.url),['/api/events?scope=storefront&expectedUserId=17']);
+});
+
+test('首页换号与退出重绑订阅，旧回包和断开的旧连接均不能改写新账号',async t => {
+    const m = await shop(t,1,{customer:true});
+    const old = m.source();
+    let release;
+    m.data.respond = url => url.pathname === '/api/me/cart' &&
+        new Promise(resolve=>{ release=()=>resolve(json([{productId:1,quantity:4,stockQty:4}])); });
+    old.change('cart');
+    await m.tick();
+    m.visible(false);
+    assert.equal(m.source(),undefined);
+    m.data.respond = url=>url.pathname === '/api/me' && json({userId:29,roleCode:'customer'});
+    m.visible(true);
+    await settle();
+    assert.equal(m.source().url,'/api/events?scope=storefront&expectedUserId=29');
+    assert.equal(m.sources.filter(s=>!s.closed).length,1);
+    assert.equal(m.sources.length,2,'恢复可见时先核对身份，不能尝试重连旧账号');
+    m.source().onopen();
+    await m.tick();
+    const count = m.paths('/api/me/cart').length;
+    release();
+    await settle();
+    old.change('cart','catalog');
+    await m.tick(3000);
+    assert.equal(m.paths('/api/me/cart').length,count);
+    assert.equal(m.paths('/api/me/cart').at(-1).options.headers['X-Expected-User'],'29');
+    assert.equal(m.results.querySelector('.add').disabled,false);
+    m.data.respond = url=>['/api/me','/api/me/cart'].includes(url.pathname) && json({},401);
+    m.source().onerror();
+    await m.tick(3000);
+    assert.deepEqual(m.sources.filter(s=>!s.closed).map(s=>s.url),['/api/events?scope=catalog']);
+});
+
+test('前一账号的加购失败回执不能覆盖换号后的提示与角标',async t => {
+    const m = await shop(t,1,{customer:true});
+    let release;
+    m.data.respond = url=>url.pathname==='/api/me/cart/1' &&
+        new Promise(resolve=>{ release=()=>resolve(json({detail:'旧账号请求失败'},403)); });
+    const buying = m.results.querySelector('.add').click();
+    await settle();
+    m.visible(false);
+    m.data.respond = url=>url.pathname==='/api/me' && json({userId:29,roleCode:'customer'});
+    m.data.cart = [{productId:1,quantity:4,stockQty:4}];
+    m.visible(true);
+    await settle();
+    m.source().onopen();
+    await m.tick();
+    release();
+    await buying;
+    await m.tick(2000);
+    assert.equal(m.get('toast').hidden,true);
+    assert.equal(m.paths('/api/me').length,2);
+    assert.equal(m.results.querySelector('.add').disabled,true);
+    assert.equal(m.paths('/api/me/cart').at(-1).options.headers['X-Expected-User'],'29');
+});
+
+test('同账号两个标签各一条连接，隐藏与断网互不影响，恢复联网后错峰重连',async t => {
+    const left = await shop(t,1,{customer:true,random:()=>.5});
+    const right = await shop(t,1,{customer:true,random:()=>.5});
+    left.visible(false);
+    assert.equal(left.source(),undefined);
+    assert.equal(left.timers.size,0);
+    right.source().change('catalog');
+    await right.tick(1520);
+    assert.equal(right.pages().length,2);
+    assert.equal(left.pages().length,1);
+    right.context.navigator.onLine = false;
+    right.window.dispatchEvent(new Event('offline'));
+    assert.equal(right.timers.size,0);
+    assert.equal(right.source(),undefined);
+    right.context.navigator.onLine = true;
+    right.window.dispatchEvent(new Event('online'));
+    await right.tick(1499);
+    assert.equal(right.source(),undefined);
+    await right.tick(1);
+    assert.equal(right.source().url,'/api/events?scope=storefront&expectedUserId=17');
+    right.source().onopen();
+    await right.tick(20);
+    assert.equal(right.pages().length,3);
+    assert.equal(left.source(),undefined);
+});
+
+test('首次身份校验遇到断网，恢复联网后会从公开订阅恢复到当前顾客',async t => {
+    const m = await shop(t,1,{customer:true,respond:url=>{ if (url.pathname==='/api/me') throw Error('断网'); }});
+    assert.equal(m.source().url,'/api/events?scope=catalog');
+    m.context.navigator.onLine = false;
+    m.window.dispatchEvent(new Event('offline'));
+    m.data.respond = null;
+    m.context.navigator.onLine = true;
+    m.window.dispatchEvent(new Event('online'));
+    await settle();
+    await m.tick(3000);
+    assert.deepEqual(m.sources.filter(s=>!s.closed).map(s=>s.url),['/api/events?scope=storefront&expectedUserId=17']);
+});
+
+test('访客与管理员只收公开目录',async t => {
+    for (const account of [null,{userId:19,roleCode:'admin'}]) {
+        const m = await shop(t,1,{respond:url=>url.pathname==='/api/me' &&
+            (account ? json(account) : json({},401))});
+        assert.deepEqual(m.sources.map(s=>s.url),['/api/events?scope=catalog']);
+        assert.equal(m.paths('/api/me/cart').length,0);
+    }
+});
 
 test('旧版分页接口未返回分类时单独补读导航，不丢列表变化',async t => {
     const m = await shop(t,25);
@@ -380,6 +523,7 @@ test('离开页面时取消慢查询，返回后按原条件和页码重读，�
     m.data.respond=null;
     m.data.items.pop();
     m.window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+    await settle();
     m.source().onopen();
     release();
     await settle();
@@ -453,6 +597,7 @@ test('目录慢响应跨过整次加购时不回写旧库存，并补读事件�
         }
     };
     await m.change();
+    assert.equal(m.pages().length,2);
     await m.results.querySelector('.add').click();
     release();
     await settle();
@@ -493,6 +638,7 @@ test('翻页途中离开，返回时重读目标页，迟到的旧响应不再�
     m.data.respond=null;
     m.data.items.push(products(26)[25]);
     m.window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+    await settle();
     m.source().onopen();
     await m.tick();
     release();
