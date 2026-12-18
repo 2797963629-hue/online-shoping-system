@@ -97,7 +97,7 @@ test('登录首页只握手一次，目录与购物车、未读消息同帧时�
     assert.equal(m.paths('/api/me/conversations/unread').length,unread+1);
     assert.equal(m.results.querySelector('.add').disabled,true);
     m.source().change('catalog');
-    await m.tick(1399);
+    await m.tick(239);
     assert.equal(m.pages().length,1);
     await m.tick(1);
     assert.equal(m.pages().length,2);
@@ -122,7 +122,7 @@ test('慢目录请求不阻塞私有变更，期间的多次广播保留末次�
     m.data.respond = url => url.pathname === '/products/page' &&
         new Promise(resolve => { release=()=>resolve(productApi(products(1),url)); });
     m.source().change('catalog');
-    await m.tick(1520);
+    await m.tick(360);
     assert.equal(m.pages().length,2);
     m.data.cart = [{productId:1,quantity:4,stockQty:4}];
     m.source().change('cart','catalog');
@@ -133,7 +133,7 @@ test('慢目录请求不阻塞私有变更，期间的多次广播保留末次�
     m.data.items[0].productName = '尾次变更';
     release();
     await settle();
-    await m.tick(1519);
+    await m.tick(359);
     assert.equal(m.pages().length,2);
     await m.tick(1);
     assert.equal(m.pages().length,3);
@@ -245,7 +245,7 @@ test('同账号两个标签各一条连接，隐藏与断网互不影响，恢�
     assert.equal(left.source(),undefined);
     assert.equal(left.timers.size,0);
     right.source().change('catalog');
-    await right.tick(1520);
+    await right.tick(360);
     assert.equal(right.pages().length,2);
     assert.equal(left.pages().length,1);
     right.context.navigator.onLine = false;
@@ -364,7 +364,7 @@ test('目录广播等待期间手动翻页无需等待，补读当前页并更�
     await m.results.querySelector('.quick-view').click();
     m.data.items.pop();
     m.source().change();
-    await m.tick(1519);
+    await m.tick(359);
     assert.equal(m.pages().length,2);
     await m.tick(1);
     assert.deepEqual(m.pages().map(p=>p.page),['1','2','2','1']);

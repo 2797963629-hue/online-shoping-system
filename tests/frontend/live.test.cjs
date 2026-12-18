@@ -143,9 +143,9 @@ test('公开目录分散回读，首条决定截止时间，连续广播不能�
     sources[0].onopen();
     await tick(120);
     assert.deepEqual(calls,[['*']]);
-    for (let i=0;i<15;i++) {
+    for (let i=0;i<17;i++) {
         sources[0].change('catalog');
-        await tick(100);
+        await tick(20);
     }
     assert.equal(calls.length,1);
     await tick(20);
@@ -176,7 +176,7 @@ test('公开目录慢读取时按批补读尾次事件，保留独立的失败�
     assert.equal(calls.length,1);
     release();
     await new Promise(setImmediate);
-    await tick(2918);
+    await tick(598);
     assert.equal(calls.length,1);
     await tick(1);
     assert.equal(calls.length,2);
@@ -192,7 +192,7 @@ test('公共目录故障时连接与校准分散，后台不发送，恢复前�
     let count = 0;
     const sub = gogo.live('catalog',() => ++count);
     sources[0].onopen();
-    await tick(96519);
+    await tick(95359);
     assert.equal(count,1);
     await tick(1);
     assert.equal(count,2);
@@ -236,12 +236,12 @@ test('私有交易通知不受公开目录错峰影响',async () => {
     }
 });
 
-test('模拟一万次目录订阅接收同一广播，100 毫秒窗口内的回读定时器分散',async () => {
+test('模拟一万次目录订阅接收同一广播，20 毫秒窗口内的回读定时器分散',async () => {
     // 逐次创建并释放订阅，只度量调度延时，不建立真实连接或模拟服务器容量。
     let seed = 72;
     const random = () => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 2**32;
     const {gogo,sources,tick,timers} = browser(true,random);
-    const bins = Array(28).fill(0);
+    const bins = Array(24).fill(0);
     for (let i=1;i<=10000;i++) {
         const sub = gogo.live('catalog',() => {});
         const source = sources.pop();
@@ -249,10 +249,10 @@ test('模拟一万次目录订阅接收同一广播，100 毫秒窗口内的回�
         await tick(120);
         source.change('catalog');
         const delay = Math.min(...[...timers.values()].map(task=>task.at))-i*120;
-        assert.ok(delay>=120 && delay<2920);
-        bins[Math.floor((delay-120)/100)]++;
+        assert.ok(delay>=120 && delay<600);
+        bins[Math.floor((delay-120)/20)]++;
         sub.stop();
     }
     assert.equal(timers.size,0);
-    assert.ok(Math.min(...bins)>200 && Math.max(...bins)<500,bins.join(','));
+    assert.ok(Math.min(...bins)>300 && Math.max(...bins)<550,bins.join(','));
 });

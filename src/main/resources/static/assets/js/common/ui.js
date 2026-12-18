@@ -12,7 +12,7 @@ const Gogo = (() => {
         svg.setAttribute('class','icon');
         svg.setAttribute('aria-hidden','true');
         const use = document.createElementNS(ns, 'use');
-        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612180901#' + name);
+        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612180902#' + name);
         svg.append(use);
         return svg;
     }
@@ -95,7 +95,7 @@ const Gogo = (() => {
         // 仅主动操作、首屏及私有通知可以提前已有的后台回读。
         function schedule(retrying = false) {
             if (!active() || running || timer || !changes.size) return;
-            const delay = retrying ? 2000 + (catalog ? jitter(2000) : 0) : 120 + (catalog && !urgent ? jitter(2800) : 0);
+            const delay = retrying ? 2000 + (catalog ? jitter(2000) : 0) : 120 + (catalog && !urgent ? jitter(480) : 0);
             timer = setTimeout(flush, delay);
         }
         function enqueue(topics = ['*'], immediate = !catalog) {
@@ -314,7 +314,7 @@ const Gogo = (() => {
     }
     for (const brand of document.querySelectorAll('.brand')) {
         brand.setAttribute('aria-label','购go，返回商城');
-        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612180901" alt=""><span>购</span><i>go</i>';
+        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612180902" alt=""><span>购</span><i>go</i>';
     }
     for (const place of document.querySelectorAll('[data-icon]')) place.prepend(icon(place.dataset.icon));
     return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,storeAccount,unread};

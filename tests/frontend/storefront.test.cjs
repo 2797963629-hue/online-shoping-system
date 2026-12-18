@@ -58,7 +58,7 @@ test('购物车使用单条组合订阅，公开库存错峰回读，私有数�
     const m = await transaction(t,'/cart.html');
     m.data.item.stockQty=6;
     m.source().change('catalog');
-    await m.tick(1519);
+    await m.tick(359);
     assert.match(m.get('items').textContent,/库存 8/);
     await m.tick(1);
     assert.match(m.get('items').textContent,/库存 6/);
@@ -85,7 +85,7 @@ test('慢库存回包不能覆盖购物车已经收到的数量变更',async t =
     let release;
     m.data.respond = path=>path==='/api/me/cart' && new Promise(resolve=>{ release=()=>resolve(json([old])); });
     m.source().change('catalog');
-    await m.tick(1520);
+    await m.tick(360);
     m.data.respond=null;
     m.data.item.quantity=3;
     m.source().change('cart');
@@ -102,7 +102,7 @@ test('输入期间校验得到与当前相同的快照，退出输入后也拒�
     m.data.respond = path=>path==='/api/me/cart' &&
         new Promise(resolve=>{ release=()=>resolve(json([{...m.data.item,quantity:1}])); });
     m.source().change('catalog');
-    await m.tick(1520);
+    await m.tick(360);
     m.get('items').querySelector('.step').querySelector('input').focus();
     m.data.respond=null;
     m.source().change('cart');
@@ -137,7 +137,7 @@ test('结算页已经核对的新库存不会被迟到的较早响应覆盖',asy
     let release;
     m.data.respond=path=>path==='/api/me/cart' && new Promise(resolve=>{ release=()=>resolve(json([m.data.item])); });
     m.source().change('catalog');
-    await m.tick(1520);
+    await m.tick(360);
     m.data.respond=path=>path==='/api/me/cart' && json([{...m.data.item,quantity:3}]);
     m.source().change('cart');
     await m.tick();
@@ -181,7 +181,7 @@ test('待确认购物车保留恢复入口，忽略库存重绘，登出后删�
     assert.equal(m.get('message').querySelector('a').href,'/checkout.html?cart=pending');
     const before = m.calls.length;
     m.source().change('catalog');
-    await m.tick(1520);
+    await m.tick(360);
     assert.equal(m.calls.length,before);
     m.data.respond=path=>path==='/api/me/cart' && json({},401);
     m.source().onerror();
@@ -255,7 +255,7 @@ test('结算单流发现库存不足会阻止提交，付款回执继续收订�
     const m = await transaction(t,'/checkout.html?cart=5');
     m.data.item.stockQty=1;
     m.source().change('catalog');
-    await m.tick(1520);
+    await m.tick(360);
     assert.equal(m.get('submit').disabled,true);
     m.data.item.stockQty=8;
     m.source().change('cart');
