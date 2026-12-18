@@ -26,10 +26,13 @@ python tests/run_tests.py --port 8081
 | `merchant_page` | 游标参数与店铺隔离、跨页多明细、翻页插入新订单、精查及可发货筛选 |
 | `batch_checkout` | 100 种商品逆序并发、重试、保留未选行、释放库存及提交后通知 |
 | `catalog_page` | 公开分类、可见性、筛选排序、0/1/24/25 件边界、跨页无重复遗漏、参数校验及旧接口兼容 |
+| `cache_access` | 管理员专属的商品缓存指标、字段及响应缓存策略 |
+| `storefront` | 店铺公开资料、店内分页、商品详情、可见性和隔离 |
+| `merchant_products` | 商家商品分页、状态、编号搜索、描述与规格、平台监管 |
 
 在仓库根目录执行 `mvn -B verify` 和 `node --test tests/frontend/*.test.cjs`。Java 21 测试覆盖游标精度、结算金额、幂等和写入行数。Node.js 24 测试覆盖实时事件合并、断线恢复、翻页与草稿、登录回跳和资源版本。两者均不依赖运行中的服务。
 
-单独验证售后、抢购、事件、双客服或额外等待 15 分钟核对自然超时可运行以下命令。双客服测试要求已完成 [13 号迁移](../database/migrations/13_conversations.sql) 或使用最新整库脚本初始化。
+单独验证售后、抢购、事件、双客服或额外等待 15 分钟核对自然超时可运行以下命令。使用新版应用时，测试库须按[数据库说明](../database/README.md)升级至 14 或使用最新整库脚本初始化。
 
 ```powershell
 python tests/run_tests.py --port 8081 --suite returns
@@ -39,7 +42,7 @@ python tests/run_tests.py --port 8081 --suite conversations
 python tests/run_tests.py --port 8081 --suite fulfillment --wait-expiry
 ```
 
-默认依次执行 14 组，遇到失败即退出，默认不等待自然超时。单测商城可用 `--suite catalog_page`。
+默认依次执行 17 组，遇到失败即退出，默认不等待自然超时。单测商城可用 `--suite catalog_page`。
 
 ## 付款与超时争锁
 
@@ -63,7 +66,7 @@ python tests/verify_database.py --compose --fault-test 18088 --isolated-test-db 
 
 - `--fault-test` 创建已批准的两件商品直接退款，在同一连接的事务内同步减库存、删除回补流水，核对前、故障中、回滚后三次结果。随时可中止未提交的交易。若本机有完整 Git 历史，可加 `--compare-old` 并列运行 `161bee5` 的旧脚本。
 - `--fail-reservation` 在测试库额外创建仅匹配本次商品的触发器，令最后一条预占失败。脚本在 `finally` 移除触发器，验证重试。此项需要 DDL 权限，服务日志中会出现一笔预期的 HTTP 500。若进程被强制终止，丢弃该测试卷再重新初始化。
-- 正常核验要求结构为 23 / 3 / 3、14 项计数全零、逐单核验空集。故障中应只命中指定商品。任何不符均返回非零退出码。
+- 正常核验要求结构为 23 / 3 / 3、两项详情字段齐备、14 项计数全零、逐单核验空集。故障中应只命中指定商品。任何不符均返回非零退出码。
 - 本机独立 MySQL 使用 `--client-config C:\临时目录\client.cnf` 替换 `--compose`。文件在仓库外，包含 `[client]` 段的 `user`、`password` 和 `port`，客户端强制连接 127.0.0.1。若 mysql 不在 PATH 中，再加 `--mysql` 指定可执行文件。
 
 ## 独立性能复测
@@ -99,7 +102,7 @@ python -B tests/verify_database.py --client-config C:\临时目录\client.cnf
 - `--burst --combined` 在上述广播后每个访客按约 0.12–2.92 秒的分散时机，用一次请求同时获取分页数据和全站可见分类。去掉 `--combined` 可对照原有两次请求的峰值。额外校验回读成功率和 P99。峰值为按测量起点对齐的单秒完成量，不代表持续吞吐量。
 - `--customers` 逐批调用真实注册接口准备独立会话和收货地址，不更改密码哈希强度。准备计时单列。每个会话每 10 秒发送一次请求，共 6 次，校验身份和购物车。每 20 人中 4 人加购并回查、1 人直接下单并模拟付款。按本批独有商品核对买家、付款、预占、库存和购物车。默认不启用 SSE。加 `--streams` 时，每个登录会话额外订阅一条私有连接。验证握手、心跳、每个会话应收到的购物车和订单事件数，并统计缺失、多收和断开。该场景未叠加公开目录订阅。包含写入的步骤有先后依赖。人数须为 20 的倍数且 `--rps` 等于人数的十分之一。
 - 读请求成功率目标至少 99.9%，返回内容错误为 0。混合场景要求零失败并通过数据库对账。两类场景均要求整体 P95 不超过 300 ms、P99 不超过 1 s。脚本不下载页面图片或执行浏览器渲染，不覆盖 TLS、公网、外部支付、跨节点一致性与长时间运行。
-- 复测 7.1 时，保留本版测试脚本，切换到 `07858f3` 构建的应用，省略 `--spring.profiles.active=capacity`。对照当前版本直查时加 `--shop.catalog.cache-enabled=false`。相同数据和请求组合下交替复测，记录堆上限、预热、延迟、错误、数据库检查行数及机器负载。不要在资源紧张的机器上强行建立超出基线能力的连接。
+- 复测 7.1 时，保留本版测试脚本，切换到 `07858f3` 构建的应用，省略 `--spring.profiles.active=capacity`。对照当前版本直查时加 `--shop.catalog.cache-mode=off`。相同数据和请求组合下交替复测，记录堆上限、预热、延迟、错误、数据库检查行数及机器负载。不要在资源紧张的机器上强行建立超出基线能力的连接。
 
 ### 7.3 登录商城与关单积压
 
@@ -115,7 +118,7 @@ python -B tests/performance/capacity.py @options --customers --streams --storefr
 
 **登录商城**　先注册独立账号，每人以自己的 Cookie 和预期顾客编号打开一条组合 SSE。握手后按上节登录模型发送六轮基础请求。第 2 秒测试商家给关键词范围内的指定商品补货，要求每个订阅者在下单阶段前收到通知并完成回读。商品库存从 1 变成 2，不改变排序。交易商品单独核账。
 
-每次库存预占还会引发目录通知。按首页的 120–2,919 ms 错峰调度合并通知，回读时同时核对分页、分类和商品顺序。每人还须成功处理下单阶段的目录变化。记录目录事件数、合并回查次数及尾批。以计划发出时刻为起点，基础与额外回读分别要求 P95 ≤ 300 ms、P99 ≤ 1 s。定时等待单独看待，计时包括压测端排队。所有请求须成功，心跳齐全，零断开，私有主题数及数据库对账一致。身份隔离另由 HTTP 多会话测试验证。模拟的是协议和首页的目录刷新，不含所有页面的私有附加请求、渲染和图片传输。
+每次库存预占还会引发目录通知。旧版按 120–2,919 ms、候选按 120–599 ms 错峰调度合并通知，回读时同时核对分页、分类和商品顺序。每人还须成功处理下单阶段的目录变化。记录目录事件数、合并回查次数及尾批。以计划发出时刻为起点，基础与额外回读分别要求 P95 ≤ 300 ms、P99 ≤ 1 s。定时等待单独看待，计时包括压测端排队。所有请求须成功，心跳齐全，零断开，私有主题数及数据库对账一致。身份隔离另由 HTTP 多会话测试验证。模拟的是协议和首页的目录刷新，不含所有页面的私有附加请求、渲染和图片传输。
 
 **如何读结果**　`overall.count` 是成功完成的基础请求数，`catalog.batches` 是计划回读批数，`refresh.count` 是成功回读数。两类请求共享 192 个 HTTP 连接和 384 个在途名额。超过名额的 `*-dropped` 表示发出前漏掉的请求，验收失败。技术错误、校验失败和验收项均可计入 `errors`。检查最后的 `reconciliation` 及退出码，对应数组依次列出有付款与预占匹配的买家数、付款组数、预占记录数、剩余库存、购物车行数。目录 SQL 统计限于脚本匹配的公开商品视图查询。复测失败批次请换独立库，避免遗留未付订单在下一次测量中到期。
 
@@ -165,6 +168,35 @@ python -B tests/performance/operations_probe.py @options --mode watch --seconds 
 - 每分钟及全程分别核对基础请求和回查的 P95、P99（毫秒），沿用 7.3 门槛。按计划发起时间分桶，超出窗口的尾批计入最后一分钟。另查心跳、通知、断开数、逐笔订单摘要、预占、剩余库存及购物车。需同时检查驱动结果、`reconciliation.passed` 和命令退出码。
 - `push` 从驱动发出补货信号计至收到通知，`restockToRead` 计至各会话首次完成目录回读，`restockToStock` 只取该次回读页面实际包含补货商品并核实库存已更新的子集。这三项从信号发出开始，包含商家请求和相应排队时间。后两项还包括客户端错峰等待，均不含浏览器绘制。
 - CI 自动运行离线用例、权限、交易、到期竞争及回滚。万人实测、持锁和重启需专用环境，CI 绿色仅表示自动回归通过。
+
+### 第九轮 缓存与回查
+
+使用已升级到 14 的隔离 MySQL 8.4 实例。只在本机、非 8080 / 3306、可丢弃的数据上运行以下命令。`$options` 沿用 7.2 的 `--port`、`--client-config`、`--isolated-test-db`，MySQL 客户端配置在 `[client]` 段写明独立端口。将 mysql 加入 PATH 或用 `--mysql` 指定。应用与命令指向同一份隔离库。禁止在真实库上运行。不要同时操作同一实例，付款与关单竞争会检查全站目录有没有提前通知。
+
+1. 按[启动说明](../README.md#可选的-redis-商品缓存)每次只启动一个应用。分别指定 `off`、`local`、`redis` 和 `tiered`，常规容量用 256 / 1,024。再对 local 和 tiered 各重启一次，设 64 / 256。以下为两条示例，模式和容量必须与对应的应用一致。
+
+```powershell
+python -B tests/performance/cache_matrix.py @options --expect-mode local
+python -B tests/performance/cache_matrix.py @options --expect-mode tiered --page-limit 64 --detail-limit 256
+```
+
+每种模式均用 1,000 件可见商品、8 个线程、128 个分页条件、640 个商品详情和分类，连续三轮各 2,112 次请求，轮间等待 2.1 秒。冷启动也计入。先核对 `responses_ok` 和 `valid_run`，再比较相同负载下 `cache.dbLoads`、`db_queries`、`rows_examined` 和分位数。一次回源可执行多条 SQL。缓存直接命中比例按 (L1 命中 + L2 命中) / 请求总数计算，并发合并单列。Redis 错误或零命中的 Redis 样本不得作为健康配置比较。脚本会清理自建商品，强制中断后请重建测试库。
+
+2. 启动 tiered 与专属 Redis，运行以下命令。看到 `stop_requested` 后只停止测试 Redis，看到 `start_requested` 再用相同配置启动。程序不会管理服务。断线期间创建一笔 2.50 元模拟付款，保留验收记录，余量 1。`detected_ms` 和 `recovered_ms` 包括人工停启及轮询等待，不能当作单次请求耗时。
+
+```powershell
+python -B tests/performance/cache_fault.py @options --timeout 150
+python -B tests/integration/test_cache_access.py --port 18121 --expect online
+```
+
+3. 按第八轮组合负载准备新的独立库。对照时每次重建，旧节奏显式传 `--stagger legacy`，候选为 `--stagger candidate`。每轮单独监控内存，保留 320 MiB 保护线。将 180 改为 900 可做 15 分钟扩展测试，每分钟需独立达标。
+
+```powershell
+python -B tests/performance/capacity.py @options --customers --streams --storefront --seconds 180 --stagger legacy
+python -B tests/performance/capacity.py @options --customers --streams --storefront --seconds 180 --stagger candidate
+```
+
+`pushToStart` 从接收通知计至 Node HTTP 请求完成写出，含客户端错峰和排队。`startToRead` 计至首次回查响应完成。`refreshPeak1s` 按实际写出时刻统计滑动一秒内所有、首轮及后续回查峰值，各自峰值出现时间可能不同。分段 P99 不能相加得到全程 P99。热品抢购和其他写入应串行；采样前后在独立库对照 MySQL `events_statements_summary_by_digest` 的执行时间与锁等待增量，避免把全局计数误作单个请求用时。
 
 ### 7.1 商品查询、交替结算与库存竞争
 

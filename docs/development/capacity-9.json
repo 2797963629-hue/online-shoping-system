@@ -1,0 +1,1684 @@
+{
+  "round": 9,
+  "date": "2026-12-18",
+  "baseline": "31a98cb",
+  "application": "17912f9",
+  "plan": "fb033ad",
+  "environment": {
+    "deployment": "loopback, 1 process, Java 21, MySQL 8.4, Windows, Redis 8.12.2 (Windows port); CI Redis 7.4",
+    "jvm": {
+      "profile": "capacity",
+      "gc": "G1",
+      "xmsMiB": 64,
+      "activeProcessorCount": 6,
+      "loadXmxMiB": 1152,
+      "otherXmxMiB": 640
+    },
+    "redis": {
+      "maxmemoryMiB": 64,
+      "policy": "allkeys-lru",
+      "ttlSeconds": 15,
+      "persistence": false
+    },
+    "driver": {
+      "plan": "10000 independent sessions and SSE, 6 base operations per minute each",
+      "rps": 1000,
+      "httpSockets": 192,
+      "inFlightLimit": 384,
+      "stopAvailableMiB": 320,
+      "nodeOldSpaceMiB": 320,
+      "nodeSemiSpaceMiB": 8
+    },
+    "notes": [
+      "Each sample uses an isolated database. Counter windows can overlap. No public network, cluster, real payment or browser rendering in load tests.",
+      "Only matching public catalog SQL is counted. Cache dbLoads are logical loads, not statement counts. Times in ms unless noted.",
+      "Peak working sets are sampled, not allocation counters. Matrix memory is an end snapshot. Setup windows overlapped with light tests on a separate DB, timed load windows did not."
+    ]
+  },
+  "matrixNotes": {
+    "schedule": [
+      "off",
+      "local",
+      "redis",
+      "localS",
+      "tieredS",
+      "tiered"
+    ],
+    "workers": 8,
+    "requestsPerMode": 6336,
+    "visibleProducts": 1000,
+    "keys": "128 pages + 640 details + category list",
+    "smallSuffix": "S: 64 pages and 256 details vs 256 and 1024. Initial L1 TTL 1.5-2s. Cold JVM, separate Redis namespace per run, same MySQL, 3 rounds 2.1s apart. One run per mode.",
+    "cautions": "Initial misses and pauses count. Redis memory in bytes includes server overhead and possibly unexpired old keys. No claim of significant differences between similar timings."
+  },
+  "matrix": {
+    "off": {
+      "workers": 8,
+      "rounds": [
+        {
+          "active_s": 1.789,
+          "cache": {
+            "l1Hits": 0,
+            "l1Misses": 0,
+            "l1Evictions": 0,
+            "l1Coalesced": 0,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 2112,
+            "invalidations": 0,
+            "mode": "off",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 0
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.742,
+          "p95_ms": 23.723,
+          "p99_ms": 25.649
+        },
+        {
+          "active_s": 1.551,
+          "cache": {
+            "l1Hits": 0,
+            "l1Misses": 0,
+            "l1Evictions": 0,
+            "l1Coalesced": 0,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 2112,
+            "invalidations": 0,
+            "mode": "off",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 0
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.18,
+          "p95_ms": 21.192,
+          "p99_ms": 22.272
+        },
+        {
+          "active_s": 1.498,
+          "cache": {
+            "l1Hits": 0,
+            "l1Misses": 0,
+            "l1Evictions": 0,
+            "l1Coalesced": 0,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 2112,
+            "invalidations": 0,
+            "mode": "off",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 0
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.114,
+          "p95_ms": 20.801,
+          "p99_ms": 21.805
+        }
+      ],
+      "idle_between_rounds_s": 2.1,
+      "active_s": 4.838,
+      "wall_including_wait_s": 9.12,
+      "groups": {
+        "hot": {
+          "n": 1548,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 16.183,
+          "p95_ms": 23.291,
+          "p99_ms": 25.298
+        },
+        "medium": {
+          "n": 4596,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.24,
+          "p95_ms": 21.541,
+          "p99_ms": 24.024
+        },
+        "categories": {
+          "n": 192,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.506,
+          "p95_ms": 2.321,
+          "p99_ms": 4.57
+        }
+      },
+      "cache": {
+        "l1Hits": 0,
+        "l1Misses": 0,
+        "l1Evictions": 0,
+        "l1Coalesced": 0,
+        "l2Hits": 0,
+        "l2Misses": 0,
+        "l2Errors": 0,
+        "dbLoads": 6336,
+        "invalidations": 0,
+        "mode": "off",
+        "pageLimit": 256,
+        "detailLimit": 1024,
+        "l1Entries": 0
+      },
+      "n": 6336,
+      "passed": true,
+      "correct_pct": 100.0,
+      "wrong": 0,
+      "error": 0,
+      "p50_ms": 1.312,
+      "p95_ms": 22.124,
+      "p99_ms": 24.529,
+      "db_queries": 7869,
+      "rows_examined": 7872348,
+      "db_ms": 25003.67,
+      "responses_ok": true,
+      "valid_run": true,
+      "after": {
+        "jvmWorkingSetMiB": 277,
+        "used_memory": 799735,
+        "used_memory_rss": 781425,
+        "used_memory_peak": 800023
+      }
+    },
+    "local": {
+      "workers": 8,
+      "rounds": [
+        {
+          "active_s": 0.868,
+          "cache": {
+            "l1Hits": 1341,
+            "l1Misses": 769,
+            "l1Evictions": 0,
+            "l1Coalesced": 2,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 769,
+            "invalidations": 0,
+            "mode": "local",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 769
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.892,
+          "p95_ms": 21.202,
+          "p99_ms": 23.644
+        },
+        {
+          "active_s": 0.806,
+          "cache": {
+            "l1Hits": 1339,
+            "l1Misses": 769,
+            "l1Evictions": 0,
+            "l1Coalesced": 4,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 769,
+            "invalidations": 0,
+            "mode": "local",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 769
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.609,
+          "p95_ms": 20.205,
+          "p99_ms": 24.184
+        },
+        {
+          "active_s": 0.739,
+          "cache": {
+            "l1Hits": 1338,
+            "l1Misses": 769,
+            "l1Evictions": 0,
+            "l1Coalesced": 5,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 769,
+            "invalidations": 0,
+            "mode": "local",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 769
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.336,
+          "p95_ms": 18.447,
+          "p99_ms": 22.957
+        }
+      ],
+      "idle_between_rounds_s": 2.1,
+      "active_s": 2.413,
+      "wall_including_wait_s": 6.646,
+      "groups": {
+        "hot": {
+          "n": 1548,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.228,
+          "p95_ms": 2.992,
+          "p99_ms": 4.261
+        },
+        "medium": {
+          "n": 4596,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.734,
+          "p95_ms": 20.884,
+          "p99_ms": 24.755
+        },
+        "categories": {
+          "n": 192,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.032,
+          "p95_ms": 2.698,
+          "p99_ms": 3.367
+        }
+      },
+      "cache": {
+        "l1Hits": 4018,
+        "l1Misses": 2307,
+        "l1Evictions": 0,
+        "l1Coalesced": 11,
+        "l2Hits": 0,
+        "l2Misses": 0,
+        "l2Errors": 0,
+        "dbLoads": 2307,
+        "invalidations": 0,
+        "mode": "local",
+        "pageLimit": 256,
+        "detailLimit": 1024,
+        "l1Entries": 769
+      },
+      "n": 6336,
+      "passed": true,
+      "correct_pct": 100.0,
+      "wrong": 0,
+      "error": 0,
+      "p50_ms": 1.601,
+      "p95_ms": 19.617,
+      "p99_ms": 23.682,
+      "db_queries": 2690,
+      "rows_examined": 1625923,
+      "db_ms": 6787.2,
+      "responses_ok": true,
+      "valid_run": true,
+      "after": {
+        "jvmWorkingSetMiB": 265,
+        "used_memory": 799735,
+        "used_memory_rss": 781425,
+        "used_memory_peak": 800023
+      }
+    },
+    "redis": {
+      "workers": 8,
+      "rounds": [
+        {
+          "active_s": 1.01,
+          "cache": {
+            "l1Hits": 0,
+            "l1Misses": 0,
+            "l1Evictions": 0,
+            "l1Coalesced": 6,
+            "l2Hits": 1337,
+            "l2Misses": 769,
+            "l2Errors": 0,
+            "dbLoads": 769,
+            "invalidations": 0,
+            "mode": "redis",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 0
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 2.407,
+          "p95_ms": 24.2,
+          "p99_ms": 26.709
+        },
+        {
+          "active_s": 0.558,
+          "cache": {
+            "l1Hits": 0,
+            "l1Misses": 0,
+            "l1Evictions": 0,
+            "l1Coalesced": 7,
+            "l2Hits": 2105,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 0,
+            "invalidations": 0,
+            "mode": "redis",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 0
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.919,
+          "p95_ms": 3.335,
+          "p99_ms": 4.221
+        },
+        {
+          "active_s": 0.555,
+          "cache": {
+            "l1Hits": 0,
+            "l1Misses": 0,
+            "l1Evictions": 0,
+            "l1Coalesced": 8,
+            "l2Hits": 2104,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 0,
+            "invalidations": 0,
+            "mode": "redis",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 0
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.928,
+          "p95_ms": 3.435,
+          "p99_ms": 4.335
+        }
+      ],
+      "idle_between_rounds_s": 2.1,
+      "active_s": 2.123,
+      "wall_including_wait_s": 6.376,
+      "groups": {
+        "hot": {
+          "n": 1548,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.979,
+          "p95_ms": 3.423,
+          "p99_ms": 4.682
+        },
+        "medium": {
+          "n": 4596,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 2.062,
+          "p95_ms": 3.866,
+          "p99_ms": 25.68
+        },
+        "categories": {
+          "n": 192,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.692,
+          "p95_ms": 3.313,
+          "p99_ms": 5.186
+        }
+      },
+      "cache": {
+        "l1Hits": 0,
+        "l1Misses": 0,
+        "l1Evictions": 0,
+        "l1Coalesced": 21,
+        "l2Hits": 5546,
+        "l2Misses": 769,
+        "l2Errors": 0,
+        "dbLoads": 769,
+        "invalidations": 0,
+        "mode": "redis",
+        "pageLimit": 256,
+        "detailLimit": 1024,
+        "l1Entries": 0
+      },
+      "n": 6336,
+      "passed": true,
+      "correct_pct": 100.0,
+      "wrong": 0,
+      "error": 0,
+      "p50_ms": 2.027,
+      "p95_ms": 3.73,
+      "p99_ms": 25.287,
+      "db_queries": 897,
+      "rows_examined": 662213,
+      "db_ms": 2149.51,
+      "responses_ok": true,
+      "valid_run": true,
+      "after": {
+        "jvmWorkingSetMiB": 254,
+        "used_memory": 1919332,
+        "used_memory_rss": 1901014,
+        "used_memory_peak": 1930160
+      }
+    },
+    "localS": {
+      "workers": 8,
+      "rounds": [
+        {
+          "active_s": 1.161,
+          "cache": {
+            "l1Hits": 576,
+            "l1Misses": 1535,
+            "l1Evictions": 1214,
+            "l1Coalesced": 1,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 1535,
+            "invalidations": 0,
+            "mode": "local",
+            "pageLimit": 64,
+            "detailLimit": 256,
+            "l1Entries": 321
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.801,
+          "p95_ms": 23.672,
+          "p99_ms": 25.64
+        },
+        {
+          "active_s": 0.961,
+          "cache": {
+            "l1Hits": 572,
+            "l1Misses": 1535,
+            "l1Evictions": 1532,
+            "l1Coalesced": 5,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 1535,
+            "invalidations": 0,
+            "mode": "local",
+            "pageLimit": 64,
+            "detailLimit": 256,
+            "l1Entries": 321
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.234,
+          "p95_ms": 21.499,
+          "p99_ms": 22.802
+        },
+        {
+          "active_s": 0.911,
+          "cache": {
+            "l1Hits": 572,
+            "l1Misses": 1535,
+            "l1Evictions": 1532,
+            "l1Coalesced": 5,
+            "l2Hits": 0,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 1535,
+            "invalidations": 0,
+            "mode": "local",
+            "pageLimit": 64,
+            "detailLimit": 256,
+            "l1Entries": 321
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.123,
+          "p95_ms": 20.869,
+          "p99_ms": 21.911
+        }
+      ],
+      "idle_between_rounds_s": 2.1,
+      "active_s": 3.033,
+      "wall_including_wait_s": 7.295,
+      "groups": {
+        "hot": {
+          "n": 1548,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 0.84,
+          "p95_ms": 1.65,
+          "p99_ms": 4.389
+        },
+        "medium": {
+          "n": 4596,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.501,
+          "p95_ms": 22.361,
+          "p99_ms": 24.565
+        },
+        "categories": {
+          "n": 192,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 0.798,
+          "p95_ms": 1.438,
+          "p99_ms": 2.513
+        }
+      },
+      "cache": {
+        "l1Hits": 1720,
+        "l1Misses": 4605,
+        "l1Evictions": 4278,
+        "l1Coalesced": 11,
+        "l2Hits": 0,
+        "l2Misses": 0,
+        "l2Errors": 0,
+        "dbLoads": 4605,
+        "invalidations": 0,
+        "mode": "local",
+        "pageLimit": 64,
+        "detailLimit": 256,
+        "l1Entries": 321
+      },
+      "n": 6336,
+      "passed": true,
+      "correct_pct": 100.0,
+      "wrong": 0,
+      "error": 0,
+      "p50_ms": 1.305,
+      "p95_ms": 21.796,
+      "p99_ms": 24.34,
+      "db_queries": 5367,
+      "rows_examined": 3958020,
+      "db_ms": 12663.97,
+      "responses_ok": true,
+      "valid_run": true,
+      "after": {
+        "jvmWorkingSetMiB": 290,
+        "used_memory": 849407,
+        "used_memory_rss": 831097,
+        "used_memory_peak": 1930160
+      }
+    },
+    "tieredS": {
+      "workers": 8,
+      "rounds": [
+        {
+          "active_s": 0.967,
+          "cache": {
+            "l1Hits": 573,
+            "l1Misses": 1535,
+            "l1Evictions": 1214,
+            "l1Coalesced": 4,
+            "l2Hits": 766,
+            "l2Misses": 769,
+            "l2Errors": 0,
+            "dbLoads": 769,
+            "invalidations": 0,
+            "mode": "tiered",
+            "pageLimit": 64,
+            "detailLimit": 256,
+            "l1Entries": 321
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 2.258,
+          "p95_ms": 23.895,
+          "p99_ms": 26.399
+        },
+        {
+          "active_s": 0.497,
+          "cache": {
+            "l1Hits": 575,
+            "l1Misses": 1535,
+            "l1Evictions": 1532,
+            "l1Coalesced": 2,
+            "l2Hits": 1535,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 0,
+            "invalidations": 0,
+            "mode": "tiered",
+            "pageLimit": 64,
+            "detailLimit": 256,
+            "l1Entries": 321
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.743,
+          "p95_ms": 3.015,
+          "p99_ms": 3.707
+        },
+        {
+          "active_s": 0.467,
+          "cache": {
+            "l1Hits": 575,
+            "l1Misses": 1535,
+            "l1Evictions": 1532,
+            "l1Coalesced": 2,
+            "l2Hits": 1535,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 0,
+            "invalidations": 0,
+            "mode": "tiered",
+            "pageLimit": 64,
+            "detailLimit": 256,
+            "l1Entries": 321
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.605,
+          "p95_ms": 3.004,
+          "p99_ms": 3.689
+        }
+      ],
+      "idle_between_rounds_s": 2.1,
+      "active_s": 1.931,
+      "wall_including_wait_s": 6.214,
+      "groups": {
+        "hot": {
+          "n": 1548,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.483,
+          "p95_ms": 2.819,
+          "p99_ms": 3.608
+        },
+        "medium": {
+          "n": 4596,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.93,
+          "p95_ms": 3.766,
+          "p99_ms": 25.475
+        },
+        "categories": {
+          "n": 192,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.436,
+          "p95_ms": 2.887,
+          "p99_ms": 3.781
+        }
+      },
+      "cache": {
+        "l1Hits": 1723,
+        "l1Misses": 4605,
+        "l1Evictions": 4278,
+        "l1Coalesced": 8,
+        "l2Hits": 3836,
+        "l2Misses": 769,
+        "l2Errors": 0,
+        "dbLoads": 769,
+        "invalidations": 0,
+        "mode": "tiered",
+        "pageLimit": 64,
+        "detailLimit": 256,
+        "l1Entries": 321
+      },
+      "n": 6336,
+      "passed": true,
+      "correct_pct": 100.0,
+      "wrong": 0,
+      "error": 0,
+      "p50_ms": 1.794,
+      "p95_ms": 3.431,
+      "p99_ms": 25.134,
+      "db_queries": 897,
+      "rows_examined": 662214,
+      "db_ms": 2110.0,
+      "responses_ok": true,
+      "valid_run": true,
+      "after": {
+        "jvmWorkingSetMiB": 253,
+        "used_memory": 1907871,
+        "used_memory_rss": 1889553,
+        "used_memory_peak": 1930160
+      }
+    },
+    "tiered": {
+      "workers": 8,
+      "rounds": [
+        {
+          "active_s": 0.967,
+          "cache": {
+            "l1Hits": 1339,
+            "l1Misses": 769,
+            "l1Evictions": 0,
+            "l1Coalesced": 4,
+            "l2Hits": 0,
+            "l2Misses": 769,
+            "l2Errors": 0,
+            "dbLoads": 769,
+            "invalidations": 0,
+            "mode": "tiered",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 769
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 2.222,
+          "p95_ms": 24.278,
+          "p99_ms": 27.715
+        },
+        {
+          "active_s": 0.512,
+          "cache": {
+            "l1Hits": 1341,
+            "l1Misses": 769,
+            "l1Evictions": 0,
+            "l1Coalesced": 2,
+            "l2Hits": 769,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 0,
+            "invalidations": 0,
+            "mode": "tiered",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 769
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.694,
+          "p95_ms": 3.201,
+          "p99_ms": 3.878
+        },
+        {
+          "active_s": 0.458,
+          "cache": {
+            "l1Hits": 1341,
+            "l1Misses": 769,
+            "l1Evictions": 0,
+            "l1Coalesced": 2,
+            "l2Hits": 769,
+            "l2Misses": 0,
+            "l2Errors": 0,
+            "dbLoads": 0,
+            "invalidations": 0,
+            "mode": "tiered",
+            "pageLimit": 256,
+            "detailLimit": 1024,
+            "l1Entries": 769
+          },
+          "n": 2112,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.577,
+          "p95_ms": 2.964,
+          "p99_ms": 3.824
+        }
+      ],
+      "idle_between_rounds_s": 2.1,
+      "active_s": 1.937,
+      "wall_including_wait_s": 6.172,
+      "groups": {
+        "hot": {
+          "n": 1548,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.534,
+          "p95_ms": 2.962,
+          "p99_ms": 4.087
+        },
+        "medium": {
+          "n": 4596,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.858,
+          "p95_ms": 3.749,
+          "p99_ms": 25.898
+        },
+        "categories": {
+          "n": 192,
+          "passed": true,
+          "correct_pct": 100.0,
+          "wrong": 0,
+          "error": 0,
+          "p50_ms": 1.456,
+          "p95_ms": 2.989,
+          "p99_ms": 4.423
+        }
+      },
+      "cache": {
+        "l1Hits": 4021,
+        "l1Misses": 2307,
+        "l1Evictions": 0,
+        "l1Coalesced": 8,
+        "l2Hits": 1538,
+        "l2Misses": 769,
+        "l2Errors": 0,
+        "dbLoads": 769,
+        "invalidations": 0,
+        "mode": "tiered",
+        "pageLimit": 256,
+        "detailLimit": 1024,
+        "l1Entries": 769
+      },
+      "n": 6336,
+      "passed": true,
+      "correct_pct": 100.0,
+      "wrong": 0,
+      "error": 0,
+      "p50_ms": 1.754,
+      "p95_ms": 3.535,
+      "p99_ms": 25.561,
+      "db_queries": 897,
+      "rows_examined": 662214,
+      "db_ms": 2186.54,
+      "responses_ok": true,
+      "valid_run": true,
+      "after": {
+        "jvmWorkingSetMiB": 250,
+        "used_memory": 1889007,
+        "used_memory_rss": 1870689,
+        "used_memory_peak": 1930160
+      }
+    }
+  },
+  "fault": {
+    "observations": [
+      {
+        "phase": "stop_requested",
+        "mode": "tiered",
+        "pageLimit": 256,
+        "detailLimit": 1024,
+        "l1Hits": 4026,
+        "l1Misses": 2338,
+        "l1Evictions": 0,
+        "l1Coalesced": 8,
+        "l1Entries": 4,
+        "l2Hits": 1542,
+        "l2Misses": 796,
+        "l2Errors": 0,
+        "dbLoads": 796,
+        "invalidations": 8
+      },
+      {
+        "phase": "start_requested",
+        "mode": "tiered",
+        "pageLimit": 256,
+        "detailLimit": 1024,
+        "l1Hits": 4032,
+        "l1Misses": 2356,
+        "l1Evictions": 0,
+        "l1Coalesced": 8,
+        "l1Entries": 4,
+        "l2Hits": 1550,
+        "l2Misses": 796,
+        "l2Errors": 1,
+        "dbLoads": 806,
+        "invalidations": 10
+      },
+      {
+        "phase": "complete",
+        "passed": true,
+        "l1_hits": 4,
+        "l2_hits": 4,
+        "detected_ms": 6781,
+        "new_errors": 1,
+        "fallback_loads": 4,
+        "recovered_ms": 4500,
+        "recovered_hits": 4,
+        "metrics": {
+          "mode": "tiered",
+          "pageLimit": 256,
+          "detailLimit": 1024,
+          "l1Hits": 4032,
+          "l1Misses": 2364,
+          "l1Evictions": 0,
+          "l1Coalesced": 8,
+          "l1Entries": 4,
+          "l2Hits": 1554,
+          "l2Misses": 800,
+          "l2Errors": 1,
+          "dbLoads": 810,
+          "invalidations": 10
+        },
+        "paid": 1,
+        "remaining": 1
+      }
+    ],
+    "timing": "Includes stop/start and polling, not individual HTTP latency.",
+    "paidAmount": "2.50",
+    "verifiedAfterRollback": true
+  },
+  "hotspot": {
+    "sample": {
+      "phase": "complete",
+      "passed": true,
+      "users": 300,
+      "stock": 30,
+      "prepare_ms": 13137.87,
+      "sent": 300,
+      "counts": {
+        "success": 30,
+        "sold_out": 270,
+        "conflict": 0,
+        "timeout": 0,
+        "error": 0
+      },
+      "send_span_ms": 38.806,
+      "send_p50_ms": 8.509,
+      "send_p95_ms": 29.658,
+      "send_p99_ms": 37.497,
+      "p95_ms": 411.301,
+      "p99_ms": 438.722,
+      "row_lock_waits": 194,
+      "row_lock_ms": 1303,
+      "reserved": {
+        "orders": 30,
+        "reserves": 30,
+        "remaining": 0,
+        "payments": 0,
+        "paid_amount": 0,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      },
+      "payment_counts": {
+        "success": 30,
+        "timeout": 0,
+        "error": 0
+      },
+      "final": {
+        "orders": 30,
+        "reserves": 30,
+        "remaining": 0,
+        "payments": 30,
+        "paid_amount": 75.0,
+        "unique": true,
+        "orders_match": true,
+        "ledger_match": true,
+        "inventory_match": true,
+        "passed": true
+      }
+    },
+    "productSelectForUpdate": {
+      "executions": 300,
+      "rowsExamined": 300,
+      "statementMs": 1364.48,
+      "lockMs": 1302.75
+    },
+    "caveat": "Registration for the separate mixed load overlapped. Do not compare absolute latency to another host. SQL timers and global row-lock waits have separate scopes."
+  },
+  "mixed": {
+    "previous": {
+      "app": "31a98cb",
+      "load": {
+        "accounts": 10000,
+        "planned": 180000,
+        "peak": 384,
+        "overall": {
+          "count": 179988,
+          "p50": 5.04,
+          "p95": 16.35,
+          "p99": 24.25
+        },
+        "errors": 57,
+        "failures": {
+          "refresh-dropped": 43,
+          "page-dropped": 6,
+          "detail-dropped": 6,
+          "minute-2-target": 1
+        },
+        "confirmed": 1500,
+        "minutes": [
+          {
+            "minute": 1,
+            "base": {
+              "count": 60000,
+              "p50": 4.71,
+              "p95": 15.94,
+              "p99": 21.92
+            },
+            "refresh": {
+              "count": 120780,
+              "p50": 4.5,
+              "p95": 16.1,
+              "p99": 20.82
+            },
+            "batches": 120780,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true
+          },
+          {
+            "minute": 2,
+            "base": {
+              "count": 59988,
+              "p50": 5.18,
+              "p95": 16.47,
+              "p99": 28.09
+            },
+            "refresh": {
+              "count": 110739,
+              "p50": 4.75,
+              "p95": 16.9,
+              "p99": 34.34
+            },
+            "batches": 110782,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": false
+          },
+          {
+            "minute": 3,
+            "base": {
+              "count": 60000,
+              "p50": 5.26,
+              "p95": 16.67,
+              "p99": 24.27
+            },
+            "refresh": {
+              "count": 110942,
+              "p50": 4.99,
+              "p95": 17.37,
+              "p99": 25.13
+            },
+            "batches": 110942,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true
+          }
+        ],
+        "stagger": "legacy",
+        "catalog": {
+          "events": 342504,
+          "covered": 342461,
+          "initial": 10000,
+          "followup": 30000,
+          "batches": 342504,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 8190
+        },
+        "push": {
+          "count": 10000,
+          "p50": 1985.09,
+          "p95": 3777.48,
+          "p99": 3962.43
+        },
+        "refresh": {
+          "count": 342461,
+          "p50": 4.73,
+          "p95": 16.76,
+          "p99": 23.89
+        },
+        "pushToStart": {
+          "count": 10000,
+          "p50": 1524.09,
+          "p95": 2777.96,
+          "p99": 2891.35
+        },
+        "startToRead": {
+          "count": 10000,
+          "p50": 0.74,
+          "p95": 6.59,
+          "p99": 14.07
+        },
+        "refreshStarts": {
+          "all": 342461,
+          "initial": 10000,
+          "later": 332461
+        },
+        "refreshPeak1s": {
+          "all": 2711,
+          "initial": 2599,
+          "later": 2711
+        },
+        "restockToRead": {
+          "count": 10000,
+          "p50": 3564.85,
+          "p95": 5827.26,
+          "p99": 6384.45
+        },
+        "restockToStock": {
+          "count": 239,
+          "p50": 3588.08,
+          "p95": 5906.37,
+          "p99": 6554.93
+        },
+        "initialRefresh": {
+          "count": 10000,
+          "p50": 1.5,
+          "p95": 15,
+          "p99": 21.77
+        },
+        "laterRefresh": {
+          "count": 332461,
+          "p50": 4.82,
+          "p95": 16.79,
+          "p99": 23.96
+        },
+        "elapsed_seconds": 180.017,
+        "passed": false
+      },
+      "fixture": {
+        "visible": 1000,
+        "inserted": 1003,
+        "image_storage_bytes": 14353333
+      },
+      "setup": {
+        "accounts": 10000,
+        "setup_seconds": 344.24
+      },
+      "stream": {
+        "ready": 10000,
+        "pulse": 10000,
+        "disconnected": 0,
+        "notifications": 9000,
+        "mismatches": 0,
+        "minFree": 430
+      },
+      "operations": [
+        {
+          "name": "profile",
+          "count": 58125,
+          "p50": 4.77,
+          "p95": 14.8,
+          "p99": 26.47
+        },
+        {
+          "name": "add",
+          "count": 6000,
+          "p50": 8.33,
+          "p95": 19.33,
+          "p99": 32.5
+        },
+        {
+          "name": "detail",
+          "count": 53244,
+          "p50": 4.7,
+          "p95": 16.1,
+          "p99": 21.27
+        },
+        {
+          "name": "page",
+          "count": 53619,
+          "p50": 4.8,
+          "p95": 16.57,
+          "p99": 22.06
+        },
+        {
+          "name": "order",
+          "count": 1500,
+          "p50": 15.24,
+          "p95": 26.63,
+          "p99": 42.75
+        },
+        {
+          "name": "cart",
+          "count": 6000,
+          "p50": 5.46,
+          "p95": 15.29,
+          "p99": 24.52
+        },
+        {
+          "name": "pay",
+          "count": 1500,
+          "p50": 10.24,
+          "p95": 21.23,
+          "p99": 31.78
+        }
+      ],
+      "catalog_sql": {
+        "db_queries": 17717,
+        "rows_examined": 18385963,
+        "db_ms": 44880.55
+      },
+      "orders": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          500,
+          1500,
+          1500,
+          8500,
+          2000
+        ],
+        "expected": [
+          500,
+          1500,
+          1500,
+          8500,
+          2000
+        ],
+        "actual": [
+          500,
+          1500,
+          1500,
+          8500,
+          2000
+        ],
+        "invalid_buyers": 0,
+        "invalid_carts": 0,
+        "reserve_rows": 1500,
+        "receipt_rows": 1500,
+        "receipts_match": true,
+        "reconciled": true,
+        "passed": false
+      },
+      "watch": {
+        "phase": "watch",
+        "samples": 37,
+        "failures": 0,
+        "passed": true
+      },
+      "max_samples": {
+        "heapUsedBytes": 1141776560,
+        "heapMaxBytes": 1207959552,
+        "poolActive": 5,
+        "poolMax": 10,
+        "poolPending": 0,
+        "activeStreams": 10000,
+        "requests60s": 180780,
+        "errors60s": 0,
+        "slowRequests60s": 1,
+        "slowSql60s": 0,
+        "overdueGroups": 0,
+        "oldestOverdueSeconds": 0
+      },
+      "max_samples_rss_MiB": {
+        "java": 1359.0,
+        "driver": 249.0,
+        "mysql": 170.0
+      }
+    },
+    "candidate": {
+      "app": "17912f9",
+      "load": {
+        "accounts": 10000,
+        "planned": 180000,
+        "peak": 130,
+        "overall": {
+          "count": 180000,
+          "p50": 5.64,
+          "p95": 15.26,
+          "p99": 20.57
+        },
+        "errors": 0,
+        "failures": {},
+        "confirmed": 1500,
+        "minutes": [
+          {
+            "minute": 1,
+            "base": {
+              "count": 60000,
+              "p50": 5.37,
+              "p95": 15.58,
+              "p99": 21.69
+            },
+            "refresh": {
+              "count": 120780,
+              "p50": 4.96,
+              "p95": 15.48,
+              "p99": 19.19
+            },
+            "batches": 120780,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true
+          },
+          {
+            "minute": 2,
+            "base": {
+              "count": 60000,
+              "p50": 5.78,
+              "p95": 15.19,
+              "p99": 19.8
+            },
+            "refresh": {
+              "count": 110937,
+              "p50": 5.24,
+              "p95": 15.31,
+              "p99": 18.97
+            },
+            "batches": 110937,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true
+          },
+          {
+            "minute": 3,
+            "base": {
+              "count": 60000,
+              "p50": 5.75,
+              "p95": 15.07,
+              "p99": 20.22
+            },
+            "refresh": {
+              "count": 110785,
+              "p50": 5.25,
+              "p95": 15.22,
+              "p99": 18.98
+            },
+            "batches": 110785,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true
+          }
+        ],
+        "stagger": "candidate",
+        "catalog": {
+          "events": 342502,
+          "covered": 342502,
+          "initial": 10000,
+          "followup": 30000,
+          "batches": 342502,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 8177
+        },
+        "push": {
+          "count": 10000,
+          "p50": 1954.32,
+          "p95": 3746.12,
+          "p99": 3932.37
+        },
+        "refresh": {
+          "count": 342502,
+          "p50": 5.14,
+          "p95": 15.34,
+          "p99": 19.04
+        },
+        "pushToStart": {
+          "count": 10000,
+          "p50": 359.62,
+          "p95": 578.01,
+          "p99": 598.37
+        },
+        "startToRead": {
+          "count": 10000,
+          "p50": 0.95,
+          "p95": 6.28,
+          "p99": 18.69
+        },
+        "refreshStarts": {
+          "all": 342502,
+          "initial": 10000,
+          "later": 332502
+        },
+        "refreshPeak1s": {
+          "all": 2637,
+          "initial": 2588,
+          "later": 2637
+        },
+        "restockToRead": {
+          "count": 10000,
+          "p50": 2357.94,
+          "p95": 4131.8,
+          "p99": 4369.76
+        },
+        "restockToStock": {
+          "count": 239,
+          "p50": 2359.19,
+          "p95": 4090.43,
+          "p99": 4383.15
+        },
+        "initialRefresh": {
+          "count": 10000,
+          "p50": 1.75,
+          "p95": 15.64,
+          "p99": 23.33
+        },
+        "laterRefresh": {
+          "count": 332502,
+          "p50": 5.22,
+          "p95": 15.34,
+          "p99": 18.97
+        },
+        "elapsed_seconds": 180.017,
+        "passed": true
+      },
+      "fixture": {
+        "visible": 1000,
+        "inserted": 1003,
+        "image_storage_bytes": 14353333
+      },
+      "setup": {
+        "accounts": 10000,
+        "setup_seconds": 338.05
+      },
+      "stream": {
+        "ready": 10000,
+        "pulse": 10000,
+        "disconnected": 0,
+        "notifications": 9000,
+        "mismatches": 0,
+        "minFree": 624
+      },
+      "operations": [
+        {
+          "name": "profile",
+          "count": 58125,
+          "p50": 6.14,
+          "p95": 14.78,
+          "p99": 25.26
+        },
+        {
+          "name": "page",
+          "count": 53625,
+          "p50": 5.02,
+          "p95": 15.15,
+          "p99": 18.53
+        },
+        {
+          "name": "detail",
+          "count": 53250,
+          "p50": 4.99,
+          "p95": 15.13,
+          "p99": 18.45
+        },
+        {
+          "name": "add",
+          "count": 6000,
+          "p50": 8.08,
+          "p95": 16.86,
+          "p99": 26.06
+        },
+        {
+          "name": "order",
+          "count": 1500,
+          "p50": 14.48,
+          "p95": 23.91,
+          "p99": 34.23
+        },
+        {
+          "name": "cart",
+          "count": 6000,
+          "p50": 5.88,
+          "p95": 14.1,
+          "p99": 18.98
+        },
+        {
+          "name": "pay",
+          "count": 1500,
+          "p50": 10.78,
+          "p95": 19.55,
+          "p99": 31.47
+        }
+      ],
+      "catalog_sql": {
+        "db_queries": 7460,
+        "rows_examined": 2014332,
+        "db_ms": 6758.46
+      },
+      "orders": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          500,
+          1500,
+          1500,
+          8500,
+          2000
+        ],
+        "expected": [
+          500,
+          1500,
+          1500,
+          8500,
+          2000
+        ],
+        "actual": [
+          500,
+          1500,
+          1500,
+          8500,
+          2000
+        ],
+        "invalid_buyers": 0,
+        "invalid_carts": 0,
+        "reserve_rows": 1500,
+        "receipt_rows": 1500,
+        "receipts_match": true,
+        "reconciled": true,
+        "passed": true
+      },
+      "watch": {
+        "phase": "watch",
+        "samples": 37,
+        "failures": 0,
+        "passed": true
+      },
+      "max_samples": {
+        "heapUsedBytes": 1139048144,
+        "heapMaxBytes": 1207959552,
+        "poolActive": 5,
+        "poolMax": 10,
+        "poolPending": 0,
+        "activeStreams": 10000,
+        "requests60s": 180785,
+        "errors60s": 0,
+        "slowRequests60s": 1,
+        "slowSql60s": 0,
+        "overdueGroups": 0,
+        "oldestOverdueSeconds": 0
+      },
+      "max_samples_rss_MiB": {
+        "java": 1377.0,
+        "driver": 231.0,
+        "mysql": 531.0
+      },
+      "cache_delta": {
+        "mode": "tiered",
+        "pageLimit": 64,
+        "detailLimit": 256,
+        "l1Hits": 783772,
+        "l1Misses": 7119,
+        "l1Evictions": 0,
+        "l1Coalesced": 988,
+        "l1Entries": 0,
+        "l2Hits": 6069,
+        "l2Misses": 1050,
+        "l2Errors": 0,
+        "dbLoads": 1050,
+        "invalidations": 1501
+      }
+    }
+  }
+}

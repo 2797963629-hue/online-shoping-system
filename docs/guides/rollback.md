@@ -1,5 +1,11 @@
 # 数据库迁移与应用回退
 
+## 第九轮商品与缓存回退
+
+如果只需要绕过两级缓存，使用 `--shop.catalog.cache-mode=off` 重启单应用，在管理员运行监控核实模式。Compose 覆盖文件可设置 `GOUGO_CACHE_MODE=off`，若 Redis 已无法启动，使用相同项目名、数据库卷及端口，仅加载基础 Compose 文件，并停用 capacity 配置。确认只有一个应用进程，重新核对商品可见性、库存和成交价格。
+
+[14 号脚本](../../database/migrations/14_product_details.sql)只增加两列可空文本。若中断，保持停写，在备份副本核对列定义，排除错误后重跑并确认 `product_detail_columns=2`。若要切回第八轮应用，保留两列和新交易记录，先在独立副本复测旧版商品编辑、结算和库存对账。旧版不支持查看和维护新增文本。保留升级前后的备份，恢复新版后再次核对文本及账目。
+
 ## 客服消息回退
 
 第 13 号迁移只新增 `support_conversation` 和 `support_message` 两张表。迁移中断时先检查错误和表定义，修复后可重新执行 [13 号脚本](../../database/migrations/13_conversations.sql)。脚本会保留已有消息和已读进度。

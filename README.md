@@ -24,9 +24,46 @@
 
 使用 JAR 时追加 `--spring.profiles.active=capacity`。使用 Compose 时可在启动前设置 `$env:GOUGO_PROFILE = 'capacity'`。该配置将 Tomcat 连接上限设为 12,500，需单独为堆、连接缓冲、数据库和系统预留内存。每个前台标签及其他 HTTP 请求都会占用连接，连接上限不等于用户容量。普通演示保持默认配置即可。
 
-**使用边界**　只有一个应用进程、所有商品修改都经过这个进程时才启用本地目录缓存。跨实例或有外部写库任务时请关闭缓存，可用 `--shop.catalog.cache-enabled=false`。移除容量配置并重启即可恢复普通连接设置。默认运行不依赖 Redis，不需要升级数据库。价格和库存仍在交易时由 MySQL 校验。
+**使用边界**　商品缓存仅适合所有写入都经过同一个应用进程的场景。多实例或有外部写库任务时请显式设置 `--shop.catalog.cache-mode=off`，在管理员「运行监控 → 商品缓存」核对模式。仅设置旧参数 `cache-enabled=false` 无法覆盖显式模式。交易价格与库存仍由 MySQL 核验。
+
+### 可选的 Redis 商品缓存
+
+默认启动不连接 Redis。未指定模式时，普通配置直读数据库，`capacity` 使用本地缓存。可在 JAR 启动命令中追加以下参数，或一起使用 [Compose 基础文件](compose.yaml)和 [Redis 覆盖文件](compose.redis.yaml)。
+
+| 参数 | 说明 |
+| --- | --- |
+| `--shop.catalog.cache-mode=tiered` | 本地命中直接返回，未命中查 Redis，最后读数据库。另可选 `off`、`local`、`redis`，其中 Redis 单层仍合并同键并发 |
+| `--shop.catalog.page-limit=64 --shop.catalog.detail-limit=256` | 缩容实验。本地默认每个分页桶 256 条、详情桶 1,024 条，分类另有同页桶容量的限制。条数不代表字节数 |
+| `--shop.catalog.redis.host=127.0.0.1 --shop.catalog.redis.port=6379` | 独立、可信网络内的缓存服务，用环境变量 `SHOP_CATALOG_REDIS_PASSWORD` 传入口令 |
+| `--shop.catalog.redis.ttl-seconds=15` | Redis 有效期默认 15 秒。本地约 1.5 至 2 秒，变更提交后按可见性或库存失效 |
+
+在下方快速启动所需的数据库变量就绪后，PowerShell 7 可启动独立的两级缓存演示。请为该项目使用空闲端口和新测试卷，保留同一终端的随机口令以便后续管理。
+
+```powershell
+$env:GOUGO_REDIS_PASSWORD = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$env:GOUGO_PORT = '18089'
+docker compose -p gougo-tiered -f compose.yaml -f compose.redis.yaml up -d --build --wait
+```
+
+覆盖文件默认启用两级缓存，`GOUGO_CACHE_MODE`、`GOUGO_PAGE_LIMIT`、`GOUGO_DETAIL_LIMIT` 可调整。Redis 只在容器网络提供服务，限额 64 MiB，无持久化。应用每次启动生成新命名空间，旧键自行过期。连接池上限 16，借用等待上限 25 ms，连接和读超时分别为 80 ms。出现错误时绕过 Redis，冷却后由单个请求试探恢复。监控中两级计数自应用启动累计，业务指标看最近 60 秒。复测见[第九轮验收说明](tests/README.md#第九轮-缓存与回查)。
 
 ## 快速启动
+
+**已有数据库或 Docker 数据卷的用户请先升级。** 第九轮新增商品介绍和规格两列。容器只在空卷执行初始化脚本，重建镜像不会迁移旧库。即使分类健康检查成功，旧库仍可能无法加载详情和商家商品。请先停写并备份，按[迁移清单](database/README.md)升级至 14，再启动新版应用。不要删除原卷。
+
+若使用基础 Compose 且原库已完成 13，确认项目名、卷和备份后，可在 PowerShell 7 执行以下步骤。使用自定义项目名或覆盖文件时，所有命令都沿用旧环境对应选项。对照核验失败时保持应用停止。
+
+```powershell
+docker compose stop app
+if ($LASTEXITCODE) { throw '无法确认应用已停止' }
+docker compose up -d --wait db
+if ($LASTEXITCODE) { throw '数据库未就绪' }
+Get-Content -Raw -Encoding utf8 database/migrations/14_product_details.sql |
+    docker compose exec -T db sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --default-character-set=utf8mb4'
+if ($LASTEXITCODE) { throw '迁移失败，检查原库与备份' }
+python -B tests/verify_database.py --compose
+if ($LASTEXITCODE) { throw '核验失败，暂勿启动应用' }
+```
 
 安装带 Compose v2 的 Docker 后，在仓库根目录执行下面的 PowerShell 命令。首次运行会在本地生成两组演示库口令，并在独立数据卷初始化样例库。保留数据卷时请同时保留 `.env`。已有配置可对照 [.env.example](.env.example) 补全。
 
@@ -43,7 +80,7 @@ docker compose up --build --detach --wait --wait-timeout 240
 
 [商城首页](http://127.0.0.1:8080/shop.html) · [账号登录](http://127.0.0.1:8080/login.html) · [代码导航](docs/design/code-structure.md) · [本机运行与验证](docs/guides/local-development.md) · [交易设计及双店演示](docs/design/transactions.md) · [多商家开发方案](docs/development/多商家平台升级开发方案.docx)
 
-购go 是平台品牌。演示店铺仍叫「日用小铺」，已有店铺和历史订单的名称保持原样。新版消息中心需要第 13 号迁移，已有库无需重新导入样例。
+购go 是平台品牌。演示店铺仍叫「日用小铺」，已有店铺和历史订单的名称保持原样。消息中心使用 13 号迁移，商品详情使用 14 号迁移，已有库无需重新导入样例。
 
 ## 目录导航
 
@@ -59,7 +96,7 @@ docker compose up --build --detach --wait --wait-timeout 240
 
 ## 在本机使用 Maven 和 MySQL
 
-1. 空实例运行 [整库脚本](database/init/shopping_lab_full.sql)。已有库先停写并备份，若已完成 12，执行 [13 客服会话与消息](database/migrations/13_conversations.sql)。更早版本按[数据库说明](database/README.md)依次升级到 13。核对应用账号对新表的权限。
+1. 空实例运行 [整库脚本](database/init/shopping_lab_full.sql)。已有库先停写并备份，若已完成 13，执行 [14 商品详情](database/migrations/14_product_details.sql)。更早版本按[数据库说明](database/README.md)依次升级到 14。核对 `product_detail_columns=2` 及应用账号权限。
 2. 在 DataGrip 中运行 [当前库核验](database/verification/verify_current_schema.sql)，确认表、视图和履约字段数量分别为 23、3、3，十项交易异常和四项客服异常均为 0。[逐单库存核验](database/verification/verify_order_stock.sql) 应返回空集。
 3. 用 IntelliJ IDEA 打开仓库根目录的 [pom.xml](pom.xml)，选择 JDK 21。配置 `SHOP_DB_USER` 和 `SHOP_DB_PASSWORD` 后运行 `ShoppingLabApplication`。默认连接本机 MySQL 3306，其他地址可设置 `SHOP_DB_URL`。
 4. 也可以在仓库根目录用 PowerShell 启动，按提示输入数据库账号和密码。服务启动后访问 [商品目录](http://127.0.0.1:8080/shop.html)。
@@ -82,7 +119,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
 
 打开[商城首页](http://127.0.0.1:8080/shop.html)，在商品列表上方查看总数和当前页，底部可以点页码或直接跳页。每页 24 件，按**当前筛选下可见的商品数**计算。命中 100 件会有 5 页，最后一页 4 件。命中不超过 24 件时无需翻页。
 
-搜索、分类、价格排序和「仅看有货」会回到第一页。默认有货优先，同价或相同库存状态按商品编号排序。页面通过 `GET /products/page` 和 `GET /products/categories` 取数，保留旧版 `GET /products` 供兼容。若仍显示旧页面，请确认访问的端口对应新版应用，重新构建并启动后端，让静态资源和接口一起更新。7.1 不需要数据库迁移。
+搜索、分类、价格排序和「仅看有货」会回到第一页。默认有货优先，同价或相同库存状态按商品编号排序。页面通过 `GET /products/page` 和 `GET /products/categories` 取数，保留旧版 `GET /products` 供兼容。若仍显示旧页面，请确认访问的端口对应新版应用，重新构建并启动后端，让静态资源和接口一起更新。第九轮升级旧库需要执行 14 号迁移。
+
+点击商品主图或标题可查看独立详情、介绍与规格，用「进店逛逛」进入本店筛选。商家在「商品管理」按编号、名称、状态筛选，每页 20 件。新建和编辑支持 2,000 字介绍、500 字规格，平台可在监管详情复核。
 
 ## 个人中心与咨询
 

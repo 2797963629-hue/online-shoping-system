@@ -4,7 +4,7 @@
 
 ## 本机启动
 
-1. 确认 `shopping_lab` 已完成[第 13 号升级或整库初始化](../../database/README.md)。在 DataGrip 中执行 `SELECT COUNT(*) FROM shopping_lab.v_active_product;`，原始样例应为 7，已追加五家演示店铺时为 107。
+1. 确认 `shopping_lab` 已完成[第 14 号升级或整库初始化](../../database/README.md)。已有库请先停写、备份并按顺序升级。在 DataGrip 中执行[结构核验](../../database/verification/verify_current_schema.sql)，确认 `product_detail_columns` 为 2，再执行 `SELECT COUNT(*) FROM shopping_lab.v_active_product;`，原始样例应为 7，已追加五家演示店铺时为 107。
 2. 在项目根目录打开 PowerShell，执行以下命令。脚本会提示输入连接 MySQL 的用户名和密码，密码输入时不回显。请使用具备当前升级说明中读写权限的实验账号。样例顾客账号 buyer_lin 用于应用层。
 
    ```powershell
