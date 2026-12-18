@@ -7,7 +7,8 @@ import sys
 
 # Measure the rolling counters before other suites leave requests or open streams in the window.
 SUITES = ("operations", "multi_shop", "inventory", "checkout", "fulfillment", "concurrent_purchase", "admin", "returns",
-          "overview", "events", "conversations", "merchant_page", "batch_checkout", "catalog_page")
+          "overview", "events", "conversations", "merchant_page", "batch_checkout", "catalog_page",
+          "cache_access", "storefront", "merchant_products")
 
 
 def main():

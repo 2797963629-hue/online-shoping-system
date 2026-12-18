@@ -87,8 +87,13 @@ def make_refund(command, port):
 def check_section(name, section, fault=None, legacy=False):
     lines = section.strip().splitlines()
     expected = {'required_tables': [23, 3, 3], 'stock_mismatches': [0] * 10, 'invalid_conversations': [0] * 4}
+    if not legacy:
+        expected['product_detail_columns'] = [2]
     for key, values in expected.items():
-        header, = (line for line in lines if line.startswith(key + '\t'))
+        matches = [line for line in lines if line.split('\t')[0] == key]
+        if len(matches) != 1:
+            raise SystemExit(f'{name} 缺少或重复结构核验 {key}')
+        header, = matches
         headers = header.split('\t')
         row = list(map(int, lines[lines.index(header) + 1].split('\t')))
         if fault and not legacy and key == 'stock_mismatches':

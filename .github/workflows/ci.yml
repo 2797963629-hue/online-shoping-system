@@ -13,6 +13,7 @@ jobs:
       COMPOSE_PROJECT_NAME: gougo-ci-${{ github.run_id }}-${{ github.run_attempt }}
       GOUGO_PORT: "18088"
       GOUGO_PROFILE: capacity
+      COMPOSE_FILE: compose.yaml:compose.redis.yaml
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v5
@@ -30,11 +31,19 @@ jobs:
         run: |
           echo "GOUGO_DEMO_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
           echo "GOUGO_ROOT_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo "GOUGO_REDIS_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
       - name: Maven verify and build application image
         run: docker compose build --build-arg CI_MAVEN_MIRROR=true app
       - name: Start isolated services
         id: stack
         run: docker compose up --no-build --detach --wait --wait-timeout 240
+      - name: Verify real Redis reads, outage fallback and recovery
+        run: |
+          python -B tests/integration/test_cache_access.py --port "$GOUGO_PORT" --expect online
+          docker compose stop redis
+          python -B tests/integration/test_cache_access.py --port "$GOUGO_PORT" --expect down
+          docker compose up -d --no-build --wait --wait-timeout 90 redis
+          python -B tests/integration/test_cache_access.py --port "$GOUGO_PORT" --expect online
       - name: HTTP integration suites
         run: python tests/run_tests.py --port "$GOUGO_PORT"
       - name: Payment and expiry lock contention

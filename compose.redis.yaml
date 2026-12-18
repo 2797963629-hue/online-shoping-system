@@ -1,0 +1,30 @@
+# 可选的单应用测试配置。与 compose.yaml 一同使用。Redis 不映射宿主端口。
+services:
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDISCLI_AUTH: ${GOUGO_REDIS_PASSWORD:?Set GOUGO_REDIS_PASSWORD to random hex}
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$REDISCLI_AUTH" in *[!0-9a-fA-F]*|'') exit 1 ;; esac
+        test "$${#REDISCLI_AUTH}" -ge 32
+        printf 'requirepass %s\n' "$$REDISCLI_AUTH" | exec redis-server - --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+    user: redis
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      SHOP_CATALOG_CACHE_MODE: ${GOUGO_CACHE_MODE:-tiered}
+      SHOP_CATALOG_PAGE_LIMIT: ${GOUGO_PAGE_LIMIT:-256}
+      SHOP_CATALOG_DETAIL_LIMIT: ${GOUGO_DETAIL_LIMIT:-1024}
+      SHOP_CATALOG_REDIS_HOST: redis
+      SHOP_CATALOG_REDIS_PORT: "6379"
+      SHOP_CATALOG_REDIS_PASSWORD: ${GOUGO_REDIS_PASSWORD:?Set GOUGO_REDIS_PASSWORD to random hex}
