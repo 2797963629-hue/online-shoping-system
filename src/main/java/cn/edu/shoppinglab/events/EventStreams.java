@@ -6,9 +6,13 @@ import jakarta.servlet.http.HttpSessionEvent;
 import jakarta.servlet.http.HttpSessionListener;
 import java.io.IOException;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -16,7 +20,38 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Component
 class EventStreams implements HttpSessionListener {
-    private final Set<Connection> clients = ConcurrentHashMap.newKeySet();
+    private final Map<Audience, Set<Connection>> recipients = new ConcurrentHashMap<>();
+    private final Map<String, Set<Connection>> sessions = new ConcurrentHashMap<>();
+    private final AtomicInteger sequence = new AtomicInteger();
+    private final AtomicInteger catalogSequence = new AtomicInteger();
+    private final AtomicLong catalogVersion = new AtomicLong();
+    private final List<CatalogGroup> catalog = IntStream.range(0, 8).mapToObj(i -> new CatalogGroup()).toList();
+    private final List<Set<Connection>> heartbeats = IntStream.range(0, 15)
+            .<Set<Connection>>mapToObj(i -> ConcurrentHashMap.newKeySet()).toList();
+    private int nextCatalog, nextHeartbeat;
+
+    private static final class CatalogGroup {
+        final Set<Connection> clients = ConcurrentHashMap.newKeySet();
+        long dispatched;
+    }
+
+    // 同一个键下的最后一次移除与新连接注册必须串行，不能丢掉刚加入的订阅者。
+    private static <K> void register(Map<K, Set<Connection>> index, K key, Connection client) {
+        index.compute(key, (k, group) -> {
+            if (group == null) group = ConcurrentHashMap.newKeySet();
+            group.add(client);
+            return group;
+        });
+    }
+
+    private static <K> void unregister(Map<K, Set<Connection>> index, K key, Connection client) {
+        index.computeIfPresent(key, (k, group) -> {
+            group.remove(client);
+            return group.isEmpty() ? null : group;
+        });
+    }
+
+    SseEmitter newEmitter() { return new SseEmitter(0L); }
 
     SseEmitter open(Audience audience, HttpSession session, long user) throws IOException {
         var client = new Connection(audience, session, user);
@@ -26,45 +61,81 @@ class EventStreams implements HttpSessionListener {
         emitter.onError(error -> client.remove());
         // 预先排入握手事件，MVC 初始化响应时立即刷出，空闲时也能触发 onopen。
         emitter.send(SseEmitter.event().name("ready").data("{}"));
-        clients.add(client);
+        client.register();
         if (!client.valid()) client.close();
         return emitter;
     }
 
     void publish(Map<Audience, Set<String>> changes) {
-        for (var client : clients) {
-            var topics = changes.get(client.audience);
-            if (topics != null) client.enqueue(topics);
-        }
+        changes.forEach((audience, topics) -> {
+            if (Audience.CATALOG.equals(audience)) {
+                catalogVersion.incrementAndGet();
+            } else {
+                var targets = recipients.get(audience);
+                if (targets == null) return;
+                var immutable = Set.copyOf(topics);
+                for (var client : targets) client.enqueue(immutable);
+            }
+        });
     }
 
-    @Scheduled(fixedDelay=15000)
+    // 目录事件只提示重读，提交线程仅增加版本。每 50ms 分发一组，每组约 400ms 合并一次。
+    @Scheduled(fixedDelay=50)
+    public void broadcastCatalog() {
+        var group = catalog.get(nextCatalog);
+        nextCatalog = (nextCatalog + 1) % catalog.size();
+        long version = catalogVersion.get();
+        if (version == group.dispatched) return;
+        var topics = Set.of("catalog");
+        for (var client : group.clients) {
+            if (client.joinedVersion < version) client.enqueue(topics);
+        }
+        // 派发期间到来的新版本留给下轮。新连接通过握手校准，不补发订阅之前的事务。
+        group.dispatched = version;
+    }
+
+    @Scheduled(fixedDelay=1000)
     public void heartbeat() {
-        for (var client : clients) client.enqueue(Set.of());
+        for (var client : heartbeats.get(nextHeartbeat)) client.enqueue(Set.of());
+        nextHeartbeat = (nextHeartbeat + 1) % heartbeats.size();
     }
 
     @Override
     public void sessionDestroyed(HttpSessionEvent event) {
         String id = event.getSession().getId();
-        for (var client : clients) {
-            if (id.equals(client.sessionId)) client.close();
-        }
+        for (var client : sessions.getOrDefault(id, Set.of())) client.close();
     }
 
     private final class Connection {
-        final SseEmitter emitter = new SseEmitter(0L);
+        final SseEmitter emitter = newEmitter();
         final Audience audience;
         final HttpSession session;
         final String sessionId;
         final long user;
-        private final Set<String> pending = new LinkedHashSet<>();
+        final CatalogGroup catalogGroup;
+        final long joinedVersion;
+        final Set<Connection> heartbeatGroup;
+        private Set<String> pending = Set.of();
         private boolean sending;
+        private volatile boolean closed;
 
         Connection(Audience audience, HttpSession session, long user) {
             this.audience = audience;
             this.session = session;
             this.sessionId = session == null ? null : session.getId();
             this.user = user;
+            int slot = sequence.getAndIncrement();
+            this.heartbeatGroup = heartbeats.get(Math.floorMod(slot, heartbeats.size()));
+            this.catalogGroup = Audience.CATALOG.equals(audience)
+                    ? catalog.get(Math.floorMod(catalogSequence.getAndIncrement(), catalog.size())) : null;
+            this.joinedVersion = catalogVersion.get();
+        }
+
+        synchronized void register() {
+            heartbeatGroup.add(this);
+            if (sessionId != null) EventStreams.register(sessions, sessionId, this);
+            if (catalogGroup != null) catalogGroup.clients.add(this);
+            else EventStreams.register(recipients, audience, this);
         }
 
         boolean valid() {
@@ -76,15 +147,28 @@ class EventStreams implements HttpSessionListener {
             }
         }
 
-        void remove() { clients.remove(this); }
+        synchronized boolean remove() {
+            if (closed) return false;
+            closed = true;
+            heartbeatGroup.remove(this);
+            if (sessionId != null) unregister(sessions, sessionId, this);
+            if (catalogGroup != null) catalogGroup.clients.remove(this);
+            else unregister(recipients, audience, this);
+            return true;
+        }
 
         void close() {
-            if (clients.remove(this)) Thread.startVirtualThread(emitter::complete);
+            if (remove()) Thread.startVirtualThread(emitter::complete);
         }
 
         // 每条连接最多一个写任务。慢连接只积累尚未刷出的主题，业务线程不等待网络。
         synchronized void enqueue(Set<String> topics) {
-            pending.addAll(topics);
+            if (closed) return;
+            if (pending.isEmpty()) pending = topics;
+            else if (!pending.containsAll(topics)) {
+                pending = new LinkedHashSet<>(pending);
+                pending.addAll(topics);
+            }
             if (sending) return;
             sending = true;
             Thread.startVirtualThread(this::drain);
@@ -92,11 +176,11 @@ class EventStreams implements HttpSessionListener {
 
         private void drain() {
             try {
-                while (clients.contains(this) && valid()) {
+                while (!closed && valid()) {
                     Set<String> topics;
                     synchronized (this) {
-                        topics = new LinkedHashSet<>(pending);
-                        pending.clear();
+                        topics = pending;
+                        pending = Set.of();
                     }
                     if (topics.isEmpty()) {
                         emitter.send(SseEmitter.event().comment("keepalive"));

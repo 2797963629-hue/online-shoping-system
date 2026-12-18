@@ -33,7 +33,7 @@ function productApi(items,url) {
 }
 
 // 运行真实的 Gogo.live、商品页以及购物车交互，只有 IO、时钟和 DOM 由测试提供。
-async function shop(t,n,{query='',customer=false,respond}={}) {
+async function shop(t,n,{query='',customer=false,respond,random=()=>0}={}) {
     const calls = [],sources = [],timers = new Map(),unexpected = [];
     let now = 0,serial = 0;
     const data = {items:products(n),cart:[],respond};
@@ -68,6 +68,7 @@ async function shop(t,n,{query='',customer=false,respond}={}) {
     const source = () => sources.findLast(s => s.url === '/api/events?scope=catalog');
     Object.assign(p.context,{
         navigator:{onLine:true},EventSource:Source,
+        Math:Object.assign(Object.create(Math),{random}),
         setTimeout(fn,delay) { timers.set(++serial,{at:now+delay,fn}); return serial; },
         clearTimeout(id) { timers.delete(id); }
     });
@@ -99,6 +100,23 @@ async function shop(t,n,{query='',customer=false,respond}={}) {
         search:q => {p.get('keyword').value=q;return p.get('search').submit();}
     };
 }
+
+test('目录广播等待期间手动翻页无需等待，补读当前页并更新下架详情',async t => {
+    const m = await shop(t,25,{random:()=>.5});
+    m.source().change();
+    await m.get('quick-next').click();
+    assert.deepEqual(m.ids(),[25]);
+    await m.results.querySelector('.photo').click();
+    m.data.items.pop();
+    m.source().change();
+    await m.tick(1519);
+    assert.equal(m.pages().length,2);
+    await m.tick(1);
+    assert.deepEqual(m.pages().map(p=>p.page),['1','2','2','1']);
+    assert.equal(m.paths('/products/categories').length,2);
+    assert.match(m.get('dialog').textContent,/已下架或不存在/);
+    assert.equal(m.get('dialog').querySelector('.add'),null);
+});
 
 test('0、1、24、25 件的首末页、总数和按钮边界，分类导航覆盖下一页',async t => {
     for (const count of [0,1,24,25]) {

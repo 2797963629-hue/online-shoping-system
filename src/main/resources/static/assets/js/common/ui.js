@@ -12,7 +12,7 @@ const Gogo = (() => {
         svg.setAttribute('class','icon');
         svg.setAttribute('aria-hidden','true');
         const use = document.createElementNS(ns, 'use');
-        use.setAttribute('href', '/assets/images/brand/icons.svg?v=20261217071#' + name);
+        use.setAttribute('href', '/assets/images/brand/icons.svg?v=20261218072#' + name);
         svg.append(use);
         return svg;
     }
@@ -89,25 +89,33 @@ const Gogo = (() => {
     // 消息只标记需要重读的业务数据。首次连接和恢复前台均补读一次，覆盖断线期间的变化。
     function live(scope, refresh) {
         let stream, retry, poll, timer, running = false, active = false, connected = false;
-        let attempts = 0, changes = new Set(), deferred = false;
+        let attempts = 0, changes = new Set(), urgent = false;
         const listen = new AbortController();
+        const catalog = scope === 'catalog';
+        const jitter = ms => catalog ? Math.floor(Math.random() * ms) : 0;
 
-        function schedule(delay) {
-            if (!active || running || !changes.size) return;
-            if (timer && (!deferred || delay > 120)) return;
-            clearTimeout(timer);
-            deferred = delay > 120;
+        // 公共目录变更会抵达所有浏览器。每批只抽一次延时，后续事件合并但不延后截止时间。
+        // 仅主动操作、首屏及私有通知可以提前已有的后台回读。
+        function schedule(retrying = false) {
+            if (!active || running || timer || !changes.size) return;
+            const delay = urgent ? 120 : retrying ? 2000 + jitter(2000) : 120 + jitter(2800);
             timer = setTimeout(flush, delay);
         }
-        function request(topics = ['*']) {
+        function enqueue(topics = ['*'], immediate = !catalog) {
             for (const topic of topics) changes.add(topic);
-            schedule(120);
+            if (immediate && !urgent) {
+                clearTimeout(timer);
+                timer = null;
+                urgent = true;
+            }
+            schedule();
         }
         async function flush() {
             timer = null;
             if (!active || running) return;
             const batch = changes;
             changes = new Set();
+            urgent = false;
             running = true;
             let defer = false;
             try {
@@ -121,15 +129,15 @@ const Gogo = (() => {
                 running = false;
                 const fresh = changes.size > 0;
                 if (defer) for (const topic of batch) changes.add(topic);
-                schedule(fresh ? 120 : 2000);
+                schedule(!fresh);
             }
         }
         function calibrate() {
             clearTimeout(poll);
             poll = setTimeout(() => {
-                request();
+                enqueue();
                 calibrate();
-            }, connected ? 90000 : 10000);
+            }, connected ? 90000 + jitter(10000) : 10000 + jitter(2000));
         }
         function connect() {
             if (!active || !window.EventSource) return;
@@ -142,14 +150,14 @@ const Gogo = (() => {
                 attempts = 0;
                 connected = true;
                 calibrate();
-                request();
+                enqueue();
             };
             source.addEventListener('change', event => {
                 if (source !== stream) return;
                 try {
                     const {topics} = JSON.parse(event.data);
-                    request(Array.isArray(topics) ? topics : undefined);
-                } catch { request(); }
+                    enqueue(Array.isArray(topics) ? topics : undefined);
+                } catch { enqueue(); }
             });
             source.onerror = () => {
                 source.close();
@@ -157,10 +165,12 @@ const Gogo = (() => {
                 stream = null;
                 if (connected) {
                     connected = false;
-                    request();
+                    enqueue();
                     calibrate();
                 }
-                retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** attempts++) + Math.random() * 500);
+                const backoff = Math.min(30000, 1000 * 2 ** attempts++);
+                const spread = catalog ? Math.max(3000, backoff / 2) : 500;
+                retry = setTimeout(connect, backoff + Math.random() * spread);
             };
         }
         function suspend() {
@@ -171,15 +181,18 @@ const Gogo = (() => {
             clearTimeout(poll);
             clearTimeout(retry);
             timer = null;
+            urgent = false;
         }
-        function resume() {
+        function resume(event) {
             if (document.hidden || !navigator.onLine) return suspend();
             if (active) return;
             active = true;
             attempts = 0;
             calibrate();
-            connect();
-            request();
+            const recovering = catalog && event?.type === 'online';
+            if (recovering) retry = setTimeout(connect, jitter(3000));
+            else connect();
+            enqueue(undefined,!recovering);
         }
         for (const event of ['pagehide','offline'])
             window.addEventListener(event,suspend,{signal:listen.signal});
@@ -187,7 +200,7 @@ const Gogo = (() => {
             window.addEventListener(event,resume,{signal:listen.signal});
         document.addEventListener('visibilitychange',resume,{signal:listen.signal});
         resume();
-        return {request, stop() { listen.abort(); suspend(); }};
+        return {request(topics) { enqueue(topics,true); }, stop() { listen.abort(); suspend(); }};
     }
 
     // 仅替换发生变化的记录，保留其他记录的焦点、输入、倒计时和图片节点。
@@ -275,7 +288,7 @@ const Gogo = (() => {
     }
     for (const brand of document.querySelectorAll('.brand')) {
         brand.setAttribute('aria-label','购go，返回商城');
-        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=20261217071" alt=""><span>购</span><i>go</i>';
+        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=20261218072" alt=""><span>购</span><i>go</i>';
     }
     for (const place of document.querySelectorAll('[data-icon]')) place.prepend(icon(place.dataset.icon));
     return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,storeAccount,unread};

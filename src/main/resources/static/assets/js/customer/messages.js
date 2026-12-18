@@ -1,4 +1,4 @@
-import {$, api, customer, feedback} from '../common/request.js?v=20261217071';
+import {$, api, customer, feedback} from '../common/request.js?v=20261218072';
 
 const root = $('inbox');
 const params = new URLSearchParams(location.search);
