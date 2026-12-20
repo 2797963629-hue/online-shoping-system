@@ -169,6 +169,18 @@ python -B tests/performance/operations_probe.py @options --mode watch --seconds 
 - `push` 从驱动发出补货信号计至收到通知，`restockToRead` 计至各会话首次完成目录回读，`restockToStock` 只取该次回读页面实际包含补货商品并核实库存已更新的子集。这三项从信号发出开始，包含商家请求和相应排队时间。后两项还包括客户端错峰等待，均不含浏览器绘制。
 - CI 自动运行离线用例、权限、交易、到期竞争及回滚。万人实测、持锁和重启需专用环境，CI 绿色仅表示自动回归通过。
 
+### 第十轮 访问保护与恢复验证
+
+只在全新的独立测试实例运行。对应用启用 `--shop.guard.enabled=true --shop.guard.login-per-minute=2 --shop.guard.register-per-minute=2`，运行 `python -B tests/integration/test_access_limits.py --port 18210`。用例分别检查两种接口、重试时间、伪造转发头不会改变预算。随后关闭测试限额再做批量造数。CI 在普通回归后单独重建受限实例。
+
+恢复演练使用两个本机 MySQL 8.4，端口不同且均非 3306。源实例仅有已停写的 shopping_lab 和系统库，目标仅有系统库。使用隔离的管理账号，分别提供工作区外的 [client] 文件，显式写出 host=127.0.0.1、port、user、password。运行前核对主机与端口。失败后保留目标供检查，不复用已创建的库。
+
+```powershell
+python -B tests/performance/restore_probe.py --source-config $source --target-config $target --mysql $mysql --mysqldump $dump --isolated-test-db
+```
+
+工具使用内存中的逻辑备份，核对实例标识、23 张表行数、交易总额和逐单流水。只用于可信的中小测试集，不能替代加密、异地保存的日常备份。回退时先停写，保留当前数据和账号权限，在副本核验旧应用的读写、补齐增量后才切换连接。详见[回退指南](../docs/guides/rollback.md)。
+
 ### 第九轮 缓存与回查
 
 使用已升级到 14 的隔离 MySQL 8.4 实例。只在本机、非 8080 / 3306、可丢弃的数据上运行以下命令。`$options` 沿用 7.2 的 `--port`、`--client-config`、`--isolated-test-db`，MySQL 客户端配置在 `[client]` 段写明独立端口。将 mysql 加入 PATH 或用 `--mysql` 指定。应用与命令指向同一份隔离库。禁止在真实库上运行。不要同时操作同一实例，付款与关单竞争会检查全站目录有没有提前通知。

@@ -50,6 +50,14 @@ jobs:
         run: python tests/integration/test_payment_expiry.py --compose --isolated-test-db --port "$GOUGO_PORT"
       - name: Reconciliation and rollback
         run: python tests/verify_database.py --compose --fault-test "$GOUGO_PORT" --isolated-test-db --fail-reservation
+      - name: Verify isolated login and registration budgets
+        env:
+          GOUGO_GUARD_ENABLED: "true"
+          GOUGO_LOGIN_LIMIT: "2"
+          GOUGO_REGISTER_LIMIT: "2"
+        run: |
+          docker compose up --no-build -d --wait --wait-timeout 120 app
+          python -B tests/integration/test_access_limits.py --port "$GOUGO_PORT"
       - name: Check iteration scope against backlog
         run: python -B tests/check_planning.py
       - name: Check services

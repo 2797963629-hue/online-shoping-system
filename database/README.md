@@ -83,9 +83,11 @@ python database/demo/import_catalog.py
 
 | 操作 | 对象 |
 | --- | --- |
-| SELECT | 全部业务表和三个视图（含 `v_refund_settlement`） |
+| SELECT、LOCK TABLES | 全部业务表和三个视图（含 `v_refund_settlement`） |
 | INSERT | `stock_log`、`user_account`、`user_role`、`category`、`order_item`、`payment_record`、`shipment`、`order_status_log`、`admin_action_log`、`support_message` |
 | INSERT、UPDATE | `product`、`shop`、`shop_application`、`order_refund`、`order_return`、`shop_return_address`、`after_sale_dispute`、`checkout_group`、`sales_order`、`support_conversation` |
 | INSERT、UPDATE、DELETE | `cart_item`、`user_address` |
+
+MySQL 8.4 中，`user_account`、`order_item` 等只追加表也有 `FOR UPDATE` 查询，单独授予读取和新增权限会报 1142。这里给专用账号本业务库的 LOCK TABLES 权限，不授予修改历史流水的权限。该账号也能显式锁表，仅供受信应用使用，不对外开放。部署时参照 [应用权限](../deploy/02_app_grants.sql)，已有卷请先备份授权，在停写时检查专用账号与主机，按需替换账号后再执行。脚本会撤销该账号原有授权，禁止用于共享账号。
 
 以后增加迁移时，同步更新整库脚本和只读核验。在两个独立的空实例分别验证整库初始化和按号升级，对比表定义、视图和样例数据。自动分配的下一编号及初始化时间可能不同。

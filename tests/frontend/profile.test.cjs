@@ -64,6 +64,65 @@ async function profile({search='',idOnly=false,oldUi=false,renderFault=false,res
     return {...p,calls};
 }
 
+test('顾客退出绑定当前页面身份，重复点击只发一次 DELETE，成功返回商城',async ()=>{
+    let resolveLogout;
+    const delayed=new Promise(resolve=>{resolveLogout=resolve;});
+    const p=await profile({respond:path=>path==='/api/session' && delayed});
+    const logout=p.get('logout');
+    const pending=logout.click();
+    const duplicate=logout.onclick();
+    const calls=p.calls.filter(c=>c.path==='/api/session');
+    resolveLogout(json(null,204));
+    await Promise.all([pending,duplicate]);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].options.method,'DELETE');
+    assert.equal(calls[0].options.headers['X-Expected-User'],String(buyer.userId));
+    assert.deepEqual(p.redirects,[p.location.origin+'/shop.html']);
+});
+
+test('旧个人中心退出时新会话不受影响，提示换号再刷新，不重新取号注销',async ()=>{
+    let session=buyer.userId;
+    const events=[];
+    const p=await profile({respond:(path,options)=>{
+        if (path!=='/api/session') return;
+        const expected=options.headers['X-Expected-User'];
+        if (expected && expected!==String(session)) return json({},403);
+        session=null;
+        return json(null,204);
+    }});
+    p.window.alert=message=>events.push(message);
+    p.location.reload=()=>events.push('reload');
+    session=29;
+    p.gogo.bindUser(session);
+    await p.get('logout').click();
+    assert.equal(session,29);
+    assert.equal(p.calls.filter(c=>c.path==='/api/me').length,1);
+    assert.equal(p.calls.filter(c=>c.path==='/api/session').length,1);
+    assert.equal(p.get('center').hidden,true);
+    assert.match(events[0],/账号已切换/);
+    assert.equal(events[1],'reload');
+    assert.deepEqual(p.redirects,[]);
+});
+
+test('未绑定身份的个人中心禁止发送注销，网络失败允许手动用原身份重试',async ()=>{
+    const old=await profile({idOnly:true});
+    await old.get('logout').click();
+    assert.equal(old.calls.some(c=>c.path==='/api/session'),false);
+    let offline=true;
+    const p=await profile({respond:path=>{
+        if (path!=='/api/session') return;
+        if (offline) throw new TypeError('断网');
+        return json(null,204);
+    }});
+    await p.get('logout').click();
+    assert.equal(p.get('logout').disabled,false);
+    assert.deepEqual(p.redirects,[]);
+    offline=false;
+    await p.get('logout').click();
+    assert.deepEqual(p.calls.filter(c=>c.path==='/api/session').map(c=>c.options.headers['X-Expected-User']),['17','17']);
+    assert.deepEqual(p.redirects,[p.location.origin+'/shop.html']);
+});
+
 test('旧 request.js 仅返回编号时头像取值可复现 TypeError，新页面在渲染和查单前提示版本不一致',async () => {
     const p = await profile({idOnly:true});
     // 用同一身份、实际头像渲染函数复现没有校验时的行为。

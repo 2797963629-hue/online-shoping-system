@@ -49,6 +49,12 @@ docker compose -p gougo-tiered -f compose.yaml -f compose.redis.yaml up -d --bui
 
 覆盖文件默认启用两级缓存，`GOUGO_CACHE_MODE`、`GOUGO_PAGE_LIMIT`、`GOUGO_DETAIL_LIMIT` 可调整。Redis 只在容器网络提供服务，限额 64 MiB，无持久化。应用每次启动生成新命名空间，旧键自行过期。连接池上限 16，借用等待上限 25 ms，连接和读超时分别为 80 ms。出现错误时绕过 Redis，冷却后由单个请求试探恢复。监控中两级计数自应用启动累计，业务指标看最近 60 秒。复测见[第九轮验收说明](tests/README.md#第九轮-缓存与回查)。
 
+## 第十轮试用配置
+
+Compose 对新卷按[业务表权限表](database/README.md)授权。旧卷升级时另核对授权，禁止直接拿共享账号套用专用账号的撤权脚本。数据库就绪检查包含商品详情两列。
+
+设置 `GOUGO_GUARD_ENABLED=true` 可启用单实例来源限流。登录和注册分别按首次请求计一分钟，默认额度为 10 和 5，可通过 `GOUGO_LOGIN_LIMIT` 和 `GOUGO_REGISTER_LIMIT` 调整。JAR 对应 `shop.guard.enabled`、`shop.guard.login-per-minute` 和 `shop.guard.register-per-minute`。直接连接地址计数，不采用任意请求头。经过反向代理时须另评估共享出口和边缘限额。默认不开启，避免把本地所有测试账号合并成一个来源。[隔离验证与回退](tests/README.md#第十轮-访问保护与恢复验证)。
+
 ## 快速启动
 
 **已有数据库或 Docker 数据卷的用户请先升级。** 第九轮新增商品介绍和规格两列。容器只在空卷执行初始化脚本，重建镜像不会迁移旧库。即使分类健康检查成功，旧库仍可能无法加载详情和商家商品。请先停写并备份，按[迁移清单](database/README.md)升级至 14，再启动新版应用。不要删除原卷。

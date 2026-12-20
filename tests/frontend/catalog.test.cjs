@@ -991,9 +991,10 @@ test('真实登录表单保留详情与店铺上下文，取消登录从店铺�
         '/store.html?shopId=10&keyword=pen&page=3&detail=1']) {
         const login=page('/login.html?'+new URLSearchParams({next:path}),async url=>{
             assert.equal(url,'/api/session');
-            return json({roleCode:'customer',userId:17});
+            return json({roleCode:'customer',userId:17,loginName:'test-customer'});
         });
         login.script('customer/login.js');
+        login.get('loginName').value='test-customer';
         assert.equal(login.get('back').href,login.location.origin+path.replace('&detail=1',''));
         await login.get('auth').submit();
         assert.equal(login.redirects[0],login.location.origin+path);

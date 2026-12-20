@@ -88,6 +88,107 @@ async function merchant(respond,hash='#products') {
         queries:()=>calls.filter(c=>c.pathname === pages).map(c=>Object.fromEntries(c.params))};
 }
 
+// Node 不提供本地文件选择和图片解码，保留页面原有的选图、预览和提交逻辑。
+async function pictureEditor() {
+    const writes=[];
+    const m=await merchant(({pathname,options})=>{
+        if (pathname===pages) return batch([product(1)]);
+        writes.push(JSON.parse(options.body));
+        return json(null,204);
+    });
+    m.list.querySelector('.edit').click();
+    const input=m.get('picture'), error=m.get('edit-error'), save=m.editor.querySelector('.submit');
+    m.get('preview').hasAttribute=key=>Boolean(m.get('preview')[key]);
+    const files=new Map();
+    Object.assign(m.context,{
+        atob,
+        FileReader:class {
+            readAsDataURL(file) {
+                if (file.readError) return this.onerror();
+                this.result=file.url;
+                this.onload();
+            }
+        },
+        Image:class {
+            set src(url) {
+                const file=files.get(url);
+                this.naturalWidth=file.width;
+                this.naturalHeight=file.height;
+                const finish=()=>file.broken ? this.onerror() : this.onload();
+                if (file.slow) file.finish=finish;
+                else finish();
+            }
+        }
+    });
+    function select(options={}) {
+        const file={type:'image/png',size:1024,width:4000,height:3000,...options};
+        const signature=file.signature || (file.type==='image/jpeg' ? '/9j/4AAQSkZJ' : 'iVBORw0KGgoA');
+        file.url='data:'+file.type+';base64,'+signature;
+        files.set(file.url,file);
+        input.files=[file];
+        input.onchange();
+        return file;
+    }
+    return {...m,error,save,writes,select};
+}
+
+test('商品图片格式、大小、解码或尺寸不合规时阻止保存，保留草稿并允许重新选图',async ()=>{
+    const m=await pictureEditor();
+    m.editor.elements.productName.value='保留的草稿';
+    for (const [options,hint] of [
+        [{width:4097,height:1},/4096/],[{width:1,height:4097},/4096/],
+        [{height:3001},/1200/],[{width:0},/无效|读取|损坏/],
+        [{size:2097153},/2 MB/],[{size:0},/空|无效/],
+        [{type:'image/gif'},/JPG.*PNG/],[{signature:'/9j/4AAQSkZJ'},/JPG.*PNG/],
+        [{readError:true},/读取/],[{broken:true},/损坏|解码|读取/]
+    ]) {
+        m.select(options);
+        await m.editor.submit();
+        assert.equal(m.writes.length,0);
+        assert.equal(m.save.disabled,true);
+        assert.match(m.error.textContent,hint);
+        assert.equal(m.editor.elements.productName.value,'保留的草稿');
+    }
+    const valid=m.select({size:2097152});
+    assert.equal(m.error.textContent,'');
+    assert.equal(m.save.disabled,false);
+    await m.editor.submit();
+    assert.deepEqual(m.writes.map(item=>item.imageData),[valid.url]);
+});
+
+test('文件选择被清空时丢弃仍在解码的图片，不上传或移除原图',async ()=>{
+    const m=await pictureEditor();
+    const slow=m.select({slow:true});
+    const input=m.get('picture');
+    input.files=[];
+    input.onchange();
+    slow.finish();
+    await m.editor.submit();
+    assert.deepEqual(m.writes.map(item=>item.imageData),[undefined]);
+});
+
+test('商品图片校验期间禁止保存，换图或移除后忽略旧解码结果',async ()=>{
+    const m=await pictureEditor();
+    const old=m.select({slow:true});
+    await m.editor.submit();
+    assert.equal(m.writes.length,0);
+    const latest=m.select({type:'image/jpeg',width:4096,height:2000});
+    old.finish();
+    assert.equal(m.get('preview').src,latest.url);
+    const slow=m.select({slow:true});
+    m.select({size:2097153});
+    slow.finish();
+    assert.equal(m.save.disabled,true);
+    m.get('remove-image').click();
+    assert.equal(m.error.textContent,'');
+    const removed=m.select({slow:true});
+    m.get('remove-image').click();
+    removed.finish();
+    assert.equal(m.get('preview-box').hidden,true);
+    await m.editor.submit();
+    assert.deepEqual(m.writes.map(item=>item.imageData),['']);
+});
+
 test('商品管理直接进入、翻页和刷新只取轻目录与当前页，库存流水改用完整的下拉选项',async () => {
     const m = await merchant(({params}) => params.get('page') === '2' ? batch([all[20]],21,2) : batch(all.slice(0,20),21));
     assert.ok(m.calls.some(c=>c.path === lightweight));

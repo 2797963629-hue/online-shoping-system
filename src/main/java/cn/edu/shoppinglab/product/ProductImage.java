@@ -4,13 +4,17 @@ import java.awt.Color;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.*;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 public record ProductImage(byte[] imageData) {
+    private static final byte[] JPEG_EOI = HexFormat.of().parseHex("ffd9");
+    private static final byte[] PNG_IEND = HexFormat.of().parseHex("0000000049454e44ae426082");
 
     public static ResponseEntity<byte[]> response(ProductImage image) {
         if (image == null || image.imageData == null) return ResponseEntity.notFound().build();
@@ -25,6 +29,10 @@ public record ProductImage(byte[] imageData) {
                 || data.startsWith("data:image/png;base64,"))) throw new IOException();
         byte[] raw = Base64.getDecoder().decode(data.substring(data.indexOf(',') + 1));
         if (raw.length > 2 * 1024 * 1024) throw new IOException();
+        // ImageIO 可能容忍截断的图片，要求 JPEG 以 EOI、PNG 以完整 IEND 块结束。
+        byte[] end = data.startsWith("data:image/png;") ? PNG_IEND : JPEG_EOI;
+        if (raw.length < end.length || !Arrays.equals(raw, raw.length - end.length, raw.length, end, 0, end.length))
+            throw new IOException();
         try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(raw))) {
             var readers = ImageIO.getImageReaders(stream);
             if (!readers.hasNext()) throw new IOException();

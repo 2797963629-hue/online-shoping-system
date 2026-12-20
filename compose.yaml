@@ -13,7 +13,7 @@ services:
       - ./database/init/shopping_lab_full.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
       - ./deploy/02_app_grants.sql:/docker-entrypoint-initdb.d/02_app_grants.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -ugougo shopping_lab -e 'SELECT 1 FROM support_message LIMIT 0'"]
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -ugougo shopping_lab -e 'SELECT 1 FROM support_message LIMIT 0; SELECT description, specifications FROM product LIMIT 0'"]
       interval: 5s
       timeout: 5s
       retries: 36
@@ -24,6 +24,9 @@ services:
         condition: service_healthy
     environment:
       SHOP_DB_PASSWORD: ${GOUGO_DEMO_PASSWORD:?Set GOUGO_DEMO_PASSWORD}
+      SHOP_GUARD_ENABLED: ${GOUGO_GUARD_ENABLED:-false}
+      SHOP_GUARD_LOGIN_PER_MINUTE: ${GOUGO_LOGIN_LIMIT:-10}
+      SHOP_GUARD_REGISTER_PER_MINUTE: ${GOUGO_REGISTER_LIMIT:-5}
       SPRING_PROFILES_ACTIVE: ${GOUGO_PROFILE:-default}
       TZ: Asia/Shanghai
     ports:

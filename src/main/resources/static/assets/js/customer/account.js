@@ -1,5 +1,5 @@
-import {$, api, customer, el, feedback} from '../common/request.js?v=202612180902';
-import {addressBook} from './addresses.js?v=202612180902';
+import {$, api, customer, el, feedback} from '../common/request.js?v=202612201001';
+import {addressBook} from './addresses.js?v=202612201001';
 
 const money = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'});
 const query = new URLSearchParams(location.search);
@@ -28,11 +28,21 @@ function legacyTarget() {
 }
 
 $('logout').onclick = async () => {
+    if ($('logout').disabled || $('center').hidden || !account?.userId) return;
     $('logout').disabled = true;
     try {
         await api('session','DELETE');
         location.replace('/shop.html');
-    } catch {
+    } catch (error) {
+        if (error.status === 403) {
+            ++version;
+            denied(error);
+            $('message').textContent = '账号已切换，未退出当前账号。';
+            window.alert($('message').textContent);
+            location.reload();
+            return;
+        }
+        if (error.status === 401) return location.replace('/shop.html');
         $('message').textContent = '退出失败，请重试。';
         $('logout').disabled = false;
     }

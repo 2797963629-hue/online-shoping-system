@@ -21,9 +21,11 @@ const Desk = (() => {
         document.title = heading.textContent + ' · 购go';
         menu.open = false;
     }
+    let accountId;
     function account(profile) {
+        accountId = profile.ownerId ?? profile.userId;
         document.getElementById('account-name').textContent = profile.loginName;
-        document.getElementById('account-id').textContent = '用户编号 ' + (profile.ownerId ?? profile.userId);
+        document.getElementById('account-id').textContent = '用户编号 ' + accountId;
         if (profile.shopId) {
             const name = document.getElementById('store-name');
             name.textContent = name.title = profile.shopName;
@@ -59,7 +61,13 @@ const Desk = (() => {
             if (exiting) return;
             exiting = true;
             try {
-                const result = await fetch('/api/session',{method:'DELETE'});
+                if (!accountId) throw new Error();
+                const headers = Gogo.userHeaders(accountId);
+                const result = await fetch('/api/session',{method:'DELETE',headers});
+                if (result.status === 403) {
+                    window.alert('账号已切换，未退出当前账号。');
+                    return location.reload();
+                }
                 if (!result.ok && result.status !== 401) throw new Error();
                 location.replace('/shop.html');
             } catch {

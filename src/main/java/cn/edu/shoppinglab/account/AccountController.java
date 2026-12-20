@@ -49,7 +49,11 @@ public class AccountController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
-        if (session != null) session.invalidate();
+        if (session == null) return;
+        if (session.getAttribute(SessionAccess.USER_ID) instanceof Long) {
+            SessionAccess.currentUser(request);
+        }
+        session.invalidate();
     }
 
     @GetMapping("/me")

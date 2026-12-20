@@ -10,7 +10,11 @@ export function el(tag, text, className) {
 let activeUser;
 export async function api(path, method='GET', data) {
     const headers = data ? {'Content-Type':'application/json'} : {};
-    if (activeUser && path.startsWith('me/')) headers['X-Expected-User'] = String(activeUser);
+    const logout = path === 'session' && method === 'DELETE';
+    // 注销必须沿用打开页面时的身份。重读会话会把另一标签页刚登录的账号当作退出目标。
+    if (logout && (!Number.isSafeInteger(activeUser) || activeUser <= 0))
+        throw new Error('无法确认当前账号，请刷新页面。');
+    if (logout || (activeUser && path.startsWith('me/'))) headers['X-Expected-User'] = String(activeUser);
     const response = await fetch(path.startsWith('/') ? path : '/api/' + path, {
         method, cache:'no-store',
         headers,

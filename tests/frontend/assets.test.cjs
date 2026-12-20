@@ -34,6 +34,7 @@ test('所有入口、依赖模块、CSS 背景和图标使用同一发布版本�
     assert.notEqual(release,'?v=202612180731','运行监控不能复用 7.3 的后台脚本');
     assert.notEqual(release,'?v=202612180801','商品详情、店铺和缓存监控不能复用第八轮脚本');
     assert.notEqual(release,'?v=202612180901','短错峰版不能复用旧回查等待脚本');
+    assert.notEqual(release,'?v=202612180902','限流反馈和图片校验不能复用第九轮脚本');
     const assets = new Set();
     for (const path of readdirSync(root,{recursive:true})) {
         if (!/\.(html|css|js)$/.test(path)) continue;

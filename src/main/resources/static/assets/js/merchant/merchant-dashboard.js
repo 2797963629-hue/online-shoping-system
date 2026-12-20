@@ -17,32 +17,57 @@ $('remove-image').onclick = () => {
     ++imageRead;
     $('picture').value = '';
     imageData = '';
+    $('edit-error').textContent = '';
     editor.querySelector('.submit').disabled = false;
     preview(null);
 };
 
 $('picture').onchange = () => {
     const file = $('picture').files[0];
-    if (!file) return;
     const token = ++imageRead;
     const save = editor.querySelector('.submit');
-    save.disabled = true;
     $('edit-error').textContent = '';
-    const invalid = () => {
+    if (!file) {
+        // 清空文件选择只取消本次上传，移除原图由专用按钮确认。
+        imageData = undefined;
+        preview(editing?.hasImage ? imageUrl(editing) : null);
+        save.disabled = false;
+        return;
+    }
+    save.disabled = true;
+    const invalid = reason => {
         if (token !== imageRead) return;
-        $('edit-error').textContent = '请选择不超过 2 MB 的 JPG 或 PNG 图片，或移除图片。';
+        $('picture').value = '';
+        $('edit-error').textContent = reason + '请重新选择或移除图片。';
         $('preview-box').hidden = false;
         $('preview').hidden = !$('preview').hasAttribute('src');
     };
-    if (!['image/jpeg','image/png'].includes(file.type) || file.size > 2097152) return invalid();
+    const formatError = '仅支持格式与文件内容一致的 JPG 或 PNG 图片。';
+    if (!['image/jpeg','image/png'].includes(file.type)) return invalid(formatError);
+    if (!file.size) return invalid('图片文件为空。');
+    if (file.size > 2 * 1024 * 1024) return invalid('图片大小不能超过 2 MB。');
     const reader = new FileReader();
     reader.onload = () => {
         if (token !== imageRead) return;
-        imageData = reader.result;
-        preview(imageData);
-        save.disabled = false;
+        // 浏览器能识别部分误标类型的图片，服务端要求文件签名与声明一致。
+        const start = reader.result.indexOf(',') + 1;
+        const signature = file.type === 'image/jpeg' ? '\xff\xd8\xff' : '\x89PNG\r\n\x1a\n';
+        if (!atob(reader.result.slice(start,start+12)).startsWith(signature)) return invalid(formatError);
+        const image = new Image();
+        image.onload = () => {
+            if (token !== imageRead) return;
+            const {naturalWidth:w,naturalHeight:h} = image;
+            if (!w || !h) return invalid('图片尺寸无效。');
+            if (w > 4096 || h > 4096) return invalid('图片单边不能超过 4096 像素。');
+            if (w * h > 12000000) return invalid('图片总像素不能超过 1200 万。');
+            imageData = reader.result;
+            preview(imageData);
+            save.disabled = false;
+        };
+        image.onerror = () => invalid('图片损坏或无法解码。');
+        image.src = reader.result;
     };
-    reader.onerror = invalid;
+    reader.onerror = reader.onabort = () => invalid('图片读取失败。');
     reader.readAsDataURL(file);
 };
 let categories = [];
