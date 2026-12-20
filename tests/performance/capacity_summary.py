@@ -16,6 +16,7 @@ def extract(rows, seconds):
     if (seconds not in (180, 900) or start['ready'] != 10000 or start['disconnected']
             or end['ready'] != 10000 or end['disconnected'] or end['mismatches']
             or load['errors'] or load['passed'] is not True or load['planned'] != seconds * 1000
+            or load['push']['count'] != 10000 or load['restockToRead']['count'] != 10000
             or load['overall']['count'] != load['planned'] or load['confirmed'] != seconds // 60 * 500
             or len(load['minutes']) != seconds // 60 or not all(m['passed'] is True for m in load['minutes'])
             or audit['receipt_rows'] != load['confirmed'] or audit['receipts_match'] is not True

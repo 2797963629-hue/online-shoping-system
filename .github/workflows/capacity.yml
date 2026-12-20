@@ -59,8 +59,8 @@ jobs:
             app:
               environment:
                 SPRING_DATASOURCE_URL: jdbc:mysql://db:13411/shopping_lab?allowPublicKeyRetrieval=true&sslMode=DISABLED
-                SHOP_EVENTS_CATALOG_DELAY_MS: "28"
-                JAVA_TOOL_OPTIONS: "-Xms64m -Xmx960m -XX:+UseG1GC -XX:MaxGCPauseMillis=100"
+                SHOP_EVENTS_CATALOG_DELAY_MS: "50"
+                JAVA_TOOL_OPTIONS: "-Xms1024m -Xmx2048m -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:CICompilerCount=2"
               ulimits:
                 nofile: 65536
           YAML
@@ -88,6 +88,12 @@ jobs:
                   totals = {k: row[k] for k in ('ready', 'minFree', 'disconnected', 'mismatches', 'confirmed', 'peak', 'errors', 'receipt_rows') if type(row.get(k)) is int}
                   for key in ('overall', 'refresh', 'restockToRead'):
                       totals[key] = {k:v for k,v in row.get(key, {}).items() if k in ('count', 'p95', 'p99') and type(v) in (int, float)}
+                  for key in ('order-dropped','add-dropped','refresh-dropped','pay-dropped','profile-dropped'):
+                      value = row.get('failures', {}).get(key)
+                      if type(value) is int:
+                          totals[key] = value
+                  if 'minutes' in row:
+                      totals['failedMinutes'] = [i for i, entry in enumerate(row['minutes'], 1) if entry.get('passed') is not True]
                   print('::notice title=Incomplete run::' + json.dumps(totals))
           PY
               exit 1

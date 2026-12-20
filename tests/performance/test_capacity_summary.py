@@ -9,7 +9,7 @@ class TestSummary(unittest.TestCase):
         self.rows = [dict(ready=10000, disconnected=0, minFree=620),
                      dict(ready=10000, disconnected=0, minFree=570, mismatches=0),
                      dict(planned=180000, overall=metrics, refresh=metrics, confirmed=1500,
-                          push=metrics, restockToRead=metrics, refreshPeak1s=dict(all=4022),
+                          push=dict(metrics, count=10000), restockToRead=dict(metrics, count=10000), refreshPeak1s=dict(all=4022),
                           errors=0, minutes=[dict(passed=True) for _ in range(3)], passed=True),
                      dict(phase="reconciliation", receipt_rows=1500,
                           receipts_match=True, reconciled=True, passed=True)]
@@ -17,6 +17,11 @@ class TestSummary(unittest.TestCase):
     def test_whitelist(self):
         self.assertNotIn("secret", str(summary.extract(self.rows, 180)))
         self.assertEqual(summary.extract(self.rows, 180)["minFree"], 570)
+
+    def test_do_not_report_a_partial_first_refresh(self):
+        self.rows[2]['restockToRead']['count'] = 6525
+        with self.assertRaises(ValueError):
+            summary.extract(self.rows, 180)
 
     def test_incomplete(self):
         for data in (self.rows[:-1], self.rows[1:], self.rows + self.rows, []):
