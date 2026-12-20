@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.common;
 
+import java.nio.CharBuffer;
 import org.apache.catalina.connector.Connector;
 import org.apache.coyote.http11.Http11NioProtocol;
 import org.apache.tomcat.util.net.NioEndpoint;
@@ -10,6 +11,7 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizerBeanPostPro
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.ClassPathBeanDefinitionScanner;
 import org.springframework.core.type.filter.AssignableTypeFilter;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,7 +22,7 @@ class CapacityConnectorTest {
     }
 
     @Test
-    void capacityOnlyReducesNioApplicationBuffers() {
+    void capacityReducesNioAndServletResponseBuffers() {
         checkBuffers(2048, "capacity");
     }
 
@@ -33,27 +35,28 @@ class CapacityConnectorTest {
             context.register(WebServerFactoryCustomizerBeanPostProcessor.class, TomcatServletWebServerFactory.class);
             context.refresh();
 
-            // 直接检查协议处理器持有的真实端点，不调用 init/start，也不绑定端口。
-            var endpoint = new NioEndpoint();
-            var protocol = new Http11NioProtocol(endpoint);
-            var connector = new Connector(protocol);
-            int requestHeader = protocol.getMaxHttpRequestHeaderSize();
-            int responseHeader = protocol.getMaxHttpResponseHeaderSize();
-            int connections = protocol.getMaxConnections();
-            int postSize = connector.getMaxPostSize();
-            int swallowSize = protocol.getMaxSwallowSize();
-            context.getBean(TomcatServletWebServerFactory.class).getConnectorCustomizers()
-                    .forEach(customizer -> customizer.customize(connector));
+            // 与工厂一样按协议类名创建连接器，不启动服务器、不绑定端口。
+            var factory = context.getBean(TomcatServletWebServerFactory.class);
+            var connector = new Connector(factory.getProtocol());
+            factory.getConnectorCustomizers().forEach(customizer -> customizer.customize(connector));
+            var protocol = assertInstanceOf(Http11NioProtocol.class, connector.getProtocolHandler());
+            var endpoint = assertInstanceOf(NioEndpoint.class, ReflectionTestUtils.getField(protocol, "endpoint"));
+            var baseline = new Http11NioProtocol();
+            var response = connector.createResponse(new org.apache.coyote.Response());
+            var output = ReflectionTestUtils.getField(response, "outputBuffer");
+            var chars = assertInstanceOf(CharBuffer.class, ReflectionTestUtils.getField(output, "cb"));
 
             var socket = endpoint.getSocketProperties();
             assertAll(
                     () -> assertEquals(expected, socket.getAppReadBufSize()),
                     () -> assertEquals(expected, socket.getAppWriteBufSize()),
-                    () -> assertEquals(requestHeader, protocol.getMaxHttpRequestHeaderSize()),
-                    () -> assertEquals(responseHeader, protocol.getMaxHttpResponseHeaderSize()),
-                    () -> assertEquals(connections, protocol.getMaxConnections()),
-                    () -> assertEquals(postSize, connector.getMaxPostSize()),
-                    () -> assertEquals(swallowSize, protocol.getMaxSwallowSize()));
+                    () -> assertEquals(expected, response.getBufferSize()),
+                    () -> assertEquals(expected, chars.capacity()),
+                    () -> assertEquals(baseline.getMaxHttpRequestHeaderSize(), protocol.getMaxHttpRequestHeaderSize()),
+                    () -> assertEquals(baseline.getMaxHttpResponseHeaderSize(), protocol.getMaxHttpResponseHeaderSize()),
+                    () -> assertEquals(baseline.getMaxConnections(), protocol.getMaxConnections()),
+                    () -> assertEquals(new Connector(baseline).getMaxPostSize(), connector.getMaxPostSize()),
+                    () -> assertEquals(baseline.getMaxSwallowSize(), protocol.getMaxSwallowSize()));
         }
     }
 }

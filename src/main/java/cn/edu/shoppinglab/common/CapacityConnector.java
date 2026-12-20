@@ -5,12 +5,13 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
-/** 大量轻量 SSE 连接只需小块 NIO 缓冲。保留 HTTP 请求头、文件、响应体大小限制。 */
+/** 容量模式缩小 NIO 和 Servlet 响应缓冲，保留请求头、上传及连接限制。 */
 @Component
 @Profile("capacity")
 final class CapacityConnector implements WebServerFactoryCustomizer<TomcatServletWebServerFactory> {
     @Override
     public void customize(TomcatServletWebServerFactory factory) {
+        factory.setProtocol(CapacityNioProtocol.class.getName());
         factory.addConnectorCustomizers(connector -> {
             if (!connector.setProperty("socket.appReadBufSize", "2048")
                     || !connector.setProperty("socket.appWriteBufSize", "2048")) {

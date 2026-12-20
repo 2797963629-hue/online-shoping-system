@@ -94,8 +94,8 @@ public class EventStreams implements HttpSessionListener {
         });
     }
 
-    // 每 50ms 最多检查 8 组。按人数拆散首次广播和连续变更，任何单组都不能阻塞轮转。
-    @Scheduled(fixedDelay=50)
+    // 每轮最多检查 8 组，结束后默认等待 50ms，避免积压时连续追赶调度。
+    @Scheduled(fixedDelayString = "#{@catalogPacing.delayMillis()}")
     public void broadcastCatalog() {
         int clients = 0;
         for (int i = 0; i < GROUPS_PER_TICK; i++) {

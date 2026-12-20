@@ -71,6 +71,20 @@ python tests/verify_database.py --compose --fault-test 18088 --isolated-test-db 
 
 ## 独立性能复测
 
+### 第十一轮 长连接与数据库采样
+
+先按下节准备独立环境。[双机预检](performance/split-host.md)适用于独立 Linux 负载机。同机测试须单独标出，保留 320 MiB 保护。容量模式的 Tomcat NIO 和 Servlet 响应缓冲均为 2048，普通模式不变。公开广播等待默认 50 ms，容量模式可用 `--shop.events.catalog-delay-ms=28` 试验，边界 25–50 ms。间隔缩短可能提高回查峰值，比较滑动一秒请求数和补货至首次正确回查 P99。使用第九轮的多级缓存参数，记录 Redis 错误与回退。
+
+在服务机的独立 MySQL 8.4 实例执行以下采样。使用恢复演练同格式的本地 root 临时配置，保留 Performance Schema。开始前和注册结束时可各存一份快照，命名区分开。与第八轮的 watch 及压测端 ready 时间对齐。使用 Python 3 和 UTF-8 终端。
+
+```sh
+python -B tests/performance/db_cost.py --mysql "$MYSQL" --client-config "$CNF" --isolated-test-db > before.json
+# 独立终端执行负载。计时完成时再读一次
+python -B tests/performance/db_cost.py --mysql "$MYSQL" --client-config "$CNF" --isolated-test-db --before before.json > delta.json
+```
+
+按语句摘要报告常规读写，未覆盖 WITH 和事务控制。累计 SQL 时间包含等待且可并行，不能直接当作请求耗时。InnoDB 行锁为全实例增量，表锁另计。连接池瞬时采样可能错过短等待。原始采样不入库。
+
 ### 7.2 万人容量验收
 
 [capacity.py](performance/capacity.py) 只接受本机 HTTP 端口，需 Node.js 24、Python 3.10+、MySQL 8.4 客户端及可丢弃的独立库。拒绝应用 8080 和数据库 3306。先确认客户端配置和应用指向同一新建实例，启用 Performance Schema。合成商品含图片，测试结束按批次移除；新建账号、商家、购物车和交易保留用于对账。完成后停用整套测试环境。切勿使用日常库或复用正在接收业务流量的实例。
