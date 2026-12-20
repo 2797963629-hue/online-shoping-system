@@ -25,6 +25,8 @@ public class EventStreams implements HttpSessionListener {
     private final AtomicInteger sequence = new AtomicInteger();
     private final AtomicInteger catalogSequence = new AtomicInteger();
     private final AtomicLong catalogVersion = new AtomicLong();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CatalogPacing pacing;
     private static final int GROUPS_PER_TICK = 8;
     private static final int CLIENTS_PER_TICK = 200;
     private final List<CatalogGroup> catalog = IntStream.range(0, 64).mapToObj(i -> new CatalogGroup()).toList();
@@ -97,6 +99,8 @@ public class EventStreams implements HttpSessionListener {
     // 每轮最多检查 8 组，结束后默认等待 50ms，避免积压时连续追赶调度。
     @Scheduled(fixedDelayString = "#{@catalogPacing.delayMillis()}")
     public void broadcastCatalog() {
+        if (pacing != null && !pacing.allow(catalogVersion.get())) return;
+        int visited = 0;
         int clients = 0;
         for (int i = 0; i < GROUPS_PER_TICK; i++) {
             var group = catalog.get(nextCatalog);
@@ -105,7 +109,9 @@ public class EventStreams implements HttpSessionListener {
             nextCatalog = (nextCatalog + 1) % catalog.size();
             clients += size;
             dispatch(group);
+            visited++;
         }
+        if (pacing != null) pacing.visited(visited);
     }
 
     private void dispatch(CatalogGroup group) {

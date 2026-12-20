@@ -17,7 +17,11 @@ permissions:
 jobs:
   capacity:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        seconds: ${{ fromJSON(github.event_name == 'push' && '["180","900"]' || format('["{0}"]', inputs.seconds)) }}
     env:
       COMPOSE_PROJECT_NAME: gougo-load-${{ github.run_id }}-${{ github.run_attempt }}
       COMPOSE_FILE: compose.yaml:compose.redis.yaml:compose.capacity-ci.yaml
@@ -25,7 +29,7 @@ jobs:
       GOUGO_PORT: "18211"
       GOUGO_PAGE_LIMIT: "64"
       GOUGO_DETAIL_LIMIT: "256"
-      DURATION: ${{ inputs.seconds || '180' }}
+      DURATION: ${{ matrix.seconds }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -69,10 +73,25 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=336 --max-semi-space-size=8
         run: |
+          set -o pipefail
           ulimit -Sn 32768
           python -B -u tests/performance/capacity.py --port "$GOUGO_PORT" --client-config "$RUNNER_TEMP/load.cnf" \
             --isolated-test-db --customers --streams --storefront --seconds "$DURATION" --stagger candidate \
-            | tee "$RUNNER_TEMP/results.jsonl"
+            | tee "$RUNNER_TEMP/results.jsonl" || {
+              python - "$RUNNER_TEMP/results.jsonl" <<'PY'
+          import sys, json
+          for line in open(sys.argv[1]):
+              if not line.startswith('{'):
+                  continue
+              row = json.loads(line)
+              if 'passed' in row or 'ready' in row:
+                  totals = {k: row[k] for k in ('ready', 'minFree', 'disconnected', 'mismatches', 'confirmed', 'peak', 'errors', 'receipt_rows') if type(row.get(k)) is int}
+                  for key in ('overall', 'refresh', 'restockToRead'):
+                      totals[key] = {k:v for k,v in row.get(key, {}).items() if k in ('count', 'p95', 'p99') and type(v) in (int, float)}
+                  print('::notice title=Incomplete run::' + json.dumps(totals))
+          PY
+              exit 1
+            }
           report=$(python -B tests/performance/capacity_summary.py "$DURATION" < "$RUNNER_TEMP/results.jsonl")
           echo "::notice title=Storefront capacity::$report"
           echo "$report" >> "$GITHUB_STEP_SUMMARY"

@@ -24,6 +24,37 @@ public final class CatalogPacing {
         }
     }
 
+    // 只由单个 fixedDelay 任务访问。空闲后的第一圈加速，不能让连续扣库存
+    // 无限续上快速窗口，否则大量回查会抢占下单请求。按实际经过的分组数计圈。
+    private long seen;
+    private int remaining, quiet;
+    private boolean skip;
+
+    boolean allow(long version) {
+        if (delayMillis == 50) return true;
+        if (version != seen) {
+            if (seen == 0 || quiet >= 160) {
+                remaining = 64;
+                skip = false;
+            }
+            seen = version;
+            quiet = 0;
+        } else if (quiet < 160) {
+            quiet++;
+        }
+        if (skip) {
+            skip = false;
+            return false;
+        }
+        return true;
+    }
+
+    void visited(int groups) {
+        if (delayMillis == 50) return;
+        remaining = Math.max(0, remaining - groups);
+        skip = remaining == 0;
+    }
+
     public int delayMillis() {
         return delayMillis;
     }
