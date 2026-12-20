@@ -8,8 +8,48 @@ else:
     from helpers import ADDRESS, CART, CHECKOUT, GOODS, ORDERS, Session, new_user, parallel, product, store
 
 
+def verify_direct_stock(seller, buyer):
+    pid = product(seller, '直购补货', 7.5, 1)
+    addr = buyer.delivery()
+    purchase = dict(**addr, productId=pid, quantity=1, confirmedPrice=7.5, requestId=str(uuid4()))
+    retry = dict(purchase, requestId=str(uuid4()), quantity=2)
+    lookup = CHECKOUT + '/' + retry['requestId']
+    logs = f'/api/merchant/stock-logs?productId={pid}'
+
+    def conflict(payload, reason):
+        status, error = buyer.send('/api/orders', payload)
+        assert status == 409 and reason in error.get('detail', ''), (status, error.get('detail'))
+
+    # 还有一件但买两件，不能让缺货掩盖地址或价格错误。
+    wrong_price = dict(retry, confirmedPrice=8)
+    conflict(dict(wrong_price, revision=addr['revision'] + 1), '收货地址已变更')
+    conflict(wrong_price, '售价已调整')
+    conflict(retry, '库存不足')
+    assert buyer.send(lookup)[0] == 404 and buyer.check(ORDERS) == []
+    assert buyer.check(f'/products/{pid}')['stockQty'] == 1 and len(seller.check(logs)) == 1
+
+    receipt = buyer.check('/api/orders', purchase)
+    assert receipt['orderAmount'] == 7.5 and buyer.check(f'/products/{pid}')['stockQty'] == 0
+    assert buyer.check('/api/orders', purchase) == receipt
+    conflict(dict(purchase, quantity=2), '请求号已用于')
+    conflict(retry, '库存不足')
+    assert buyer.send(lookup)[0] == 404 and len(buyer.check(ORDERS)) == 1
+    buyer.pay(receipt['groupId'])
+
+    seller.check(f'{GOODS}/{pid}/stock', dict(requestId=str(uuid4()), delta=2))
+    second = buyer.check('/api/orders', retry)
+    assert second['orderId'] != receipt['orderId'] and second['orderAmount'] == 15
+    assert buyer.check(lookup)['orders'][0]['orderId'] == second['orderId']
+    assert len(buyer.check(ORDERS)) == 2 and buyer.check(f'/products/{pid}')['stockQty'] == 0
+    assert [(r['changeType'], r['delta']) for r in seller.check(logs)[::-1]] == [
+        ('MANUAL', 1), ('RESERVE', -1), ('MANUAL', 2), ('RESERVE', -2)]
+    buyer.pay(second['groupId'])
+    print('通过：直购按地址、价格、库存顺序校验，售罄后重试不重复成交，缺货回滚后原号补货可成交')
+
+
 def verify(port):
     a, b = Session(port, 'shop_owner'), store(port)
+    verify_direct_stock(a, new_user(port))
     user, outsider = new_user(port), new_user(port)
     addr = user.delivery()
     address_path = ADDRESS + '/' + str(addr['addressId'])

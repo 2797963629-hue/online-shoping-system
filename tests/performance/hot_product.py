@@ -1,28 +1,32 @@
-"""GG-022 本机隔离库单品争抢。每人只发一笔订单，核账后另行模拟付款。"""
+"""GG-022/037 本机隔离库单品争抢。每人只发一笔订单，核账后另行模拟付款。"""
 import argparse
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, redirect_stdout
+from contextlib import closing, contextmanager, ExitStack, redirect_stdout
 from http.client import HTTPConnection
 from io import StringIO
 import json
-from math import ceil
+from math import ceil, isclose, isfinite
 from pathlib import Path
+from queue import SimpleQueue
 import shutil
 import subprocess
 import sys
-from threading import Barrier
+from threading import Barrier, local
 from time import perf_counter
 from typing import NamedTuple
 from unittest.mock import patch
 from uuid import uuid4
 
 import catalog_probe
+import restore_probe
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'integration'))
 from helpers import product, store
 
 PRICE = 2.50
+worker = local()
 
 
 class Buyer(NamedTuple):
@@ -55,14 +59,39 @@ def sql(args, query):
                           timeout=30, check=True).stdout.strip()
 
 
+@contextmanager
+def connections(port, count):
+    # 初始化时只创建客户端。每条工作线程独占一个客户端，认证只来自当前请求。
+    clients = SimpleQueue()
+
+    def bind():
+        worker.connection = clients.get_nowait()
+
+    with ExitStack() as stack:
+        for _ in range(count):
+            clients.put(stack.enter_context(closing(HTTPConnection('127.0.0.1', port, timeout=30))))
+        with ThreadPoolExecutor(count, initializer=bind) as pool:
+            yield pool
+
+
 def request(port, method, path, payload=None, cookie=''):
-    with closing(HTTPConnection('127.0.0.1', port, timeout=30)) as conn:
+    def send(conn):
         conn.request(method, path, None if payload is None else json.dumps(payload).encode(),
                      {'Content-Type': 'application/json', 'Cookie': cookie})
         response = conn.getresponse()
         status, raw = response.status, response.read()
         session = response.getheader('Set-Cookie', '').split(';', 1)[0]
         return status, json.loads(raw) if raw else {}, session
+
+    conn = getattr(worker, 'connection', None)
+    if conn is None:
+        with closing(HTTPConnection('127.0.0.1', port, timeout=30)) as one:
+            return send(one)
+    try:
+        return send(conn)
+    except Exception:
+        conn.close()
+        raise
 
 
 def verify_instance(args):
@@ -170,6 +199,68 @@ def summary(samples):
                 send_p99_ms=percentile(offsets, .99), p95_ms=percentile(ms, .95), p99_ms=percentile(ms, .99))
 
 
+def preconnect(port, pid, name, buyers, payloads):
+    # Cookie 和每笔回执只通过匿名管道传递，命令行与报告仅保留聚合值。
+    customers = [dict(cookie=b.cookie, payload=p.decode('utf-8'))
+                 for b, p in zip(buyers, payloads, strict=True)]
+    process = subprocess.run(['node', str(Path(__file__).with_name('hot_burst.cjs'))],
+                             input=json.dumps(dict(isolated=True, port=port, customers=customers)),
+                             capture_output=True, encoding='utf-8', timeout=110, check=True)
+    data = json.loads(process.stdout)
+
+    def duration(value):
+        if type(value) not in (int, float) or not isfinite(value) or not 0 <= value <= 110000:
+            raise ValueError
+        return value
+
+    samples, starts, sent, ends = [], [], [], []
+    for buyer, result in zip(buyers, data['results'], strict=True):
+        status = result['status']
+        if type(status) is not int or not (status == 0 or 100 <= status <= 599):
+            raise ValueError
+        outcome = classify(status, result['body'], pid, name)
+        start, finish, ms = result['startMs'], result['sentMs'], result['ms']
+        if start is not None:
+            starts.append(duration(start))
+            end = duration(start + duration(ms))
+        if finish is None:
+            if status not in (0, 408) or (start is None and ms is not None):
+                raise ValueError
+            samples.append(Sample(outcome))
+            continue
+        if start is None or not start <= duration(finish) <= end + 1e-6:
+            raise ValueError
+        sent.append(finish)
+        ends.append(end)
+        sale = None
+        if outcome == 'success':
+            body = result['body']
+            sale = Sale(buyer.uid, buyer.token, body['orderId'], body['groupId'])
+        samples.append(Sample(outcome, finish / 1000, ms, sale))
+
+    # 从 finish 到响应结束才算在途。重建区间，允许同一时刻先结束或先发出。
+    connected, peak = data['preconnected'], data['peakInFlight']
+    ends.sort()
+    low = high = int(bool(sent))
+    for i, at in enumerate(sorted(sent), 1):
+        low = max(low, i - bisect_right(ends, at + 1e-6))
+        high = max(high, i - bisect_left(ends, at - 1e-6))
+    if (type(connected) is not int or not len(starts) <= connected <= len(buyers)
+            or type(peak) is not int or not low <= peak <= high):
+        raise ValueError
+    for key, times in [('launchSpanMs', starts), ('sendSpanMs', sent)]:
+        span = max(times) - min(times) if times else 0
+        if not isclose(duration(data[key]), span, abs_tol=1e-6):
+            raise ValueError
+
+    metrics = summary(samples)
+    metrics.update(preconnected=connected, launched=len(starts), peak_in_flight=peak,
+                   launch_span_ms=round(data['launchSpanMs'], 3))
+    for q in (95, 99):
+        metrics[f'end_to_end_p{q}_ms'] = round(ends[ceil(q * len(ends) / 100) - 1], 3) if ends else None
+    return samples, metrics
+
+
 def locks(args):
     rows = sql(args, """SELECT LOWER(variable_name), variable_value FROM performance_schema.global_status
                         WHERE variable_name IN ('Innodb_row_lock_waits','Innodb_row_lock_time')""")
@@ -239,7 +330,7 @@ def pay(port, buyers, sales):
         except Exception:
             return 'error'
 
-    with ThreadPoolExecutor(8) as pool:
+    with connections(port, 8) as pool:
         counts = Counter(success=0, timeout=0, error=0)
         counts.update(pool.map(settle, sales))
     return counts
@@ -253,15 +344,19 @@ def run(args, first, report):
     item = owner.check(f'/products/{pid}')
     if item['productId'] != pid or item['stockQty'] != args.stock or item['unitPrice'] != PRICE:
         raise ValueError
-    with ThreadPoolExecutor(5) as pool:
+    with connections(args.port, 5) as pool:
         buyers = [first, *pool.map(lambda _: register(args.port), range(args.users - 1))]
         if any(len(set(column)) != args.users for column in zip(*buyers)):
             raise ValueError
         payloads = list(pool.map(lambda b: prepare(args.port, b, pid), buyers))
     report.update(phase='orders', prepare_ms=round((perf_counter() - start) * 1000, 2))
     waits, ms = locks(args)
-    samples = burst(args.port, pid, item['productName'], buyers, payloads)
-    report.update(summary(samples))
+    if args.preconnect:
+        samples, metrics = preconnect(args.port, pid, item['productName'], buyers, payloads)
+        report.update(metrics)
+    else:
+        samples = burst(args.port, pid, item['productName'], buyers, payloads)
+        report.update(summary(samples))
     after_waits, after_ms = locks(args)
     report.update(phase='reserved', row_lock_waits=after_waits-waits, row_lock_ms=after_ms-ms)
     sales = [sample.sale for sample in samples if sample.sale]
@@ -295,10 +390,17 @@ def options(argv):
     parser.add_argument('--isolated-test-db', action='store_true')
     parser.add_argument('--users', type=int, required=True)
     parser.add_argument('--stock', type=int, required=True)
+    parser.add_argument('--preconnect', action='store_true',
+                        help='Node 预连接，仅允许 300、1000、3000、10000 人，库存为人数的十分之一')
     args = parser.parse_args(argv)
     if not (__debug__ and args.isolated_test_db and args.mysql and args.client_config.is_file()
-            and 1024 <= args.port <= 65535 and args.port != 8080
-            and 1 <= args.users <= 500 and 1 <= args.stock <= 10000):
+            and 1024 <= args.port <= 65535 and args.port not in (8080, 3306)):
+        raise ValueError
+    if args.preconnect:
+        if not (args.users in (300, 1000, 3000, 10000) and args.stock * 10 == args.users
+                and shutil.which('node')):
+            raise ValueError
+    elif not (1 <= args.users <= 500 and 1 <= args.stock <= 10000):
         raise ValueError
     return args
 
@@ -308,8 +410,13 @@ def main(argv=None):
     try:
         args = options(argv)
         report.update(phase='database', users=args.users, stock=args.stock)
+        if args.preconnect:
+            expected_port, _ = restore_probe.client(args.client_config)
+            if expected_port == args.port:
+                raise ValueError
+            restore_probe.Instance(args, args.client_config, expected_port).identify(source=True)
         port = int(sql(args, 'SELECT @@port'))
-        if not 1024 <= port <= 65535 or port == 3306:
+        if not 1024 <= port <= 65535 or port == 3306 or (args.preconnect and port != expected_port):
             raise ValueError
         report['phase'] = 'identity'
         verify_instance(args)

@@ -125,7 +125,7 @@ python -B tests/verify_database.py --client-config C:\临时目录\client.cnf
 复用上节隔离环境与 `$options`，使用新建的专用测试库。7.3 万人对照使用 `java -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xms64m -Xmx1280m -XX:ActiveProcessorCount=6` 启动同一 JAR，保留上节独立端口和 `capacity` 参数。测试会创建账号、店铺和交易记录。关单实验会改动本批测试订单的截止时间。禁止在接收业务流量或其他写入的实例运行。不同场景分时运行，避免其他订单到期造成无关通知。
 
 ```powershell
-node --test tests/frontend/*.test.cjs tests/performance/customer_load.test.cjs
+node --test tests/frontend/*.test.cjs tests/performance/*.test.cjs
 python -B tests/run_tests.py --port 18121 --suite events
 python -B tests/performance/expiry_backlog.py @options --groups 300
 python -B tests/performance/capacity.py @options --customers --streams --storefront --users 200 --rps 20
@@ -150,7 +150,7 @@ python -B tests/performance/capacity.py @options --customers --streams --storefr
 
 ```powershell
 python -B -m unittest discover -s tests/performance -p "test_*.py"
-node --test tests/frontend/*.test.cjs tests/performance/customer_load.test.cjs
+node --test tests/frontend/*.test.cjs tests/performance/*.test.cjs
 python -B tests/run_tests.py --port 18121 --suite operations
 ```
 
@@ -161,6 +161,22 @@ python -B tests/performance/hot_product.py @options --users 20 --stock 3
 python -B tests/performance/hot_product.py @options --users 100 --stock 10
 python -B tests/performance/hot_product.py @options --users 300 --stock 30
 ```
+
+**第十三轮单品争抢**　另备全新的非默认端口测试库、恢复演练同格式的临时 MySQL 8.4 客户端配置、Node 24 和容量模式应用。测试时关闭来源限流，目录缓存关闭，数据库仅供一个应用使用。内存和可用 TCP 端口必须能支持目标规模。不可在日常库、共用环境或生产执行。每档独立商品，按下列顺序进行，失败先核查输出。
+
+```powershell
+$options = @('--port', '18213', '--mysql', $mysql, '--client-config', $cnf, '--isolated-test-db')
+foreach ($count in 300, 1000, 3000, 10000) {
+    python -B tests/performance/hot_product.py @options --preconnect --users $count --stock ($count / 10)
+    if ($LASTEXITCODE) { throw '争抢或交易核验失败' }
+}
+python -B tests/verify_database.py --mysql $mysql --client-config $cnf
+```
+
+- 每用户分别注册并创建收货地址。准备及付款复用工作线程的连接，每次显式携带相应 Cookie。Node 通过进程内管道接收请求，订单每人一条预连接，每 100 ms 最多建 80 条。统一起跑后分批让出事件循环以便接收响应。一次请求只尝试一次。
+- `launched` 是发起数，`sent` 是客户端写完数。预连接模式下 `send_span_ms` 按写完时间计算，`launch_span_ms` 按调用开始时间计算。`peak_in_flight` 从客户端写完请求到读完响应或失败，Python 按原始区间交叉核验。该值不能推断服务器同时在执行多少条 SQL。
+- `p95_ms`、`p99_ms` 从每次请求发起计时，`end_to_end_p99_ms` 从统一起跑计时，均仅涵盖已发送请求，包含售罄，未包含账号准备和事后付款。预连接失败、超时、冲突与技术错误不能计入售罄。`passed` 是请求结果和交易正确性判定，须另看发完跨度、实际在途及端到端延迟评估性能。不要将混合负载的响应分位数与单品瞬时争抢直接对比。
+- [双实例与网关切换](../deploy/cluster.md)单独验证会话、通知、定时任务和故障恢复。热品单机结果不代表双节点同时压测。
 
 **故障与恢复**　锁演练先生成独立结算组，设置共同到期时间，在另一连接持有首组行锁，记录首次发现、最老积压达到 10 秒及解除后的清空时间。检查 MySQL 确有等待、公开商品查询连续成功、逐组关单与库存仅释放一次。先确认没有其他待到期样本。探针约每 200 毫秒查询一次，管理员界面有自己的刷新周期。
 

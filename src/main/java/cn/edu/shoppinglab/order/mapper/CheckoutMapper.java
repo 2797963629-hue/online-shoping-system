@@ -10,7 +10,7 @@ import org.apache.ibatis.annotations.*;
 public interface CheckoutMapper {
     record Offer(long productId, String productName, BigDecimal unitPrice, int stockQty, int isActive,
                  int blocked, int enabled, long ownerId, long shopId, String shopName) {}
-    record Group(long groupId, String source, Long addressId, Long revision) {}
+    record Group(long groupId, String source, Long addressId, Long revision, boolean hasOrders) {}
 
     // 并发重试在唯一键处等待。首笔事务失败则等待者可以重新创建结算组。
     @Insert("""
@@ -20,11 +20,21 @@ public interface CheckoutMapper {
         """)
     void reserve(long user, String token, String source, Long address, Long revision);
 
+    // 复用 uq_group_shop 的 group_id 前缀。新结算组不必先关联订单明细、退款、物流等表。
     @Select("""
-        SELECT group_id,source,address_id,revision FROM checkout_group
-        WHERE user_id=#{user} AND request_id=UUID_TO_BIN(#{token})
+        SELECT g.group_id,g.source,g.address_id,g.revision,
+               EXISTS(SELECT 1 FROM sales_order o WHERE o.group_id=g.group_id) AS has_orders
+        FROM checkout_group g WHERE g.user_id=#{user} AND g.request_id=UUID_TO_BIN(#{token})
         """)
     Group find(long user, String token);
+
+    // 普通读仅识别可以直接拒绝的缺货请求，其他情况交给锁定读判定。
+    @Select("""
+        SELECT p.product_name FROM product p JOIN shop s ON s.shop_id=p.shop_id
+        WHERE p.product_id=#{id} AND p.is_active=1 AND p.blocked=0 AND s.enabled=1
+          AND s.owner_id<>#{user} AND p.unit_price=#{price} AND p.stock_qty<#{quantity}
+        """)
+    String shortageName(long user, long id, BigDecimal price, int quantity);
 
     @Update("""
         UPDATE checkout_group SET recipient=#{address.recipient},phone=#{address.phone},location=#{address.location}

@@ -2,6 +2,7 @@
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+from copy import deepcopy
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -135,6 +136,22 @@ class Isolation(unittest.TestCase):
         with patch.object(hot, 'sql', return_value='3306'), patch.object(hot, 'register', side_effect=AssertionError):
             self.assertEqual(self.run_cli('--port', '18121', '--isolated-test-db'), 'database')
 
+    def test_preconnect_must_check_db_identity_before_any_fixture(self):
+        with patch.object(hot, 'sql', return_value='3308'), patch.object(hot, 'verify_instance') as app, \
+                patch.object(hot.shutil, 'which', return_value='node'):
+            self.assertEqual(self.run_cli('--port', '18121', '--isolated-test-db', '--preconnect',
+                                          '--users', '300', '--stock', '30'), 'database')
+            app.assert_not_called()
+
+    def test_preconnect_rejects_mysql_client_resolving_to_a_different_port(self):
+        with patch.object(hot, 'sql', return_value='13414'), patch.object(hot, 'verify_instance') as app, \
+                patch.object(hot.restore_probe, 'client', return_value=(13413, 'sensitive')), \
+                patch.object(hot.restore_probe.Instance, 'identify'), patch.object(hot.shutil, 'which', return_value='node'):
+            app.side_effect = ValueError
+            self.assertEqual(self.run_cli('--port', '18213', '--isolated-test-db', '--preconnect',
+                                          '--users', '300', '--stock', '30'), 'database')
+            app.assert_not_called()
+
     def test_mismatched_app_receives_only_the_read_before_registration(self):
         matched = dict(productName='sensitive 收纳盒 0000', stockQty=0, productId=30)
         for status, items in [(200, []), (200, [matched, matched]), (403, [matched]),
@@ -154,6 +171,95 @@ class Isolation(unittest.TestCase):
         self.assertEqual(status.exception.code, 0)
         self.assertTrue(out.getvalue().startswith('{'))
         self.assertIn('--users', json.loads(out.getvalue())['help'])
+
+
+class Preconnect(unittest.TestCase):
+    def options(self, users, stock, *flags):
+        args = ['--port', '18213', '--isolated-test-db', '--mysql', 'mysql', '--client-config', __file__,
+                '--users', str(users), '--stock', str(stock), *flags]
+        with patch.object(hot.shutil, 'which', return_value='node'):
+            return hot.options(args)
+
+    def test_fixed_tiers_and_one_tenth_stock_never_expand_the_threaded_mode(self):
+        for n in (300, 1000, 3000, 10000):
+            self.assertTrue(self.options(n, n // 10, '--preconnect').preconnect)
+        self.assertFalse(self.options(500, 12).preconnect)
+        for args in [(501, 50), (10000, 1000), (500, 50, '--preconnect'),
+                     (300, 31, '--preconnect'), (1000, 99, '--preconnect'),
+                     (300, 30, '--preconnect', '--port', '3306')]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.options(*args)
+
+    def test_worker_reuses_socket_but_not_cookie_and_does_not_retry_a_write(self):
+        with patch.object(hot, 'HTTPConnection') as client:
+            conn = client.return_value
+            response = conn.getresponse.return_value
+            response.getheader.return_value = ''
+            response.read.return_value = b''
+            conn.request.side_effect = [None, TimeoutError, None]
+            with hot.connections(18213, 1) as pool:
+                for index in range(3):
+                    job = pool.submit(hot.request, 18213, 'POST', '/api/me/addresses', {}, f'id={index}')
+                    if index == 1:
+                        with self.assertRaises(TimeoutError):
+                            job.result()
+                        self.assertTrue(conn.close.called)
+                    else:
+                        job.result()
+            self.assertEqual(client.call_count, 1)
+            self.assertEqual([c.args[3]['Cookie'] for c in conn.request.call_args_list], ['id=0', 'id=1', 'id=2'])
+            self.assertGreaterEqual(conn.close.call_count, 2)
+
+    def setUp(self):
+        self.buyers = [hot.Buyer(i, 'buyer', f'id=sensitive{i}', f'request{i}') for i in (7, 8)]
+        self.data = dict(preconnected=2, peakInFlight=2, launchSpanMs=5, sendSpanMs=7, results=[
+            dict(status=200, startMs=3, sentMs=4, ms=14,
+                 body=dict(orderId=51, groupId=31, productId=13, salePrice=2.5,
+                           quantity=1, orderAmount=2.5, payStatus='UNPAID')),
+            dict(status=409, startMs=8, sentMs=11, ms=13, body=dict(detail='样品 库存不足，请调整数量。')),
+        ])
+
+    def simulate(self, data):
+        with patch.object(hot.subprocess, 'run') as driver:
+            driver.return_value.stdout = json.dumps(data)
+            samples, report = hot.preconnect(18213, 13, '样品', self.buyers, [b'{}', b'{}'])
+            cmd, kwargs = driver.call_args
+            self.assertNotIn('sensitive', str(cmd))
+            self.assertEqual(kwargs['timeout'], 110)
+            self.assertTrue(kwargs['capture_output'])
+            self.assertEqual(json.loads(kwargs['input']), dict(isolated=True, port=18213, customers=[
+                dict(cookie='id=sensitive7', payload='{}'), dict(cookie='id=sensitive8', payload='{}')]))
+        self.assertNotIn('sensitive', json.dumps(report))
+        self.assertNotIn('request7', json.dumps(report))
+        return samples, report
+
+    def test_individual_receipts_and_absolute_completion_latency(self):
+        samples, report = self.simulate(self.data)
+        self.assertEqual(samples[0].sale, hot.Sale(7, 'request7', 51, 31))
+        self.assertEqual(samples[1].outcome, 'sold_out')
+        self.assertEqual(report['peak_in_flight'], 2)
+        self.assertEqual(report['launch_span_ms'], 5)
+        self.assertEqual(report['send_span_ms'], 7)
+        self.assertEqual(report['p99_ms'], 14)
+        self.assertEqual(report['end_to_end_p95_ms'], 21)
+        self.assertEqual(report['end_to_end_p99_ms'], 21)
+
+    def test_connection_failure_is_not_a_send_and_does_not_drop_other_sales(self):
+        self.data.update(preconnected=1, peakInFlight=1, launchSpanMs=0, sendSpanMs=0)
+        self.data['results'][1] = dict(status=408, startMs=None, sentMs=None, ms=None, body=None)
+        samples, report = self.simulate(self.data)
+        self.assertIsNotNone(samples[0].sale)
+        self.assertEqual(report['sent'], 1)
+        self.assertEqual(report['counts']['timeout'], 1)
+
+    def test_invalid_driver_output_is_not_reported_as_measured(self):
+        for field, value in [('results', []), ('peakInFlight', 3), ('peakInFlight', 1), ('sendSpanMs', 5),
+                             ('preconnected', 0), ('launchSpanMs', 6), ('ms', -1), ('ms', float('nan')),
+                             ('sentMs', 20), ('sentMs', 2), ('startMs', False), ('sentMs', None)]:
+            data = deepcopy(self.data)
+            (data if field in data else data['results'][0])[field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                self.simulate(data)
 
 
 class Burst(unittest.TestCase):

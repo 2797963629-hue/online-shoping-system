@@ -81,12 +81,13 @@ public class CheckoutService {
         checkout.reserve(user, token, source, input.addressId(), input.revision());
         var group = checkout.find(user, token);
         long groupId = group.groupId();
-        var previous = query.orders(user, null, null, groupId);
-        if (!previous.isEmpty()) {
+        if (group.hasOrders()) {
             // 必须先查成交快照。此前的购物车行或地址在重试时可能已不存在。
             if (!(group.source().equals(source) || (!cart && group.source().equals("LEGACY")))
                     || !Objects.equals(input.addressId(), group.addressId())
                     || !Objects.equals(input.revision(), group.revision())) throw conflict();
+            var previous = query.orders(user, null, null, groupId);
+            if (previous.isEmpty()) throw new IllegalStateException("结算组缺少订单明细");
             for (var order : previous) {
                 for (var line : order.items()) {
                     var intent = intents.remove(line.productId());
@@ -103,6 +104,13 @@ public class CheckoutService {
         var address = addresses.lockAddress(user, input.addressId());
         if (address == null || address.revision() != input.revision())
             throw new BusinessException(HttpStatus.CONFLICT, "收货地址已变更或不存在，请重新确认。");
+        if (!cart) {
+            // READ_COMMITTED 下只提前拒绝库存已不足的直购。不以普通读批准成交。
+            var line = intents.firstEntry();
+            var intent = line.getValue();
+            String name = checkout.shortageName(user, line.getKey(), intent.price(), intent.quantity());
+            if (name != null) throw shortage(name);
+        }
         checkout.shipTo(groupId, address);
 
         // 所有请求均按商品编号升序锁定，先复核全部行，再拆单。
@@ -120,7 +128,7 @@ public class CheckoutService {
             if (offer.unitPrice().compareTo(entry.getValue().price()) != 0)
                 throw new BusinessException(HttpStatus.CONFLICT, offer.productName() + " 售价已调整，请核对最新价格。");
             if (offer.stockQty() < entry.getValue().quantity())
-                throw new BusinessException(HttpStatus.CONFLICT, offer.productName() + " 库存不足，请调整数量。");
+                throw shortage(offer.productName());
             shops.computeIfAbsent(offer.shopId(), ignored -> new ArrayList<>()).add(offer);
         }
         var lines = new ArrayList<CheckoutLine>(intents.size());
@@ -149,6 +157,10 @@ public class CheckoutService {
 
     private BusinessException conflict() {
         return new BusinessException(HttpStatus.CONFLICT, "该请求号已用于不同的购买内容或收货地址。");
+    }
+
+    private BusinessException shortage(String name) {
+        return new BusinessException(HttpStatus.CONFLICT, name + " 库存不足，请调整数量。");
     }
 
     private CheckoutResult result(long groupId, List<OrderDetail> orders) {

@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Frontend and load driver tests
-        run: node --test tests/frontend/*.test.cjs tests/performance/customer_load.test.cjs
+        run: node --test tests/frontend/*.test.cjs tests/performance/*.test.cjs
       - name: Offline incident and contention checks
         run: python -B -m unittest discover -s tests/performance -p "test_*.py"
       - name: Configure temporary database
