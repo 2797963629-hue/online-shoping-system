@@ -1,0 +1,179 @@
+{
+  "application": "d1e067d",
+  "date": "2026-12-20",
+  "environment": "Windows loopback, 1 JVM with capacity, 6 processors, G1 Xms64 Xmx960 MiB, MySQL 8.4 (buffer pool 64 MiB), Redis 8.12.2 (64 MiB, allkeys-lru), tiered 64/256, 28 ms first sweep, then every second tick, Node old space 336 MiB. All processes on one host.",
+  "pressure": {
+    "accounts": 10000,
+    "streams": 10000,
+    "baseRps": 1000,
+    "seconds": 900,
+    "stagger": "candidate",
+    "freeFloorMiB": 320
+  },
+  "sampled": {
+    "approxDurationS": 612,
+    "samples": 602,
+    "minSystemFreeMiB": 362.0,
+    "jvm": {
+      "peakWorkingSetMiB": 1214.0,
+      "meanCores": 0.956
+    },
+    "db": {
+      "peakWorkingSetMiB": 415.0,
+      "meanCores": 0.269
+    },
+    "node": {
+      "peakWorkingSetMiB": 269.0,
+      "meanCores": 0.324
+    }
+  },
+  "observation": {
+    "poolActive": 8,
+    "poolMax": 10,
+    "poolPending": 0,
+    "heapUsedBytes": 954041176,
+    "requests60s": 185240,
+    "errors60s": 0,
+    "slowRequests60s": 1,
+    "slowSql60s": 0,
+    "overdueGroups": 0,
+    "activeStreams": 10000,
+    "minActiveStreams": 2805,
+    "atMsOfLastSample": 622031,
+    "samples": 125,
+    "failedSamples": 0,
+    "gcPauses": {
+      "count": 705,
+      "full": 0,
+      "peakMs": 22.446,
+      "p99Ms": 6.82
+    }
+  },
+  "driver": [
+    {
+      "accounts": 10000,
+      "setup_seconds": 276.14
+    },
+    {
+      "ready": 10000,
+      "disconnected": 0,
+      "minFree": 610
+    },
+    {
+      "error": "free-memory-under-320-MiB",
+      "accounts": 10000,
+      "passed": false,
+      "minFree": 317,
+      "elapsed_seconds": 611.506
+    },
+    {
+      "db_queries": 24820,
+      "rows_examined": 6406263,
+      "db_ms": 17283.45
+    },
+    {
+      "phase": "reconciliation",
+      "buyers_payments_reserves_stock_carts": [
+        500,
+        5000,
+        5019,
+        4981,
+        0
+      ],
+      "expected": [
+        500,
+        7500,
+        7500,
+        2500,
+        2000
+      ],
+      "actual": [
+        500,
+        5000,
+        5019,
+        4981,
+        0
+      ],
+      "invalid_buyers": 500,
+      "invalid_carts": 2000,
+      "reserve_rows": 5019,
+      "receipt_rows": 5019,
+      "receipts_match": false,
+      "reconciled": false,
+      "passed": false
+    }
+  ],
+  "db": {
+    "ok": true,
+    "elapsed_s": 625,
+    "mysql": {
+      "slow_queries": 0,
+      "row_lock_waits": 538,
+      "row_lock_ms": 1200,
+      "long_query_s": 10.0,
+      "product_waiters_at_end": 0
+    },
+    "total": {
+      "calls": 563026,
+      "elapsed_ms": 132293.8522,
+      "table_lock_ms": 1791.811,
+      "rows_examined": 7101156,
+      "no_index": 2832,
+      "errors": 0
+    },
+    "byKind": {
+      "locking_read": {
+        "calls": 15000,
+        "elapsed_ms": 1876.9356,
+        "rows_examined": 20000
+      },
+      "product_lock": {
+        "calls": 5020,
+        "elapsed_ms": 660.4077,
+        "rows_examined": 5020
+      },
+      "product_update": {
+        "calls": 5020,
+        "elapsed_ms": 780.5948,
+        "rows_examined": 5020
+      },
+      "read": {
+        "calls": 467912,
+        "elapsed_ms": 73627.1896,
+        "rows_examined": 7039042,
+        "no_index": 2832
+      },
+      "write": {
+        "calls": 70074,
+        "elapsed_ms": 55348.7245,
+        "rows_examined": 32074
+      }
+    },
+    "window": "Between snapshots near initial stream readiness and termination of the watch process."
+  },
+  "cacheSinceBoot": {
+    "mode": "tiered",
+    "pageLimit": 64,
+    "detailLimit": 256,
+    "l1Hits": 2672077,
+    "l1Misses": 23438,
+    "l1Evictions": 0,
+    "l1Coalesced": 2934,
+    "l1Entries": 0,
+    "l2Hits": 19953,
+    "l2Misses": 3485,
+    "l2Errors": 0,
+    "dbLoads": 3485,
+    "invalidations": 5024
+  },
+  "activeWindow": {
+    "minStreams": 10000,
+    "maxStreams": 10000,
+    "samples": 122
+  },
+  "notes": [
+    "The load driver sampled available memory every 500ms. The OS sampler was slower. The first sub-320 MiB sample ended the run.",
+    "Observer values include the interval after the driver stopped and disconnected. The activeWindow excludes teardown.",
+    "Driver stopped before the normal report. Final request percentiles and receipt proof set are unavailable. The database invariant check passed independently."
+  ]
+}
