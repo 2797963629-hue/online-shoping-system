@@ -58,11 +58,19 @@ public final class CatalogCache {
     }
 
     CatalogCache(Environment env, Supplier<CatalogStore> storeFactory, LongSupplier clock) {
-        this(env.getProperty("shop.catalog.cache-mode",
-                        env.getProperty("shop.catalog.cache-enabled", Boolean.class, false) ? "local" : "off"),
+        this(configuredMode(env),
                 env.getProperty("shop.catalog.page-limit", Integer.class, 256),
                 env.getProperty("shop.catalog.detail-limit", Integer.class, 1024), clock, storeFactory,
                 env.getProperty("shop.catalog.redis.ttl-seconds", Integer.class, 15));
+    }
+
+    private static String configuredMode(Environment env) {
+        boolean legacy = env.getProperty("shop.catalog.cache-enabled", Boolean.class, false);
+        String mode = env.getProperty("shop.catalog.cache-mode", legacy ? "local" : "off");
+        if ("true".equalsIgnoreCase(env.getProperty("shop.cluster.enabled")) && (legacy || !"off".equals(mode))) {
+            throw new IllegalArgumentException("集群须设置 shop.catalog.cache-enabled=false 和 shop.catalog.cache-mode=off");
+        }
+        return mode;
     }
 
     private CatalogCache(String mode, int pageLimit, int detailLimit, LongSupplier clock,

@@ -1,15 +1,23 @@
-import {$, el, api, feedback} from '../common/request.js?v=202612201001';
+import {$, el, api, feedback} from '../common/request.js?v=202612201201';
 
-export async function addressBook(choosing=false) {
+export async function addressBook(choosing,onDenied) {
     const form = $('address-form');
     let editing, selected, snapshot, busy = false, version = 0, disposed = false;
     const status = $('address-status');
-    // 结算身份已失效时，作废在途的变更和回读，不再启动后续请求或恢复地址列表。
+    // 个人中心和结算页都要清理旧地址，并丢弃失效前发起的读取。
     function dispose() {
         disposed = true;
         editing = selected = snapshot = null;
-        form.hidden = true;
+        form.reset();
+        form.hidden = $('book').hidden = true;
+        $('address-list').replaceChildren();
         status.textContent = '';
+    }
+    function inactive(error) {
+        if (disposed) return true;
+        if (error.status !== 401 && error.status !== 403) return false;
+        onDenied(error);
+        return true;
     }
     function open(value) {
         if (disposed) return;
@@ -32,7 +40,7 @@ export async function addressBook(choosing=false) {
             form.hidden = true;
             await load(preferred);
         } catch (error) {
-            if (!disposed) status.textContent = error.network ? '网络异常，请刷新核对地址。' : error.message;
+            if (!inactive(error)) status.textContent = error.network ? '网络异常，请刷新核对地址。' : error.message;
         } finally { if (!disposed) $('book').inert = busy = false; }
     }
 
@@ -87,7 +95,7 @@ export async function addressBook(choosing=false) {
     $('cancel-address').onclick = async () => {
         form.hidden = true;
         status.textContent = '';
-        try { await load(null,true); } catch (error) { if (!disposed) feedback(error); }
+        try { await load(null,true); } catch (error) { if (!inactive(error)) feedback(error); }
     };
     form.onsubmit = event => {
         event.preventDefault();

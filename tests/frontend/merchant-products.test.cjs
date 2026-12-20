@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {page,json,settle} = require('./page.cjs');
+const {page,json,settle,liveBrowser} = require('./page.cjs');
 
 const catalog = '/api/merchant/catalog';
 const lightweight = catalog + '?includeProducts=false';
@@ -52,12 +52,14 @@ function forms(p) {
     context.history.pushState = context.history.replaceState;
 }
 
-async function merchant(respond,hash='#products') {
+async function merchant(respond,hash='#products',{useLive=false,read}={}) {
     const calls = [];
     const p = page('/merchant.html'+hash,async (path,options) => {
         const {pathname,searchParams:params} = new URL(path,'https://test.invalid');
         const call = {path,pathname,params,options};
         calls.push(call);
+        const override = read?.(call);
+        if (override) return override;
         if (path === '/api/me') return json({userId:7});
         if (path === catalog || path === lightweight) return json({
             shop:{ownerId:7,shopId:8,shopName:'小店',loginName:'小陶',enabled:1},pauseReason:null,
@@ -70,7 +72,8 @@ async function merchant(respond,hash='#products') {
             toShipCount:0,pendingRefundCount:0,pendingInspectionCount:0,soldOutCount:0,toShipOrders:[]
         });
         return respond(call);
-    });
+    },{useLive});
+    const clock = useLive ? liveBrowser(p) : {};
     forms(p);
     for (const [,src] of p.html.matchAll(/<script src="\/assets\/js\/([^?"]+)/g)) {
         if (src !== 'common/ui.js') p.script(src);
@@ -83,7 +86,7 @@ async function merchant(respond,hash='#products') {
         await settle();
     }
     const list = p.get('items');
-    return {...p,calls,navigate,list,editor:p.get('product'),live:()=>p.context.live('products'),
+    return {...p,...clock,calls,navigate,list,editor:p.get('product'),live:()=>p.context.live('products'),
         ids:()=>list.children.map(n=>Number(n.dataset.productId)),control:key=>p.get('product-'+key),
         queries:()=>calls.filter(c=>c.pathname === pages).map(c=>Object.fromEntries(c.params))};
 }
@@ -187,6 +190,56 @@ test('商品图片校验期间禁止保存，换图或移除后忽略旧解码�
     assert.equal(m.get('preview-box').hidden,true);
     await m.editor.submit();
     assert.deepEqual(m.writes.map(item=>item.imageData),['']);
+});
+
+test('GG-034 商家首屏目录 503 后不开流，恢复后仅一条连接，返回页面失败也不重连',async () => {
+    let offline=true;
+    const m = await merchant(()=>batch([all[0]]),'#products',{useLive:true,read:({path})=>{
+        if (path===lightweight && offline) return json({},503);
+        if (path==='/api/merchant/conversations/unread') return json({unreadCount:4});
+    }});
+    assert.equal(m.get('manage').hidden,true);
+    const retry = m.get('message').querySelector('button');
+    assert.ok(retry,'首屏失败时管理区内的刷新按钮不可见，应在提示旁提供重试');
+    assert.equal(m.sources.length,0);
+    offline=false;
+    await retry.click();
+    await settle();
+    assert.equal(m.get('manage').hidden,false);
+    assert.equal(m.sources.length,1);
+    m.source().onopen();
+    await m.tick();
+    assert.equal(m.get('desk-unread').textContent,'4');
+    assert.deepEqual(m.ids(),[1]);
+    m.window.dispatchEvent(new Event('pagehide'));
+    offline=true;
+    m.window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+    await settle();
+    await m.tick(30000);
+    assert.equal(m.get('manage').hidden,true);
+    assert.equal(m.sources.length,1);
+    assert.equal(m.source(),undefined);
+    assert.ok(m.calls.every(c=>(c.options.method ?? 'GET')==='GET'));
+    assert.ok(m.calls.filter(c=>c.pathname!=='/api/me').every(c=>c.options.headers['X-Expected-User']==='7'));
+});
+
+test('GG-034 商家返回页面恢复后，离页前的旧目录迟到 503 不显示重试或覆盖新列表',async () => {
+    let release;
+    const m = await merchant(()=>batch([all[1]]),'#products',{useLive:true,read:({path})=>{
+        if (path===lightweight && !release) return new Promise(resolve=>{ release=resolve; });
+    }});
+    m.window.dispatchEvent(new Event('pagehide'));
+    m.window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+    await settle();
+    assert.equal(m.get('manage').hidden,false);
+    assert.deepEqual(m.ids(),[2]);
+    const message = m.get('message').textContent;
+    release(json({},503));
+    await settle();
+    assert.equal(m.get('message').textContent,message);
+    assert.equal(m.get('message').querySelector('button'),null);
+    assert.deepEqual(m.ids(),[2]);
+    assert.equal(m.sources.length,1);
 });
 
 test('商品管理直接进入、翻页和刷新只取轻目录与当前页，库存流水改用完整的下拉选项',async () => {

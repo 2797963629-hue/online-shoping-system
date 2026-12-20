@@ -79,6 +79,38 @@ test('购物车使用单条组合订阅，公开库存错峰回读，私有数�
     assert.equal(m.timers.size,0);
 });
 
+test('改量与回读均为 503 后，重连拿到相同快照也恢复购物车，不重放旧写入',async t=>{
+    const m=await transaction(t,'/cart.html');
+    const input=m.get('items').querySelector('.step').querySelector('input');
+    input.value='7';
+    input.reportValidity=()=>true;
+    m.data.respond=path=>path.startsWith('/api/me/cart') && json({detail:'暂时不可用'},503);
+    input.onchange();
+    await settle();
+    assert.equal(m.get('basket').hidden,true);
+    m.source().onerror();
+    await m.tick(120);
+    m.data.respond=null;
+    await m.tick(2600);
+    m.source().onopen();
+    await m.tick(3000);
+    assert.equal(m.get('basket').hidden,false);
+    assert.equal(Number(m.get('items').querySelector('.step').querySelector('input').value),2);
+    assert.doesNotMatch(m.get('message').textContent,/暂时不可用/);
+    assert.deepEqual(m.calls.filter(c=>c.options.method==='PUT').map(c=>c.options.headers['X-Expected-User']),['17']);
+});
+
+test('改量后读写同时失败，即使连接未断开也只补读，换号停止恢复',async t=>{
+    const m=await transaction(t,'/cart.html');
+    m.data.respond=path=>path.startsWith('/api/me/cart') && json({},503);
+    await m.get('items').querySelector('.step').querySelectorAll('button')[1].click();
+    m.data.respond=path=>path==='/api/me/cart' && json({},403);
+    await m.tick(3200);
+    assert.equal(m.source(),undefined);
+    assert.equal(m.get('items').textContent,'');
+    assert.equal(m.calls.filter(c=>c.options.method==='PUT').length,1);
+});
+
 test('慢库存回包不能覆盖购物车已经收到的数量变更',async t => {
     const m = await transaction(t,'/cart.html');
     const old = {...m.data.item};
@@ -216,6 +248,25 @@ test('正在提交的结算恢复时校验原账号，换号清空地址、商�
     assert.equal(m.get('success').hidden,true);
     assert.equal(m.get('receipt').textContent,'');
 });
+
+for (const status of [401,403]) {
+    test('结算地址操作直接收到 '+status+' 即清理旧收货地址和商品，无需等待下一次推送',async t=>{
+        const m=await transaction(t,'/checkout.html?cart=5');
+        m.data.respond=path=>path.startsWith('/api/me/addresses') && json({},status);
+        if (status===403) {
+            m.get('address-list').querySelectorAll('button').at(-1).click();
+            await settle();
+        } else await m.get('cancel-address').click();
+        assert.equal(m.get('address-list').textContent,'');
+        assert.equal(m.get('items').textContent,'');
+        assert.equal(m.get('sign-in').hidden,false);
+        assert.equal(m.get('book').hidden,true);
+        assert.equal(m.source(),undefined);
+        assert.deepEqual(badges(m),[true,true]);
+        await m.tick(3000);
+        assert.equal(m.calls.filter(c=>c.options.method==='DELETE').length,status===403?1:0);
+    });
+}
 
 for (const delayed of ['DELETE','GET']) {
     test('换号后地址删除流程的迟到 '+delayed+' 不能重新读取或显示旧地址',async t => {

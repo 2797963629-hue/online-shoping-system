@@ -65,9 +65,10 @@ const afterSale = (() => {
             controls.forEach(el => el.disabled = true);
             feedback.textContent = '正在提交…';
             try {
-                const response = await fetch('/api/' + path, {
-                    method:'PUT',headers:{...Gogo.userHeaders(),'Content-Type':'application/json'},body:JSON.stringify({...data,...choice.data})
+                const response = await Gogo.userRequest('/api/' + path, {
+                    method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,...choice.data})
                 });
+                if (!response) return;
                 if (!response.ok) {
                     const problem = await response.json().catch(() => ({}));
                     feedback.textContent = problem.detail || '操作未完成，请刷新页面并检查登录状态。';

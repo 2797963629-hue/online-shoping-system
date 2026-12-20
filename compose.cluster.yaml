@@ -1,0 +1,71 @@
+# Test overlay. Use with compose.yaml only, in a fresh project.
+x-node: &node
+  image: ${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME}-app
+  depends_on:
+    db:
+      condition: service_healthy
+    sessions:
+      condition: service_healthy
+  environment:
+    SHOP_DB_PASSWORD: ${GOUGO_DEMO_PASSWORD:?Set GOUGO_DEMO_PASSWORD}
+    SHOP_CLUSTER_ENABLED: "true"
+    SHOP_CLUSTER_HOST: sessions
+    SHOP_CLUSTER_PORT: "6379"
+    SHOP_CLUSTER_PASSWORD: ${GOUGO_SESSION_PASSWORD:?Set GOUGO_SESSION_PASSWORD}
+    SHOP_CATALOG_CACHE_MODE: "off"
+    SHOP_CATALOG_CACHE_ENABLED: "false"
+    SHOP_GUARD_ENABLED: ${GOUGO_GUARD_ENABLED:-false}
+    SHOP_GUARD_LOGIN_PER_MINUTE: ${GOUGO_LOGIN_LIMIT:-10}
+    SHOP_GUARD_REGISTER_PER_MINUTE: ${GOUGO_REGISTER_LIMIT:-5}
+    SPRING_PROFILES_ACTIVE: ${GOUGO_PROFILE:-default}
+    TZ: Asia/Shanghai
+  healthcheck:
+    test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /api/me HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; read -r status <&3; [[ $$status == HTTP/*' 401 '* ]]"]
+    interval: 5s
+    timeout: 5s
+    retries: 30
+  ulimits:
+    nofile: 65536
+
+services:
+  sessions:
+    image: redis:7.4-alpine
+    environment:
+      REDISCLI_AUTH: ${GOUGO_SESSION_PASSWORD:?Set GOUGO_SESSION_PASSWORD to random hex}
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$REDISCLI_AUTH" in *[!0-9a-fA-F]*|'') exit 1 ;; esac
+        test "$${#REDISCLI_AUTH}" -ge 32
+        printf 'requirepass %s\n' "$$REDISCLI_AUTH" | exec redis-server - --save "" --appendonly no --maxmemory 128mb --maxmemory-policy noeviction
+    user: redis
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    <<: *node
+  peer:
+    <<: *node
+    ports:
+      - "127.0.0.1:${GOUGO_PEER_PORT:-18089}:8080"
+  gateway:
+    image: nginx:1.30-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+      peer:
+        condition: service_healthy
+    volumes:
+      - ./deploy/cluster.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${GOUGO_GATEWAY_PORT:-18090}:8080"
+    ulimits:
+      nofile: 65536
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/products/categories"]
+      interval: 4s
+      timeout: 4s
+      retries: 12

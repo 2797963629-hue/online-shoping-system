@@ -1,6 +1,6 @@
-import {$, el, api, customer, feedback} from '../common/request.js?v=202612201001';
-import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612201001';
-import {addressBook} from './addresses.js?v=202612201001';
+import {$, el, api, customer, feedback} from '../common/request.js?v=202612201201';
+import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612201201';
+import {addressBook} from './addresses.js?v=202612201201';
 
 const params = new URLSearchParams(location.search);
 const cart = params.has('cart');
@@ -135,7 +135,7 @@ async function prepare() {
         if (!product.stockQty) throw new Error('此商品暂时缺货。');
         items = [{...product, quantity:1}];
     }
-    book = await addressBook(true);
+    book = await addressBook(true,expire);
     render();
 }
 

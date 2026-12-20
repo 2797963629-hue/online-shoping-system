@@ -51,6 +51,9 @@ const DeskLive = (() => {
         window.addEventListener('pagehide',() => {
             ++mailGeneration;
             leaveMessages(false);
+            // 返回页面先重新核对账号和权限，旧订阅不能在 pageshow 抢先重连。
+            stream?.stop();
+            stream = null;
         });
         window.addEventListener('hashchange',invalidate);
         document.addEventListener('submit',invalidate,true);
@@ -58,9 +61,11 @@ const DeskLive = (() => {
         function deny(status) {
             if (denied) return;
             invalidate();
+            ++mailGeneration;
             denied = true;
             stream?.stop();
             leaveMessages();
+            Gogo.bindUser(null);
             Desk.unread(0);
             root.hidden = true;
             onDenied?.();
@@ -74,9 +79,8 @@ const DeskLive = (() => {
                 deny(403);
                 throw new Error('账户已切换，请重新登录。');
             }
-            if (!account) stream?.request(['messages']);
             account = userId;
-            Gogo.bindUser(account);
+            Gogo.bindUser(account,deny);
         }
         function leaveMessages(refresh=true) {
             if (!mail) return;
@@ -86,7 +90,7 @@ const DeskLive = (() => {
             if (refresh && !denied) stream.request(['messages']);
         }
         function openMessages() {
-            if (!account || denied) return;
+            if (!stream || denied) return;
             if (mail) return mail.refresh();
             ++mailGeneration;
             mail = Inbox.mount(document.getElementById('messages'),{
@@ -155,12 +159,15 @@ const DeskLive = (() => {
                     return false;
                 }
             }
-            stream = Gogo.live(scope,async topics => {
+            async function sync(topics) {
                 if (denied) return;
                 const results = await Promise.all([syncMessages(topics),refresh(topics)]);
                 if (results.includes(false)) return false;
-            });
-            return stream;
+            }
+            // 页面绑定身份并成功打开管理区后才订阅。重复刷新复用当前连接。
+            return () => {
+                if (!denied && account && !root.hidden) stream ??= Gogo.live(scope,sync);
+            };
         }
         return {identify,track,watch,invalidate,headers,deny,openMessages,leaveMessages};
     }

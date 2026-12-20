@@ -105,6 +105,26 @@ test('登录首页只握手一次，目录与购物车、未读消息同帧时�
     assert.equal(m.paths('/api/me/cart').length,carts+1);
 });
 
+test('购物车单独 503 恢复后补读角标和上限，不需要等待下一次推送',async t=>{
+    const m=await shop(t,1,{customer:true,header:true});
+    m.data.cart=[{productId:1,quantity:4,stockQty:4}];
+    m.source().change('cart');
+    await m.tick();
+    assert.equal(m.results.querySelector('.add').disabled,true);
+    m.data.respond=url=>url.pathname==='/api/me/cart' && json({},503);
+    m.source().change('cart');
+    await m.tick();
+    const before=m.paths('/api/me/cart').length;
+    m.data.respond=null;
+    await m.tick(3000);
+    assert.equal(m.paths('/api/me/cart').length,before+1);
+    assert.equal(m.results.querySelector('.add').disabled,true);
+    const badge=m.document.querySelector('[data-store-header]').querySelector('.cart-badge');
+    assert.equal(badge.textContent,'4');
+    assert.equal(m.sources.length,1);
+    assert.equal(m.calls.some(c=>c.options.method==='POST'),false);
+});
+
 test('顾客资料和购物车同时变更时同时恢复店铺身份与加购上限',async t => {
     const m = await shop(t,2,{customer:true});
     m.data.respond = url=>url.pathname === '/api/me/shop' && json({shop:{shopId:11}});

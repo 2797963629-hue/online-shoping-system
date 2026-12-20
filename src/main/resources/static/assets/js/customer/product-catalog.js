@@ -142,7 +142,11 @@ function subscribeCustomer(userId) {
         if (topics.has('profile')) refreshIdentity();
         if (topics.has('cart') || topics.has('*')) {
             const synced = await readCart(userId);
-            if (synced === false && stream === catalogStream) refreshIdentity();
+            if (synced === false && stream === catalogStream) {
+                if (!topics.has('profile')) refreshIdentity();
+                // 同账号的购物车可能单独短暂失败，保留回读任务。换号时旧队列随连接停止。
+                return false;
+            }
         }
     },{userId,catalogRefresh:syncCatalog});
     return stream;

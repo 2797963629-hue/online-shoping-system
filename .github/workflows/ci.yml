@@ -58,6 +58,52 @@ jobs:
         run: |
           docker compose up --no-build -d --wait --wait-timeout 120 app
           python -B tests/integration/test_access_limits.py --port "$GOUGO_PORT"
+      - name: Switch from single-node tests to a fresh cluster volume
+        run: |
+          docker compose down -v
+          echo "GOUGO_SESSION_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+      - name: Cross-node sessions, notifications, task races and failover
+        id: cluster
+        env:
+          COMPOSE_FILE: compose.yaml:compose.cluster.yaml
+        run: |
+          docker compose pull sessions gateway
+          docker compose up -d --no-build --pull never --wait --wait-timeout 240
+          python -B tests/performance/cluster_probe.py --port "$GOUGO_PORT" --peer 18089 --gateway 18090 --isolated-test-db
+          python -B tests/performance/cluster_jobs.py --port "$GOUGO_PORT" --peer 18089 --isolated-test-db --compose
+          python -B tests/verify_database.py --compose
+          coproc SESSION { python -B -u tests/performance/cluster_failover.py --port "$GOUGO_PORT" --peer 18089 --gateway 18090 --isolated-test-db; }
+          probe_pid=$SESSION_PID
+          for name in app peer sessions; do
+            for direction in down up; do
+              read -r -t 45 signal <&"${SESSION[0]}"
+              test "$signal" = "$name-$direction"
+              if [ "$direction" = down ]; then
+                docker compose stop "$name"
+              else
+                docker compose up --no-build -d --no-deps --wait --wait-timeout 120 "$name"
+                if [ "$name" = sessions ]; then
+                  for port in "$GOUGO_PORT" 18089; do
+                    for attempt in {1..20}; do
+                      status=$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/me")
+                      if [ "$status" = 401 ]; then break; fi
+                      sleep 1
+                    done
+                    test "$status" = 401
+                  done
+                fi
+              fi
+              printf '%s\n' "$signal" >&"${SESSION[1]}"
+            done
+          done
+          read -r -t 45 result <&"${SESSION[0]}"
+          wait "$probe_pid"
+          echo "$result"
+      - name: Remove this run's cluster
+        if: always() && steps.cluster.outcome != 'skipped'
+        env:
+          COMPOSE_FILE: compose.yaml:compose.cluster.yaml
+        run: docker compose down -v
       - name: Check iteration scope against backlog
         run: python -B tests/check_planning.py
       - name: Check services

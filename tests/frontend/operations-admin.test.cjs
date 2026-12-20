@@ -16,7 +16,7 @@ const sample = (overrides={}) => ({
     ...overrides
 });
 
-async function admin({hash='operations',identity,read}={}) {
+async function admin({hash='operations',identity,read,useLive=false}={}) {
     const calls = [];
     const p = page('/admin.html#'+hash,async (url,options) => {
         calls.push({url,options});
@@ -27,7 +27,7 @@ async function admin({hash='operations',identity,read}={}) {
         if (url === path) return json(sample());
         if (url === cachePath) return json(cacheSample());
         return json({},404);
-    });
+    },{useLive});
     const clock = liveBrowser(p);
     // 现有测试 DOM 只解析带 id 的元素。补齐页面里的导航链接和弹窗关闭按钮。
     const nav = p.html.match(/<nav class="work-tabs"[^>]*>([\s\S]*?)<\/nav>/)[1];
@@ -49,6 +49,88 @@ async function admin({hash='operations',identity,read}={}) {
     return {...p,...clock,calls,monitor:p.get('operations'),link:id=>links.find(a=>a.hash==='#'+id),
         reads:()=>calls.filter(c=>c.url === path),cacheReads:()=>calls.filter(c=>c.url === cachePath)};
 }
+
+test('GG-034 入驻审核先核对管理员角色，顾客不能读取或显示旧会话的申请',async () => {
+    const p = await admin({hash:'applications',useLive:true,
+        identity:json({roleCode:'customer',userId:35,loginName:'buyer'}),
+        read:url=>url==='/api/admin/platform' && json({shops:[],categories:[],applications:[
+            {applicationId:12,shopName:'旧申请',loginName:'店主',status:'PENDING',
+                requestedAt:'2026-12-20T11:30:00',introduction:'申请开店'}
+        ]})});
+    assert.doesNotMatch(p.get('applications').textContent,/旧申请/);
+    assert.equal(p.get('platform').hidden,true);
+    assert.deepEqual(p.calls.map(c=>c.url),['/api/me']);
+    assert.equal(p.sources.length,0);
+});
+
+test('GG-034 首次读取平台带上核实的账号，身份未返回前不读业务或开流',async () => {
+    let release;
+    const p = await admin({hash:'applications',useLive:true,read:url =>
+        url==='/api/me' && new Promise(resolve=>{release=resolve;})});
+    assert.deepEqual(p.calls.map(c=>c.url),['/api/me']);
+    assert.equal(p.sources.length,0);
+    release(json({roleCode:'admin',userId:19,loginName:'admin-test'}));
+    await settle();
+    assert.equal(p.calls.find(c=>c.url==='/api/admin/platform').options.headers['X-Expected-User'],'19');
+    assert.equal(p.get('platform').hidden,false);
+    assert.equal(p.sources.length,1);
+});
+
+test('GG-034 入驻审核首次读取平台 503 可从管理区外重试，恢复时仍绑定同一个账号',async () => {
+    let offline=true;
+    const p = await admin({hash:'applications',useLive:true,read:url=>
+        url==='/api/admin/platform' && offline && json({},503)});
+    assert.equal(p.get('platform').hidden,true);
+    const retry=p.get('message').querySelector('button');
+    assert.ok(retry);
+    assert.equal(p.sources.length,0);
+    offline=false;
+    await retry.click();
+    await settle();
+    assert.equal(p.get('platform').hidden,false);
+    assert.equal(p.sources.length,1);
+    assert.ok(p.calls.slice(1).every(c=>c.options.headers['X-Expected-User']==='19'));
+});
+
+test('GG-034 管理员身份读取 503 后不开流，重试恢复单连接，换号后停止重连',async () => {
+    let offline=true,switched=false;
+    const p = await admin({useLive:true,read:url=>{
+        if (url==='/api/me' && offline) return json({},503);
+        if (url==='/api/admin/conversations/unread') return switched ? json({},403) : json({unreadCount:2});
+    }});
+    await p.tick(30000);
+    assert.equal(p.sources.length,0);
+    offline=false;
+    await p.get('message').querySelector('button').click();
+    await settle();
+    assert.equal(p.sources.length,1);
+    p.source().onopen();
+    await p.tick();
+    assert.equal(p.get('desk-unread').textContent,'2');
+    switched=true;
+    p.source().onerror();
+    await p.tick(30000);
+    assert.equal(p.get('platform').hidden,true);
+    assert.equal(p.sources.length,1);
+    assert.equal(p.source(),undefined);
+    assert.ok(p.calls.every(c=>(c.options.method ?? 'GET')==='GET'));
+});
+
+test('GG-034 管理员重连收到 403 后丢弃之前发出的未读数回执',async () => {
+    let switched=false,finish;
+    const p=await admin({hash:'applications',useLive:true,read:url=>{
+        if (url==='/api/admin/conversations/unread') return new Promise(resolve=>{finish=resolve;});
+        if (switched && url==='/api/admin/platform') return json({},403);
+    }});
+    switched=true;
+    p.source().onopen();
+    await p.tick();
+    assert.equal(p.get('platform').hidden,true);
+    finish(json({unreadCount:17}));
+    await settle();
+    assert.equal(p.get('desk-unread').hidden,true);
+    assert.equal(p.get('desk-unread').textContent,'0');
+});
 
 test('运行监控直接进入只取身份和监控，手动刷新不再读取平台业务数据',async () => {
     const p = await admin();

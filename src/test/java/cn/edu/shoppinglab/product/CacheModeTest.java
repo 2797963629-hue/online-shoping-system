@@ -39,4 +39,17 @@ class CacheModeTest {
         assertEquals(4, loads(null, false));
         assertEquals(3, loads(null, true));
     }
+
+    @Test
+    void clusterRejectsExplicitAndLegacyCachingEvenWhenAnotherSwitchSaysOff() {
+        var env = new MockEnvironment().withProperty("shop.cluster.enabled", "true");
+        assertEquals("off", new CatalogCache(env).metrics().mode());
+        for (var mode : new String[]{"local", "redis", "tiered"}) {
+            env.setProperty("shop.catalog.cache-mode", mode);
+            assertThrows(IllegalArgumentException.class, () -> new CatalogCache(env));
+        }
+        env.setProperty("shop.catalog.cache-mode", "off");
+        env.setProperty("shop.catalog.cache-enabled", "true");
+        assertThrows(IllegalArgumentException.class, () -> new CatalogCache(env));
+    }
 }

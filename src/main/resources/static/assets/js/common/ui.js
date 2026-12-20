@@ -12,7 +12,7 @@ const Gogo = (() => {
         svg.setAttribute('class','icon');
         svg.setAttribute('aria-hidden','true');
         const use = document.createElementNS(ns, 'use');
-        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612201001#' + name);
+        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612201201#' + name);
         svg.append(use);
         return svg;
     }
@@ -52,13 +52,31 @@ const Gogo = (() => {
     }
 
     // 交易页面沿用首次读取到的身份，供共用的履约和售后表单校验。
-    let expectedUser;
-    function bindUser(id) {
-        if (expectedUser !== id) unread(0);
+    let expectedUser, onDenied;
+    function bindUser(id, deny) {
+        if (expectedUser !== id) {
+            unread(0);
+            count();
+        }
         expectedUser = id;
+        onDenied = deny;
     }
     function userHeaders(id = expectedUser) {
         return id ? {'X-Expected-User':String(id)} : {};
+    }
+    function denied(response) {
+        if (!onDenied || ![401,403].includes(response.status)) return false;
+        onDenied(response.status);
+        return true;
+    }
+
+    // 三端订单和售后共用。账号失效时交给所属页面清理，旧操作不能再触发读写。
+    async function userRequest(url, options = {}) {
+        const id = expectedUser;
+        if (!id) return null;
+        const response = await fetch(url,{...options,headers:{...options.headers,...userHeaders(id)}});
+        if (id !== expectedUser || denied(response)) return null;
+        return response;
     }
 
     let cartSequence = 0;
@@ -77,6 +95,7 @@ const Gogo = (() => {
             const response = await fetch('/api/me/cart',{headers,cache:'no-store'});
             const items = response.ok ? await response.json() : null;
             if (token !== cartSequence) return;
+            if (userId === expectedUser && denied(response)) return;
             count(items || []);
             return items;
         } catch {
@@ -276,7 +295,7 @@ const Gogo = (() => {
         try {
             const result = await fetch('/api/me/conversations/unread',{cache:'no-store',headers:userHeaders()});
             const data = result.ok ? await result.json() : null;
-            if (token !== unreadSequence) return;
+            if (token !== unreadSequence || denied(result)) return;
             if (data) unread(data.unreadCount);
             else if ([401,403].includes(result.status)) unread(0);
         } catch { /* 临时断线时保留角标，由下次补读恢复。 */ }
@@ -314,8 +333,8 @@ const Gogo = (() => {
     }
     for (const brand of document.querySelectorAll('.brand')) {
         brand.setAttribute('aria-label','购go，返回商城');
-        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612201001" alt=""><span>购</span><i>go</i>';
+        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612201201" alt=""><span>购</span><i>go</i>';
     }
     for (const place of document.querySelectorAll('[data-icon]')) place.prepend(icon(place.dataset.icon));
-    return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,storeAccount,unread};
+    return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,userRequest,storeAccount,unread};
 })();

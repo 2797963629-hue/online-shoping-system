@@ -326,16 +326,29 @@ function refundRow(refund) {
 }
 
 $('refresh-refunds').onclick = loadRefunds;
-window.addEventListener('pageshow', async () => {
+let deskGeneration = 0;
+async function openDesk() {
+    const current = ++deskGeneration;
     $('manage').hidden = true;
     $('account-menu').hidden = true;
+    $('message').textContent = '正在读取…';
     try {
         await load();
+        if (current !== deskGeneration) return;
         $('message').textContent = '';
         showTab();
+    } catch (error) {
+        if (current !== deskGeneration) return;
+        if (!$('login').hidden) {
+            $('message').textContent = error.message;
+            return;
+        }
+        const retry = Gogo.node('button','重试','action');
+        retry.onclick = openDesk;
+        $('message').replaceChildren('暂时无法读取商家数据。　',retry);
     }
-    catch (error) { $('message').textContent = error.message; }
-});
+}
+window.addEventListener('pageshow',openDesk);
 
 const orderPages = createOrderPages(request,saleRow);
 const productPages = createProductPages(request,row);
@@ -541,6 +554,7 @@ function renderOverview(data,live) {
 async function showTab() {
     liveDesk.invalidate();
     if ($('manage').hidden) return;
+    startLive();
     const current = route();
     const {tab,state} = current;
     ++overviewGeneration;
@@ -572,6 +586,7 @@ window.addEventListener('hashchange', () => {
     window.scrollTo(0,0);
 });
 window.addEventListener('pagehide', () => {
+    ++deskGeneration;
     orderPages.leave();
     productPages.leave();
     ++catalogGeneration;
@@ -760,7 +775,7 @@ async function loadLogs(before) {
 }
 $('log-product').onchange = $('log-refresh').onclick = () => loadLogs();
 
-liveDesk.watch(topics => {
+const startLive = liveDesk.watch(topics => {
     const {tab} = route();
     const all = topics.has('*');
     const shop = all || topics.has('shop');

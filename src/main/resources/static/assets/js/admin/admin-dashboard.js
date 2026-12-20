@@ -517,26 +517,24 @@ async function render(refresh=false, message='') {
     DeskLive.forget(holder);
     holder.replaceChildren(el('p','正在读取…','empty'));
     try {
-        if (tab === 'operations') {
-            // 直达监控只需绑定当前管理员，无需读取店铺和顾客申请列表。
-            const identity = await monitorIdentity();
+        if (!dashboard) {
+            // 先核对管理员身份，使第一次平台读取也带上 X-Expected-User。
+            const identity = tab === 'operations' ? await monitorIdentity() : await request('identity');
             if (sequence !== current) return;
             if (identity.roleCode !== 'admin') return liveDesk.deny(403);
             liveDesk.identify(identity.userId);
             Desk.account(identity);
             $('message').textContent = '';
-        } else if (refresh || !dashboard) {
-            const [data,identity] = await Promise.all([request('platform'),!dashboard && request('identity')]);
+        }
+        if (tab !== 'operations' && (refresh || !dashboard)) {
+            const data = await request('platform');
             if (sequence !== current) return;
-            if (identity) {
-                liveDesk.identify(identity.userId);
-                Desk.account(identity);
-            }
             dashboard = data;
         }
         $('login').hidden = true;
         $('platform').hidden = false;
         $('account-menu').hidden = false;
+        startLive();
         if (tab === 'operations') return operations.enter();
         if (tab === 'messages') return liveDesk.openMessages();
         fillFilters(tab,params);
@@ -547,8 +545,9 @@ async function render(refresh=false, message='') {
     } catch (error) {
         if (sequence !== current) return;
         holder.replaceChildren();
-        if (tab === 'operations') {
-            const text = error.name === 'AbortError' ? '核对管理员身份超时。' : '无法核对管理员身份。';
+        if ($('platform').hidden) {
+            const text = tab !== 'operations' ? '暂时无法读取平台数据。' :
+                error.name === 'AbortError' ? '核对管理员身份超时。' : '无法核对管理员身份。';
             $('message').replaceChildren(text + '　',button('重试',() => render(true),'action'));
             return;
         }
@@ -625,7 +624,7 @@ window.addEventListener('pagehide', () => {
     $('account-menu').hidden = $('platform').hidden = true;
 });
 
-liveDesk.watch(topics => {
+const startLive = liveDesk.watch(topics => {
     const view = activeView();
     const {tab,path} = view;
     const platform = topics.has('*') || topics.has('platform');

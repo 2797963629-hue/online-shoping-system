@@ -9,7 +9,7 @@ main {
     overflow:hidden;box-shadow:0 6px 24px #18222f1a
 }
 .scene {
-    background:#eadbc9 url('/assets/images/brand/login-scene.jpg?v=202612201001') center / cover no-repeat;
+    background:#eadbc9 url('/assets/images/brand/login-scene.jpg?v=202612201201') center / cover no-repeat;
     padding:5.6% 0 0 8.8%
 }
 .scene .brand { display:flex;width:fit-content;font-size:1.96em }

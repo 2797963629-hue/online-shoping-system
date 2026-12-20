@@ -30,7 +30,8 @@ window.Inbox = (() => {
         let entry = customer && options.context ? {...options.context} : null;
         let context = entry;
         let targetId = positive(options.conversationId);
-        let currentKey, lastTotal, readRetry, headerState, jumpToEnd = false;
+        let currentKey, lastTotal, headerState, jumpToEnd = false;
+        let readRetry, failedMessage, readBlocked = false;
         const idOf = row => row?.conversationId || 0;
         const listKey = row => idOf(row) || row.channel;
         const isPlatform = row => row.channel === 'PLATFORM';
@@ -144,7 +145,10 @@ window.Inbox = (() => {
         const notice = node('div',null,'gg-notice');
         notice.setAttribute('role','status');
         const errorText = node('span');
-        notice.append(errorText,button('重试','gg-retry',() => refresh()));
+        notice.append(errorText,button('重试','gg-retry',() => {
+            resetReceipt();
+            return refresh();
+        }));
         notice.hidden = thread.hidden = older.hidden = true;
         shell.append(side,empty,thread,notice);
         root.replaceChildren(shell);
@@ -244,6 +248,8 @@ window.Inbox = (() => {
             const all = new Map(history.map(message => [message.messageId,message]));
             for (const message of incoming) all.set(message.messageId,message);
             history = [...all.values()].sort((a,b) => a.messageId - b.messageId);
+            if (failedMessage && (failedMessage !== history.at(-1)?.messageId || !selected.unreadCount))
+                resetReceipt();
             if (!loaded || prepend) hasEarlier = incoming.length === 50;
             loaded = true;
             older.hidden = !hasEarlier;
@@ -255,21 +261,41 @@ window.Inbox = (() => {
             else if (history.at(-1)?.messageId !== previous) newMessage.hidden = false;
             jumpToEnd = false;
         }
+        function resetReceipt() {
+            clearTimeout(readRetry);
+            readRetry = failedMessage = null;
+            readBlocked = false;
+        }
+        function receiptNotice() {
+            notice.hidden = !readBlocked;
+            if (readBlocked) errorText.textContent = '已读状态未同步。';
+        }
         async function markRead() {
             const id = idOf(selected);
             const messageId = history.at(-1)?.messageId;
             if (stopped || !id || !messageId || document.hidden || !selected.unreadCount ||
-                reading || !atBottom() || !root.isConnected) return;
+                reading || readRetry || readBlocked || !atBottom() || !root.isConnected) return;
             reading = true;
             const stamp = version;
-            clearTimeout(readRetry);
             try {
                 await request('/' + id + '/read','PUT',{messageId});
                 if (stopped || stamp !== version || messageId !== history.at(-1)?.messageId) return;
+                resetReceipt();
                 selected.unreadCount = 0;
                 showList();
             } catch {
-                if (!stopped) readRetry = setTimeout(() => subscription.request(['messages']),5000);
+                if (stopped || stamp !== version || messageId !== history.at(-1)?.messageId || !selected.unreadCount) return;
+                // 同一条回执仅自动补试一次，轮询和重复通知不能重新开启写入。
+                if (failedMessage === messageId) {
+                    readBlocked = true;
+                    receiptNotice();
+                } else {
+                    failedMessage = messageId;
+                    readRetry = setTimeout(() => {
+                        readRetry = null;
+                        subscription.request(['messages']);
+                    },5000);
+                }
             } finally {
                 reading = false;
                 if (!stopped && (stamp !== version || messageId !== history.at(-1)?.messageId)) markRead();
@@ -310,6 +336,7 @@ window.Inbox = (() => {
         }
         function open(row) {
             ++version;
+            resetReceipt();
             selected = row;
             targetId = idOf(row);
             history = [];
@@ -372,6 +399,7 @@ window.Inbox = (() => {
             else current = rows[0] || (customer ? {channel:'PLATFORM'} : null);
             if (!current) {
                 if (selected) ++version;
+                resetReceipt();
                 selected = null;
                 thread.hidden = true;
                 empty.hidden = false;
@@ -413,7 +441,7 @@ window.Inbox = (() => {
                     again = false;
                     try {
                         await sync();
-                        if (!stopped) notice.hidden = true;
+                        if (!stopped) receiptNotice();
                     } catch (error) {
                         if (stopped) return;
                         errorText.textContent = error instanceof TypeError ? '连接失败，消息暂未更新。' : error.message;
@@ -423,6 +451,8 @@ window.Inbox = (() => {
                             noRows.textContent = '会话暂时无法读取';
                             empty.lastElementChild.textContent = '请重试';
                         }
+                        // 由公共队列按可见性、退避间隔补读，不重放发送或处理操作。
+                        if (!again && (error.status >= 500 || error instanceof TypeError)) return false;
                     }
                 } while (again && !stopped);
             })().finally(() => { syncing = null; });
@@ -512,7 +542,7 @@ window.Inbox = (() => {
         subscription = (options.subscribe || Gogo.live)(scope,async topics => {
             if (!topics.has('*') && !topics.has('messages')) return;
             if (sending || resolving) return false;
-            await refresh();
+            return refresh();
         });
         refresh();
         return instance;

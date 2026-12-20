@@ -36,6 +36,23 @@ async function merchant(respond,hash='#sales') {
         click:name => control(name).click(),live:() => p.context.live('orders')};
 }
 
+test('GG-034 发货时会话失效立即隐藏商家订单，不能发送第二次发货',async ()=>{
+    const m=await merchant(path=>path===first ? batch([sale(7)]) : json({},401));
+    // 身份清理同步重置商品编辑器。补全测试 DOM 未解析的无 id 提交按钮。
+    m.get('product').append(m.gogo.node('button','保存','submit'));
+    const form=m.list.querySelector('.shipping-form');
+    form.querySelector('input').value='ZX7';
+    form.submit();
+    await settle();
+    assert.equal(m.calls.at(-1).options.headers['X-Expected-User'],'7');
+    form.submit();
+    await settle();
+    assert.equal(m.calls.filter(c=>c.options.method==='PUT').length,1);
+    assert.equal(m.get('manage').hidden,true);
+    assert.equal(m.get('login').hidden,false);
+    assert.equal(m.redirects.length,1);
+});
+
 test('连续 50 页保留同秒下单的 1000 笔订单及明细，翻页中新增订单不影响历史游标',async () => {
     const fixtures = Array.from({length:1000},(_,i) => sale(1000-i));
     const m = await merchant(path => {

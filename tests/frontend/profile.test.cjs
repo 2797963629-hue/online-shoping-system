@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {pathToFileURL} = require('node:url');
 const {join} = require('node:path');
 const {registerHooks} = require('node:module');
-const {page,json,settle,root,read} = require('./page.cjs');
+const {page,json,settle,root,read,liveBrowser} = require('./page.cjs');
 
 const buyer = {userId:17,loginName:'buyer_lin',roleCode:'customer'};
 const base = pathToFileURL(join(root,'assets/js/')).href;
@@ -19,7 +19,7 @@ afterEach(() => {
 
 // CI 使用 Node 24。按测试隔离模块缓存，保留页面真实的 ESM 导入链。
 // idOnly 模拟旧版 request.js 的约定，忽略 fullProfile，总是按默认方式返回用户编号。
-async function profile({search='',idOnly=false,oldUi=false,renderFault=false,respond}={}) {
+async function profile({search='',idOnly=false,oldUi=false,renderFault=false,respond,useLive=false}={}) {
     const calls = [];
     const p = page('/profile.html'+search,async (path,options) => {
         calls.push({path,options});
@@ -29,13 +29,16 @@ async function profile({search='',idOnly=false,oldUi=false,renderFault=false,res
         if (path === '/api/me/shop') return json({});
         if (path.startsWith('/api/me/orders')) return json([]);
         throw new Error('意外请求 '+path);
-    });
+    },{useLive,header:useLive});
+    const clock=useLive ? liveBrowser(p) : {};
     p.get('application-form').content = {firstElementChild:{cloneNode:() => p.document.createElement('form')}};
     if (oldUi) delete p.gogo.storeAccount;
     if (renderFault) p.gogo.icon = () => { throw new TypeError('故障注入'); };
     p.script('common/fulfillment.js');
+    p.script('common/after-sale.js');
+    p.context.crypto=crypto;
     const env = {document:p.document,window:p.window,location:p.location,fetch:p.context.fetch,
-        Gogo:p.gogo,orderFlow:p.run('orderFlow')};
+        Gogo:p.gogo,orderFlow:p.run('orderFlow'),afterSale:p.run('afterSale'),confirm:p.context.confirm};
     for (const [key,value] of Object.entries(env)) {
         if (!original.has(key)) original.set(key,Object.getOwnPropertyDescriptor(globalThis,key));
         globalThis[key] = value;
@@ -61,7 +64,120 @@ async function profile({search='',idOnly=false,oldUi=false,renderFault=false,res
         await import(base+entry);
         await settle();
     } finally { hooks.deregister(); }
-    return {...p,calls};
+    return {...p,...clock,calls};
+}
+
+for (const [badge,status] of [['cart',403],['conversations/unread',401]]) {
+    test('GG-034 订单和店铺 503 时独立角标 '+badge+' 返回 '+status+' 也要清理身份',async ()=>{
+        let outage=false;
+        const p=await profile({useLive:true,respond:path=>{
+            if (outage && path==='/api/me/'+badge) return json({},status);
+            if (path==='/api/me/cart') return json([]);
+            if (path==='/api/me/conversations/unread') return json({unreadCount:1});
+            if (outage) return json({},503);
+        }});
+        assert.equal(p.get('center').hidden,false);
+        outage=true;
+        p.source().onopen();
+        await p.tick();
+        assert.equal(p.calls.filter(c=>c.path==='/api/me/orders').length,2);
+        assert.equal(p.calls.at(-1).options.headers['X-Expected-User'],'17');
+        assert.equal(p.get('center').hidden,true);
+        assert.equal(p.source(),undefined);
+        assert.equal(p.get('sign-in').hidden,false);
+    });
+    test('GG-034 换号后旧 '+badge+' 拒绝回执不清理新账号',async ()=>{
+        let delay=false,release;
+        const p=await profile({useLive:true,respond:path=>{
+            if (delay && path==='/api/me/'+badge) return new Promise(resolve=>{release=resolve;});
+            if (path==='/api/me/cart') return json([]);
+            if (path==='/api/me/conversations/unread') return json({unreadCount:1});
+        }});
+        delay=true;
+        p.source().onopen();
+        await p.tick();
+        const denials=[];
+        p.gogo.bindUser(29,status=>denials.push(status));
+        p.gogo.unread(3);
+        release(json({},status));
+        await settle();
+        assert.deepEqual(denials,[]);
+        assert.equal(p.gogo.userHeaders()['X-Expected-User'],'29');
+        assert.equal(p.get('center').hidden,false);
+    });
+}
+
+test('个人中心删除地址收到 403 后立即隐藏个人信息，迟到的地址读取不得显示旧内容',async ()=>{
+    const old=[{addressId:4,revision:2,recipient:'原顾客',phone:'1',location:'旧地址'}];
+    let slow=false,finish;
+    const p=await profile({search:'?view=addresses',respond:(path,options)=>{
+        if (options.method==='DELETE') return json({},403);
+        if (path==='/api/me/addresses') return slow ? new Promise(resolve=>{finish=resolve;}) : json(old);
+    }});
+    assert.match(p.get('address-list').textContent,/原顾客/);
+    slow=true;
+    const pending=p.get('cancel-address').click();
+    p.get('address-list').querySelectorAll('button').at(-1).click();
+    await settle();
+    assert.equal(p.calls.at(-1).options.headers['X-Expected-User'],'17');
+    finish(json([{...old[0],revision:3}]));
+    await pending;
+    assert.equal(p.get('center').hidden,true);
+    assert.equal(p.get('address-list').textContent,'');
+    assert.equal(p.get('sign-in').hidden,false);
+    assert.equal(p.calls.filter(c=>c.options.method==='DELETE').length,1);
+});
+
+test('GG-034 身份失效后迟到的支付成功不再触发订单读取或重复付款',async ()=>{
+    const order={orderId:42,groupId:88,orderStatus:'UNPAID',payStatus:'UNPAID',shopName:'店铺',
+        createdAt:'2026-12-17T09:00:00',quantity:2,orderAmount:7,deadlineMs:Date.now()+60000,
+        items:[{productName:'书',quantity:2,salePrice:3.5}]};
+    let switched=false,finish;
+    const p=await profile({respond:(path,options)=>{
+        if (options.method==='PUT') return new Promise(resolve=>{finish=resolve;});
+        if (path==='/api/me/orders') return switched ? json({},403) : json([order]);
+    }});
+    p.get('account-content').querySelector('.payment-panel').querySelector('button').click();
+    await settle();
+    switched=true;
+    await p.context.live('orders');
+    assert.equal(p.get('center').hidden,true);
+    const count=p.calls.length;
+    finish(json(null,204));
+    await settle();
+    assert.equal(p.calls.length,count);
+    assert.equal(p.calls.filter(c=>c.options.method==='PUT').length,1);
+    assert.ok(p.calls.filter(c=>c.path.startsWith('/api/me/')).every(c=>c.options.headers['X-Expected-User']==='17'));
+    assert.equal(p.get('center').hidden,true);
+});
+
+for (const action of ['订单记录','申请退货']) {
+    test('GG-034 换号后'+action+'返回 403 立即隐藏订单，停止旧会话',async ()=>{
+        const order={orderId:42,groupId:88,orderStatus:'SHIPPED',payStatus:'PAID',shopName:'店铺',
+            createdAt:'2026-12-17T09:00:00',quantity:2,orderAmount:7,
+            items:[{productName:'书',quantity:2,salePrice:3.5}]};
+        const p=await profile({respond:path=>{
+            if (path==='/api/me/orders') return json([order]);
+            if (path.startsWith('/api/me/orders/')) return json({},403);
+        }});
+        const content=p.get('account-content');
+        assert.match(content.textContent,/店铺/);
+        if (action==='订单记录') {
+            const list=content.querySelector('.order-events');
+            list.open=true;
+            await list.ontoggle();
+        } else {
+            const form=content.querySelector('.after-form');
+            form.closest=()=>content.querySelector('.after-panel');
+            p.context.FormData=class extends Map { constructor() { super(); } };
+            form.querySelector('textarea').value='商品不合适';
+            await form.submit();
+        }
+        assert.equal(p.calls.at(-1).options.headers['X-Expected-User'],'17');
+        assert.equal(p.calls.filter(c=>c.path.startsWith('/api/me/orders/')).length,1);
+        assert.equal(p.get('center').hidden,true);
+        assert.equal(content.textContent,'');
+    });
 }
 
 test('顾客退出绑定当前页面身份，重复点击只发一次 DELETE，成功返回商城',async ()=>{

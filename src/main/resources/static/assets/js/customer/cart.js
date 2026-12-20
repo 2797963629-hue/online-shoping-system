@@ -1,8 +1,8 @@
-import {$, el, api, customer, feedback} from '../common/request.js?v=202612201001';
-import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612201001';
+import {$, el, api, customer, feedback} from '../common/request.js?v=202612201201';
+import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612201201';
 
 let items = [], busy = false, revision = 0;
-let cartStream, expired = false, reads = 0, applied = 0;
+let cartStream, expired = false, recovering = false, reads = 0, applied = 0;
 const emptyMessage = '购物车是空的，去商品目录挑选喜欢的商品吧。';
 const selected = new Set();
 const orderable = p => p.available && p.quantity <= p.stockQty;
@@ -53,7 +53,12 @@ async function change(p, quantity) {
         feedback(error);
         try { await load(); } catch (reloadError) {
             if ([401,403].includes(reloadError.status)) expire(reloadError);
-            else $('basket').hidden = true;
+            else if (!expired) {
+                ++revision;
+                recovering = $('basket').hidden = true;
+                // 未收到修改结果时只重读服务端快照，绝不重新发送数量调整。
+                cartStream?.request(['cart']);
+            }
         }
     } finally {
         busy = false;
@@ -109,8 +114,9 @@ async function load(silent = false) {
     const latest = await api('me/cart');
     if (version !== revision || request < applied) return;
     // 输入时仍校验身份，只暂停重绘。
-    const unchanged = silent && JSON.stringify(latest) === JSON.stringify(items);
-    if (silent && !unchanged && (busy || $('basket').inert || document.activeElement?.matches('.step input')))
+    const unchanged = silent && !recovering && JSON.stringify(latest) === JSON.stringify(items);
+    if (silent && !unchanged && (busy || $('basket').inert ||
+            (!recovering && document.activeElement?.matches('.step input'))))
         return false;
     applied = request;
     if (unchanged) return;
@@ -121,7 +127,10 @@ async function load(silent = false) {
     $('basket').hidden = !items.length;
     if (!items.length) $('message').textContent = emptyMessage;
     else if ($('message').textContent === emptyMessage) $('message').textContent = '';
-    if (!silent) $('items').replaceChildren();
+    // 隐藏前输入的数量可能并未保存，快照相同也应重新创建数量输入框。
+    if (recovering && items.length) $('message').textContent = '购物车已重新同步，请核对商品数量。';
+    if (!silent || recovering) $('items').replaceChildren();
+    recovering = false;
     Gogo.reconcile($('items'),[...groupByShop(items).values()],group => group[0].shopId,products => {
         const section = el('section',null,'store');
         section.append(el('h2',products[0].shopName), ...products.map(row));

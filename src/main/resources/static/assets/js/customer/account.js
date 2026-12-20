@@ -1,5 +1,5 @@
-import {$, api, customer, el, feedback} from '../common/request.js?v=202612201001';
-import {addressBook} from './addresses.js?v=202612201001';
+import {$, api, customer, el, feedback} from '../common/request.js?v=202612201201';
+import {addressBook} from './addresses.js?v=202612201201';
 
 const money = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'});
 const query = new URLSearchParams(location.search);
@@ -8,7 +8,7 @@ const orderId = query.get('orderId'), groupId = query.get('groupId');
 const filter = orderId ? '?orderId=' + encodeURIComponent(orderId) :
     groupId ? '?groupId=' + encodeURIComponent(groupId) : '';
 const content = $('account-content');
-let account, book, subscription, progress, version = 0;
+let account, book, subscription, progress, version = 0, expired = false;
 let orders = [], clockOffset = 0;
 const states = new Map([['ALL','全部订单'],['UNPAID','待付款'],['TO_SHIP','待发货'],
     ['SHIPPED','待收货'],['COMPLETED','已完成'],['AFTER','退款售后']]);
@@ -35,7 +35,6 @@ $('logout').onclick = async () => {
         location.replace('/shop.html');
     } catch (error) {
         if (error.status === 403) {
-            ++version;
             denied(error);
             $('message').textContent = '账号已切换，未退出当前账号。';
             window.alert($('message').textContent);
@@ -281,7 +280,7 @@ function editing(row) {
 }
 
 async function readOrders() {
-    const response = await fetch('/api/me/orders' + filter,{cache:'no-store',headers:Gogo.userHeaders()})
+    const response = await fetch('/api/me/orders' + filter,{cache:'no-store',headers:Gogo.userHeaders(account.userId)})
         .catch(cause => { throw new Error('订单连接失败，请刷新重试。',{cause}); });
     if (!response.ok) throw Object.assign(new Error('订单读取失败，请核对订单号后重试。'),{status:response.status});
     const date = Date.parse(response.headers.get('Date'));
@@ -291,9 +290,15 @@ async function readOrders() {
 
 function denied(error) {
     if (![401,403].includes(error.status)) return false;
+    if (expired) return true;
+    expired = true;
+    ++version;
     subscription?.stop();
+    book?.dispose();
     $('center').hidden = true;
+    content.replaceChildren();
     Gogo.count();
+    Gogo.storeAccount(null);
     Gogo.unread(0);
     $('message').textContent = '登录状态已变化，请重新登录。';
     $('sign-in').hidden = false;
@@ -302,6 +307,7 @@ function denied(error) {
 }
 
 async function sync(topics) {
+    if (expired) return;
     const token = version;
     const all = topics.has('*');
     const profile = all || topics.has('profile');
@@ -332,6 +338,8 @@ async function sync(topics) {
 }
 
 async function load() {
+    // 旧订单操作可能在换号后才成功，不再用它的回执触发新会话的读取。
+    if (expired) return;
     const token = ++version;
     $('retry-account').hidden = true;
     try {
@@ -344,6 +352,7 @@ async function load() {
                 throw new Error('个人中心资源版本不一致，请强制刷新页面后重试。');
             }
             account = profile;
+            Gogo.bindUser(account.userId,status => denied({status}));
             Gogo.syncCart(account.userId);
         }
         const [data,result] = await Promise.all([api('me/shop'),view === 'orders' ? readOrders() : null]);
@@ -352,7 +361,7 @@ async function load() {
         $('account').hidden = view !== 'account';
         $('order-panel').hidden = view !== 'orders';
         $('center').hidden = false;
-        if (view === 'addresses' && !book) book = await addressBook();
+        if (view === 'addresses' && !book) book = await addressBook(false,denied);
         if (result) {
             orders = result.rows;
             clockOffset = result.offset;

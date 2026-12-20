@@ -1,5 +1,6 @@
 package cn.edu.shoppinglab.events;
 
+import cn.edu.shoppinglab.cluster.ClusterStore;
 import cn.edu.shoppinglab.common.security.SessionAccess;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionEvent;
@@ -13,9 +14,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Component
@@ -33,6 +37,23 @@ public class EventStreams implements HttpSessionListener {
     private final List<Set<Connection>> heartbeats = IntStream.range(0, 15)
             .<Set<Connection>>mapToObj(i -> ConcurrentHashMap.newKeySet()).toList();
     private int nextCatalog, nextHeartbeat;
+    private ClusterEvents cluster;
+
+    @Autowired(required = false)
+    void connect(ClusterStore store) {
+        cluster = new ClusterEvents(store, this::deliver);
+        store.listen(cluster::receive, this::revoke, this::disconnect);
+    }
+
+    // Pub/Sub 不回放断线期间的消息。关闭所有流，让浏览器重连时重新校准。
+    private void disconnect() {
+        for (var group : heartbeats) for (var client : group) client.close();
+    }
+
+    private void requireSubscription() {
+        if (cluster != null && !cluster.store.ready())
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+    }
 
     // 组合订阅会同时登记在目录和私有索引中，但每个连接只加入一个心跳组。
     public int activeStreams() {
@@ -71,6 +92,7 @@ public class EventStreams implements HttpSessionListener {
     }
 
     private SseEmitter open(Audience audience, HttpSession session, long user, boolean includeCatalog) throws IOException {
+        requireSubscription();
         var client = new Connection(audience, session, user, includeCatalog);
         var emitter = client.emitter;
         emitter.onCompletion(client::remove);
@@ -79,21 +101,35 @@ public class EventStreams implements HttpSessionListener {
         // 预先排入握手事件，MVC 初始化响应时立即刷出，空闲时也能触发 onopen。
         emitter.send(SseEmitter.event().name("ready").data("{}"));
         client.register();
-        if (!client.valid()) client.close();
+        try {
+            // 在登记前后都检查，避免断线或注销发生在握手期间却漏掉新连接。
+            requireSubscription();
+            if (!client.valid()) {
+                if (cluster != null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+                client.close();
+            }
+        } catch (RuntimeException failure) {
+            client.close();
+            throw failure;
+        }
         return emitter;
     }
 
     void publish(Map<Audience, Set<String>> changes) {
-        changes.forEach((audience, topics) -> {
-            if (Audience.CATALOG.equals(audience)) {
-                catalogVersion.incrementAndGet();
-            } else {
-                var targets = recipients.get(audience);
-                if (targets == null) return;
-                var immutable = Set.copyOf(topics);
-                for (var client : targets) client.enqueue(immutable);
-            }
-        });
+        changes.forEach(this::deliver);
+        if (cluster != null) changes.forEach(cluster::publish);
+    }
+
+    // 远端通知只做本机派发，不能再次广播。
+    private void deliver(Audience audience, Set<String> topics) {
+        if (Audience.CATALOG.equals(audience)) {
+            catalogVersion.incrementAndGet();
+        } else {
+            var targets = recipients.get(audience);
+            if (targets == null) return;
+            var immutable = Set.copyOf(topics);
+            for (var client : targets) client.enqueue(immutable);
+        }
     }
 
     // 每轮最多检查 8 组，结束后默认等待 50ms，避免积压时连续追赶调度。
@@ -133,8 +169,15 @@ public class EventStreams implements HttpSessionListener {
 
     @Override
     public void sessionDestroyed(HttpSessionEvent event) {
-        String id = event.getSession().getId();
-        for (var client : sessions.getOrDefault(id, Set.of())) client.close();
+        revoke(sessionKey(event.getSession().getId()));
+    }
+
+    private String sessionKey(String id) {
+        return cluster == null ? id : ClusterStore.fingerprint(id);
+    }
+
+    private void revoke(String key) {
+        for (var client : sessions.getOrDefault(key, Set.of())) client.close();
     }
 
     private final class Connection {
@@ -142,6 +185,7 @@ public class EventStreams implements HttpSessionListener {
         final Audience audience;
         final HttpSession session;
         final String sessionId;
+        final String key;
         final long user;
         final CatalogGroup catalogGroup;
         final long joinedVersion;
@@ -153,8 +197,10 @@ public class EventStreams implements HttpSessionListener {
 
         Connection(Audience audience, HttpSession session, long user, boolean includeCatalog) {
             this.audience = audience;
-            this.session = session;
+            // 集群的 HttpSession 是握手请求快照，异步写入时只能以共享存储为准。
+            this.session = cluster == null ? session : null;
             this.sessionId = session == null ? null : session.getId();
+            this.key = sessionId == null ? null : sessionKey(sessionId);
             this.user = user;
             int slot = sequence.getAndIncrement();
             this.heartbeatGroup = heartbeats.get(Math.floorMod(slot, heartbeats.size()));
@@ -165,13 +211,14 @@ public class EventStreams implements HttpSessionListener {
 
         synchronized void register() {
             heartbeatGroup.add(this);
-            if (sessionId != null) EventStreams.register(sessions, sessionId, this);
+            if (key != null) EventStreams.register(sessions, key, this);
             if (catalogGroup != null) catalogGroup.clients.add(this);
             if (!Audience.CATALOG.equals(audience)) EventStreams.register(recipients, audience, this);
         }
 
         boolean valid() {
-            if (session == null) return true;
+            if (sessionId == null) return true;
+            if (cluster != null) return cluster.store.isCurrent(sessionId, user);
             try {
                 return Long.valueOf(user).equals(session.getAttribute(SessionAccess.USER_ID));
             } catch (IllegalStateException expired) {
@@ -183,7 +230,7 @@ public class EventStreams implements HttpSessionListener {
             if (closed) return false;
             closed = true;
             heartbeatGroup.remove(this);
-            if (sessionId != null) unregister(sessions, sessionId, this);
+            if (key != null) unregister(sessions, key, this);
             if (catalogGroup != null) catalogGroup.clients.remove(this);
             if (!Audience.CATALOG.equals(audience)) unregister(recipients, audience, this);
             return true;
@@ -208,12 +255,13 @@ public class EventStreams implements HttpSessionListener {
 
         private void drain() {
             try {
-                while (!closed && valid()) {
+                while (!closed) {
                     Set<String> topics;
                     synchronized (this) {
                         topics = pending;
                         pending = null;
                     }
+                    if (!valid() || closed) break;
                     if (topics.isEmpty()) {
                         emitter.send(SseEmitter.event().comment("keepalive"));
                     } else {

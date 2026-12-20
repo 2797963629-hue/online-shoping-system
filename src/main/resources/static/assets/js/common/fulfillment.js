@@ -25,9 +25,10 @@ const orderFlow = (() => {
         controls.forEach(b => b.disabled = true);
         feedback.textContent = '正在处理…';
         try {
-            const response = await fetch('/api/' + path, {
-                method:'PUT', headers:{...Gogo.userHeaders(),'Content-Type':'application/json'}, body:JSON.stringify(data)
+            const response = await Gogo.userRequest('/api/' + path, {
+                method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
             });
+            if (!response) return;
             if (response.ok) {
                 await refresh();
                 return;
@@ -95,7 +96,8 @@ const orderFlow = (() => {
             if (!details.open) return;
             list.textContent = '读取中…';
             try {
-                const response = await fetch('/api/' + path + '/events',{cache:'no-store',headers:Gogo.userHeaders()});
+                const response = await Gogo.userRequest('/api/' + path + '/events',{cache:'no-store'});
+                if (!response) return;
                 if (!response.ok) throw new Error();
                 const entries = await response.json();
                 list.replaceChildren(...entries.map(event => {
