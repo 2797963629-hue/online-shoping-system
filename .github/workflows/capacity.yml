@@ -1,0 +1,83 @@
+name: Isolated storefront capacity
+"on":
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Measured seconds after 10k registrations and streams
+        type: choice
+        options: ["180", "900"]
+        default: "180"
+  push:
+    branches: [codex/multi-shop]
+    paths: [.github/workflows/capacity.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE_PROJECT_NAME: gougo-load-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_FILE: compose.yaml:compose.redis.yaml:compose.capacity-ci.yaml
+      GOUGO_PROFILE: capacity
+      GOUGO_PORT: "18211"
+      GOUGO_PAGE_LIMIT: "64"
+      GOUGO_DETAIL_LIMIT: "256"
+      DURATION: ${{ inputs.seconds || '180' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Isolate MySQL and configure a private client
+        run: |
+          command -v mysql
+          umask 077
+          key=$(openssl rand -hex 24)
+          echo "GOUGO_DEMO_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo "GOUGO_ROOT_PASSWORD=$key" >> "$GITHUB_ENV"
+          echo "GOUGO_REDIS_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          printf '[client]\nhost=127.0.0.1\nuser=root\nport=13411\npassword=%s\n' "$key" > "$RUNNER_TEMP/load.cnf"
+          cat > compose.capacity-ci.yaml <<'YAML'
+          services:
+            db:
+              command: ["--port=13411"]
+              environment:
+                MYSQL_ROOT_HOST: "%"
+              ports: ["127.0.0.1:13411:13411"]
+              healthcheck:
+                test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -P13411 -ugougo shopping_lab -e 'SELECT 1 FROM support_message LIMIT 0'"]
+            app:
+              environment:
+                SPRING_DATASOURCE_URL: jdbc:mysql://db:13411/shopping_lab?allowPublicKeyRetrieval=true&sslMode=DISABLED
+                SHOP_EVENTS_CATALOG_DELAY_MS: "28"
+                JAVA_TOOL_OPTIONS: "-Xms64m -Xmx960m -XX:+UseG1GC -XX:MaxGCPauseMillis=100"
+              ulimits:
+                nofile: 65536
+          YAML
+      - name: Build and start only the throwaway services
+        id: stack
+        run: |
+          docker compose build --build-arg CI_MAVEN_MIRROR=true app
+          docker compose up -d --no-build --wait --wait-timeout 240
+      - name: Exercise authenticated storefront with real streams
+        env:
+          NODE_OPTIONS: --max-old-space-size=336 --max-semi-space-size=8
+        run: |
+          ulimit -Sn 32768
+          python -B -u tests/performance/capacity.py --port "$GOUGO_PORT" --client-config "$RUNNER_TEMP/load.cnf" \
+            --isolated-test-db --customers --streams --storefront --seconds "$DURATION" --stagger candidate \
+            | tee "$RUNNER_TEMP/results.jsonl"
+          report=$(python -B tests/performance/capacity_summary.py "$DURATION" < "$RUNNER_TEMP/results.jsonl")
+          echo "::notice title=Storefront capacity::$report"
+          echo "$report" >> "$GITHUB_STEP_SUMMARY"
+      - name: Reconcile the entire disposable database
+        run: python -B tests/verify_database.py --client-config "$RUNNER_TEMP/load.cnf"
+      - name: Remove disposable services
+        if: always() && steps.stack.outcome != 'skipped'
+        run: docker compose down -v

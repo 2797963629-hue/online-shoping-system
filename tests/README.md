@@ -73,6 +73,8 @@ python tests/verify_database.py --compose --fault-test 18088 --isolated-test-db 
 
 ### 第十一轮 长连接与数据库采样
 
+[隔离压测工作流](../.github/workflows/capacity.yml) 只在工作流文件变更时于开发分支自动执行 180 秒，也可在 Actions 手动选择 900 秒。使用一次性 Linux runner 上的回环地址、专用非默认端口、随机口令与空卷。压测端和服务同机。仅完整通过逐分钟和对账校验的数字可写入摘要。
+
 先按下节准备独立环境。[双机预检](performance/split-host.md)适用于独立 Linux 负载机。同机测试须单独标出，保留 320 MiB 保护。容量模式的 Tomcat NIO 和 Servlet 响应缓冲均为 2048，普通模式不变。公开广播等待默认 50 ms，容量模式可用 `--shop.events.catalog-delay-ms=28` 试验，边界 25–50 ms。间隔缩短可能提高回查峰值，比较滑动一秒请求数和补货至首次正确回查 P99。使用第九轮的多级缓存参数，记录 Redis 错误与回退。
 
 在服务机的独立 MySQL 8.4 实例执行以下采样。使用恢复演练同格式的本地 root 临时配置，保留 Performance Schema。开始前和注册结束时可各存一份快照，命名区分开。与第八轮的 watch 及压测端 ready 时间对齐。使用 Python 3 和 UTF-8 终端。

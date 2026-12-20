@@ -1,0 +1,38 @@
+"""The job summary must contain only numeric measurements from a complete run."""
+import unittest
+import capacity_summary as summary
+
+
+class TestSummary(unittest.TestCase):
+    def setUp(self):
+        metrics = dict(count=180000, p95=11, p99=25, ignored="secret")
+        self.rows = [dict(ready=10000, disconnected=0, minFree=620),
+                     dict(ready=10000, disconnected=0, minFree=570, mismatches=0),
+                     dict(planned=180000, overall=metrics, refresh=metrics, confirmed=1500,
+                          push=metrics, restockToRead=metrics, refreshPeak1s=dict(all=4022),
+                          errors=0, minutes=[dict(passed=True) for _ in range(3)], passed=True),
+                     dict(phase="reconciliation", receipt_rows=1500,
+                          receipts_match=True, reconciled=True, passed=True)]
+
+    def test_whitelist(self):
+        self.assertNotIn("secret", str(summary.extract(self.rows, 180)))
+        self.assertEqual(summary.extract(self.rows, 180)["minFree"], 570)
+
+    def test_incomplete(self):
+        for data in (self.rows[:-1], self.rows[1:], self.rows + self.rows, []):
+            with self.assertRaises(ValueError):
+                summary.extract(data, 180)
+        with self.assertRaises(ValueError):
+            summary.extract(self.rows, 900)
+
+    def test_no_strings(self):
+        self.rows[2]["overall"]["p99"] = "private"
+        with self.assertRaises(ValueError):
+            summary.extract(self.rows, 180)
+
+    def test_no_false_success(self):
+        for row, key in ((2, "passed"), (3, "receipts_match"), (3, "reconciled")):
+            self.rows[row][key] = False
+            with self.assertRaises(ValueError):
+                summary.extract(self.rows, 180)
+            self.rows[row][key] = True
