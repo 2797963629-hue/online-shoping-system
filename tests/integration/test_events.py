@@ -21,6 +21,7 @@ class Stream:
     """复用业务会话的 cookie，单独读长连接。注释不计入业务事件。"""
 
     def __init__(self, session, scope):
+        self.scope = scope.partition("&")[0]
         path = "/api/events?scope=" + scope
         request = Request(session.base + path, headers={"Accept": "text/event-stream"})
         for handler in session.client.handlers:
@@ -70,21 +71,31 @@ class Stream:
             raise result
         return result
 
-    def change(self, timeout):
+    def change(self, timeout, stock_ids=None):
         name, payload = self.next_event(timeout)
-        assert name == "change" and set(payload) == {"topics"}
+        assert name == "change" and set(payload) in ({"topics"}, {"topics", "stockIds"})
         topics = payload["topics"]
         assert isinstance(topics, list) and topics and len(topics) == len(set(topics))
+        if "stockIds" in payload:
+            assert self.scope in ("catalog", "storefront") and "catalog" in topics
+            ids = payload["stockIds"]
+            assert isinstance(ids, list) and 1 <= len(ids) <= 64
+            assert all(type(pid) is int and 0 < pid < 2**53 for pid in ids)
+            assert len(ids) == len(set(ids))
+        # 旧调用者只核对主题。指定空集合要求全量通知，非空集合要求精确匹配。
+        if "catalog" in topics and stock_ids is not None:
+            actual = set(payload.get("stockIds", ()))
+            assert actual == set(stock_ids), (actual, stock_ids)
         return set(topics)
 
-    def expect(self, topics, timeout=4):
-        assert self.change(timeout) == set(topics.split())
+    def expect(self, topics, timeout=4, *, stock_ids=None):
+        assert self.change(timeout, stock_ids) == set(topics.split())
 
-    def expect_storefront(self, topics):
+    def expect_storefront(self, topics, *, stock_ids=None):
         # 目录由分组调度，私有消息可先到、后到或与之合帧。缺失、重复和多余主题都应失败。
         deadline = monotonic() + 4
         while topics:
-            frame = self.change(max(0, deadline - monotonic()))
+            frame = self.change(max(0, deadline - monotonic()), stock_ids)
             assert frame <= topics, (frame, topics)
             topics -= frame
 
@@ -137,14 +148,14 @@ def verify(port):
         def connect(key, session, scope):
             streams[key] = stack.enter_context(closing(Stream(session, scope)))
 
-        def expect(**changes):
+        def expect(*, stock_ids=(), **changes):
             for key, topics in changes.items():
-                streams[key].expect(topics)
+                streams[key].expect(topics, stock_ids=stock_ids)
             for key, private in (("tab1", "buyer"), ("tab2", "buyer"), ("independent", "buyer"),
                                  ("other_tab", "other")):
                 if key in streams:
                     topics = changes.get("public", "") + " " + changes.get(private, "")
-                    streams[key].expect_storefront(set(topics.split()))
+                    streams[key].expect_storefront(set(topics.split()), stock_ids=stock_ids)
             # 同时排查重复事件、无关店铺和旁观账号收到的事件。
             sleep(0.12)
             for key, stream in streams.items():
@@ -183,6 +194,8 @@ def verify(port):
         expect(shop="products", admin="products")
         seller.check(item + "/stock", stock)
         expect()
+        seller.check(item + "/stock", dict(requestId=str(uuid4()), delta=1))
+        expect(shop="products", admin="products")
         seller.check(item + "/visibility", dict(active=True), "PUT")
         expect(shop="products", admin="platform products", public="catalog")
         seller.check(item + "/visibility", dict(active=True), "PUT")
@@ -194,6 +207,17 @@ def verify(port):
             admin.check(f"/api/admin/shops/{shop_id}", dict(enabled=enabled, reason="核对"), "PUT")
             expect(owner="profile", shop="shop products", admin="platform products", public="catalog")
         print("通过　草稿和未上架库存不对外广播，上架、监管和店铺状态按范围更新")
+
+        version = seller.check("/api/merchant/catalog")["products"][0]["editVersion"]
+        seller.check(item, dict(productName="同步笔", unitPrice=3.5, categoryId=20,
+                                description="已编辑", editVersion=version), "PUT")
+        expect(shop="products", admin="products", public="catalog")
+        # 当前有 3 件，补货至 4 件时才可按编号刷新。售罄和恢复可能改变分页顺序。
+        for delta, ids in ((1, {pid}), (-4, ()), (2, ())):
+            seller.check(item + "/stock", dict(requestId=str(uuid4()), delta=delta))
+            expect(shop="products", admin="products", public="catalog", stock_ids=ids)
+        assert buyer.check(f"/products/{pid}")["stockQty"] == 2
+        print("通过　补货标明可见商品，编辑、售罄和恢复均通知全量刷新")
 
         cart = f"{CART}/{pid}"
         buyer.check(cart, dict(quantity=3))
@@ -209,20 +233,43 @@ def verify(port):
         expect(buyer="cart")
         payload["items"][0]["quantity"] = 1
         purchase = buyer.check(CHECKOUT, payload)
-        expect(buyer="cart orders", shop="orders products", public="catalog", admin="products")
+        expect(buyer="cart orders", shop="orders products", public="catalog", admin="products", stock_ids={pid})
         assert buyer.check(CART) == [] and buyer.check(f"/products/{pid}")["stockQty"] == 1
         assert buyer.check(CHECKOUT, payload) == purchase
         expect()
         buyer.check(f"/api/me/groups/{purchase['groupId']}/cancel", {}, "PUT")
-        expect(buyer="orders", shop="orders products", public="catalog", admin="products")
+        expect(buyer="orders", shop="orders products", public="catalog", admin="products", stock_ids={pid})
         assert buyer.check(f"/products/{pid}")["stockQty"] == 2
         print("通过　库存不足事务回滚、购物车冲突、结算合并、幂等重试和取消释放库存")
+
+        seller.check(GOODS, dict(productName="同步纸", unitPrice=3.5, categoryId=20))
+        expect(shop="products", admin="platform products")
+        second = seller.check("/api/merchant/catalog")["products"][1]["productId"]
+        seller.check(f"{GOODS}/{second}/stock", dict(requestId=str(uuid4()), delta=2))
+        expect(shop="products", admin="products")
+        seller.check(f"{GOODS}/{second}/visibility", dict(active=True), "PUT")
+        expect(shop="products", admin="platform products", public="catalog")
+        # 同单中第二件售罄时整帧回退。两件均有余量时合并编号，随后下架一件再取消不可泄露它。
+        for qty, ids in ((2, ()), (1, {pid, second})):
+            lines = [dict(productId=pid, quantity=1, confirmedPrice=3.5),
+                     dict(productId=second, quantity=qty, confirmedPrice=3.5)]
+            for line in lines:
+                buyer.check(f"{CART}/{line['productId']}", dict(quantity=line["quantity"]))
+                expect(buyer="cart")
+            group = buyer.check(CHECKOUT, dict(payload, requestId=str(uuid4()), items=lines))["groupId"]
+            expect(buyer="cart orders", shop="orders products", public="catalog", admin="products", stock_ids=ids)
+            if qty == 1:
+                seller.check(f"{GOODS}/{second}/visibility", dict(active=False), "PUT")
+                expect(shop="products", admin="platform products", public="catalog")
+            buyer.check(f"/api/me/groups/{group}/cancel", {}, "PUT")
+            expect(buyer="orders", shop="orders products", public="catalog", admin="products")
+        print("通过　同单多商品预占合并公开编号，混入售罄、恢复或已下架商品时整帧回退")
 
         def pay():
             buyer.check(cart, dict(quantity=1))
             expect(buyer="cart")
             result = buyer.check(CHECKOUT, dict(payload, requestId=str(uuid4())))
-            expect(buyer="cart orders", shop="orders products", public="catalog", admin="products")
+            expect(buyer="cart orders", shop="orders products", public="catalog", admin="products", stock_ids={pid})
             buyer.pay(result["groupId"])
             expect(buyer="orders", shop="orders", admin="orders")
             return result["orders"][0]["orderId"]
@@ -237,7 +284,7 @@ def verify(port):
         expect(buyer="orders", shop="orders", admin="orders")
         case = buyer.check(f"{ORDERS}?orderId={order}")[0]["dispute"]["disputeId"]
         admin.check(f"/api/admin/disputes/{case}", dict(decision="APPROVED", note="同意退款"), "PUT")
-        expect(buyer="orders", shop="orders products", public="catalog", admin="orders products")
+        expect(buyer="orders", shop="orders products", public="catalog", admin="orders products", stock_ids={pid})
         print("通过　付款、退款审核、平台争议和退款回补按事务更新")
 
         order = pay()

@@ -11,9 +11,12 @@ import cn.edu.shoppinglab.product.ProductService;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -27,7 +30,9 @@ class ChangeEventsTest {
     private final ProductMapper products = mock(ProductMapper.class);
     private final InventoryMapper ledger = mock(InventoryMapper.class);
     private final ProductService service = new ProductService(products, cache, mock(PlatformTransactionManager.class));
-    private final ChangeEvents changes = new ChangeEvents(mock(ChangeMapper.class), new EventStreams(), cache);
+    private final ChangeMapper mapper = mock(ChangeMapper.class);
+    private final EventStreams streams = mock(EventStreams.class);
+    private final ChangeEvents changes = new ChangeEvents(mapper, streams, cache);
     private final InventoryService inventory = new InventoryService(ledger, changes);
 
     private static Product product(long id, int qty) {
@@ -64,6 +69,41 @@ class ChangeEventsTest {
         assertEquals(2, page("笔").items().getFirst().stockQty());
         assertEquals(7, page("书").items().getFirst().stockQty());
         assertSame(empty, page("空"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void oneVisibilityCheckPerTransactionAndOnlyEntirelyPublicBatchesCarryIds(int visibleCount) {
+        var ids = Set.of(11L, 12L);
+        when(streams.catalogVersion()).thenReturn(8L);
+        when(mapper.visibleStock(ids)).thenReturn(switch (visibleCount) {
+            case 0 -> Set.of();
+            case 1 -> Set.of(12L);
+            default -> ids;
+        });
+        changes.stock(3, 11, 4, 3);
+        changes.stock(3, 11, 3, 2);
+        changes.stock(4, 12, 1, 2);
+        verifyNoInteractions(mapper);
+        TransactionSynchronizationUtils.triggerBeforeCommit(false);
+        verify(mapper).visibleStock(ids);
+        verifyNoMoreInteractions(mapper);
+        verify(streams, never()).publish(anyMap(), anySet(), anyLong());
+        TransactionSynchronizationUtils.triggerAfterCommit();
+        verify(streams).publish(argThat(batch -> batch.containsKey(Audience.CATALOG) == (visibleCount > 0)
+                && batch.containsKey(Audience.merchant(3)) && batch.containsKey(Audience.merchant(4))),
+                eq(visibleCount == 2 ? ids : Set.<Long>of()), eq(8L));
+    }
+
+    @Test
+    void sellingOutTakesPrecedenceOverOtherQuantityChanges() {
+        when(mapper.publicProduct(12, false, false)).thenReturn(true);
+        changes.stock(3, 11, 2, 1);
+        changes.stock(3, 12, 1, 0);
+        TransactionSynchronizationUtils.triggerBeforeCommit(false);
+        TransactionSynchronizationUtils.triggerAfterCommit();
+        verify(mapper, never()).visibleStock(anySet());
+        verify(streams).publish(argThat(batch -> batch.containsKey(Audience.CATALOG)), eq(Set.of()), anyLong());
     }
 
     @AfterEach
@@ -133,7 +173,9 @@ class ChangeEventsTest {
     void rollbackKeepsAffectedPages() {
         var before = page("笔");
         reserve(1);
+        TransactionSynchronizationUtils.triggerBeforeCommit(false);
         TransactionSynchronizationUtils.triggerAfterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+        verify(streams, never()).publish(anyMap(), anySet(), anyLong());
         assertSame(before, page("笔"));
     }
 }

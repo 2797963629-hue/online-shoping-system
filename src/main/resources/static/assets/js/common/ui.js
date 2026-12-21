@@ -12,7 +12,7 @@ const Gogo = (() => {
         svg.setAttribute('class','icon');
         svg.setAttribute('aria-hidden','true');
         const use = document.createElementNS(ns, 'use');
-        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612201201#' + name);
+        use.setAttribute('href', '/assets/images/brand/icons.svg?v=202612211601#' + name);
         svg.append(use);
         return svg;
     }
@@ -106,9 +106,20 @@ const Gogo = (() => {
     }
 
     const jitter = ms => Math.floor(Math.random() * ms);
+    const stockLimit = 64;
+    const customerTopics = new Set(['cart','orders','profile','messages']);
+    function stockScope(change) {
+        const {topics,stockIds} = change;
+        // 只接受当前协议的纯目录通知。混合主题、未知版本或任何无效编号都不能缩小回读范围。
+        if (topics.length !== 1 || topics[0] !== 'catalog' || !Array.isArray(stockIds) ||
+            !stockIds.length || stockIds.length > stockLimit ||
+            Object.keys(change).some(key => key !== 'topics' && key !== 'stockIds')) return;
+        if (stockIds.every(id => Number.isSafeInteger(id) && id > 0)) return stockIds;
+    }
+
     // 每个队列串行读取。目录与私有消息分开排队，慢查询不会推迟另一类通知。
     function refreshQueue(refresh, catalog, active) {
-        let timer, running = false, changes = new Set(), urgent = false;
+        let timer, running = false, changes = new Set(), stockIds, urgent = false;
 
         // 公共目录变更会抵达所有浏览器。每批只抽一次延时，后续事件合并但不延后截止时间。
         // 仅主动操作、首屏及私有通知可以提前已有的后台回读。
@@ -117,8 +128,18 @@ const Gogo = (() => {
             const delay = retrying ? 2000 + (catalog ? jitter(2000) : 0) : 120 + (catalog && !urgent ? jitter(480) : 0);
             timer = setTimeout(flush, delay);
         }
-        function enqueue(topics = ['*'], immediate = !catalog) {
+        // 首个事件确定是否能缩小回读范围。全量、溢出或重试带回的全量要求不可被后续编号覆盖。
+        function merge(topics, ids) {
+            if (!changes.size) stockIds = ids && new Set(ids);
+            else if (!ids) stockIds = undefined;
+            else if (stockIds) {
+                for (const id of ids) stockIds.add(id);
+                if (stockIds.size > stockLimit) stockIds = undefined;
+            }
             for (const topic of topics) changes.add(topic);
+        }
+        function enqueue(topics = ['*'], immediate = !catalog, ids) {
+            merge(topics,ids);
             if (immediate && !urgent) {
                 clearTimeout(timer);
                 timer = null;
@@ -129,20 +150,21 @@ const Gogo = (() => {
         async function flush() {
             timer = null;
             if (!active() || running) return;
-            const batch = changes;
+            const batch = changes, batchIds = stockIds;
             changes = new Set();
+            stockIds = undefined;
             urgent = false;
             running = true;
             let defer = false;
             try {
-                defer = await refresh(batch) === false;
+                defer = await refresh(batch,batchIds) === false;
             } catch {
                 // 网络中断时保留旧画面和待刷新主题，不把读取失败渲染为空列表。
                 defer = true;
             } finally {
                 running = false;
                 const fresh = changes.size > 0;
-                if (defer) for (const topic of batch) changes.add(topic);
+                if (defer) merge(batch,batchIds);
                 schedule(!fresh);
             }
         }
@@ -161,21 +183,21 @@ const Gogo = (() => {
         const catalog = storefront || scope === 'catalog';
         const url = '/api/events?scope=' + encodeURIComponent(scope) +
             (storefront ? '&expectedUserId=' + encodeURIComponent(userId) : '');
-        const primary = refreshQueue(batch => {
+        const primary = refreshQueue((batch,ids) => {
             if ((scope === 'customer' || storefront) && mast && location.pathname !== '/messages.html' &&
                 (batch.has('messages') || batch.has('*'))) syncUnread();
-            return refresh(batch);
+            return scope === 'catalog' ? refresh(batch,ids) : refresh(batch);
         },scope === 'catalog',()=>active);
         const directory = storefront ? refreshQueue(catalogRefresh || refresh,true,()=>active) : null;
 
-        function enqueue(topics,immediate) {
+        function enqueue(topics,immediate,ids) {
             if (storefront && topics && !topics.includes('*')) {
-                if (topics.includes('catalog')) directory.enqueue(['catalog'],immediate);
+                if (topics.includes('catalog')) directory.enqueue(['catalog'],immediate,catalogRefresh ? ids : undefined);
                 const personal = topics.filter(topic=>topic !== 'catalog');
                 if (personal.length) primary.enqueue(personal,true);
                 return;
             }
-            primary.enqueue(topics,storefront || immediate);
+            primary.enqueue(topics,storefront || immediate,ids);
             if (directory && catalogRefresh) directory.enqueue(undefined,immediate);
         }
         function calibrate() {
@@ -201,8 +223,15 @@ const Gogo = (() => {
             source.addEventListener('change', event => {
                 if (source !== stream) return;
                 try {
-                    const {topics} = JSON.parse(event.data);
-                    enqueue(Array.isArray(topics) ? topics : undefined);
+                    const change = JSON.parse(event.data);
+                    const {topics,stockIds} = change;
+                    if (!Array.isArray(topics)) return enqueue();
+                    if (!catalog) return enqueue(topics);
+                    if (!topics.length || topics.some(t => t !== 'catalog' && !(storefront && customerTopics.has(t)))) {
+                        return enqueue([...topics,'*']);
+                    }
+                    if (stockIds !== undefined && !topics.includes('catalog')) return enqueue([...topics,'catalog']);
+                    enqueue(topics,undefined,stockScope(change));
                 } catch { enqueue(); }
             });
             source.onerror = () => {
@@ -333,7 +362,7 @@ const Gogo = (() => {
     }
     for (const brand of document.querySelectorAll('.brand')) {
         brand.setAttribute('aria-label','购go，返回商城');
-        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612201201" alt=""><span>购</span><i>go</i>';
+        brand.innerHTML = '<img src="/assets/images/brand/bag.svg?v=202612211601" alt=""><span>购</span><i>go</i>';
     }
     for (const place of document.querySelectorAll('[data-icon]')) place.prepend(icon(place.dataset.icon));
     return {node,link,picture,icon,count,syncCart,login,destination,here,live,reconcile,bindUser,userHeaders,userRequest,storeAccount,unread};

@@ -21,6 +21,10 @@ async function transaction(t,url,{pending=false}={}) {
         if (path === '/api/me') return json({userId:17,roleCode:'customer'});
         if (path === '/api/me/conversations/unread') return json({unreadCount:4});
         if (path === '/api/me/cart') return json([item]);
+        if (path === '/products/5') {
+            const {quantity,available,...product} = item;
+            return json({...product,categoryId:1,categoryName:'日用',editVersion:1,hasImage:false});
+        }
         if (path === '/api/me/addresses') return json([{addressId:7,revision:1,recipient:'甲',phone:'1',location:'街道'}]);
         if (path === '/api/checkouts') return json({groupId:103,totalAmount:12,orders:[{orderId:23,payStatus:'UNPAID',orderAmount:12}]});
         if (path === '/api/me/orders?groupId=103') return json([{orderId:23,payStatus:'PAID'}]);
@@ -52,6 +56,30 @@ async function transaction(t,url,{pending=false}={}) {
     browser.source().onopen();
     await browser.tick();
     return {...p,...browser,calls,data};
+}
+
+for (const url of ['/cart.html','/checkout.html?cart=5','/checkout.html?productId=5']) {
+    test('GG-038 '+url+' 收到其他商品库存通知仍校准，同帧购物车变更独立生效',async t => {
+        const m = await transaction(t,url);
+        const badge = m.document.querySelector('[data-store-header]').querySelector('.cart-badge');
+        assert.equal(badge.textContent,'2');
+        assert.match(m.get('items').textContent,/库存 8 件/);
+        m.data.item.stockQty=1;
+        m.source().changeStock([99]);
+        await m.tick(360);
+        if (url==='/cart.html') assert.equal(m.get('all').disabled,true);
+        else if (url.includes('cart=')) assert.equal(m.get('submit').disabled,true);
+        else assert.equal(Number(m.get('items').querySelector('input').max),1);
+
+        m.data.item.quantity=3;
+        m.source().changeStock([99],'catalog','cart');
+        await m.tick(120);
+        assert.equal(badge.textContent,'3');
+        m.data.item.stockQty=6;
+        await m.tick(240);
+        assert.match(m.get('items').textContent,/库存 6 件/);
+        if (url.includes('cart=')) assert.equal(m.get('submit').disabled,true,'购物车数量已变，须重新确认');
+    });
 }
 
 test('购物车使用单条组合订阅，公开库存错峰回读，私有数量立即更新，拒绝换号后继续读取',async t => {

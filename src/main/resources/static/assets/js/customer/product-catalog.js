@@ -11,6 +11,7 @@ const standalone = location.pathname === '/product.html';
 const storePage = location.pathname === '/store.html';
 const shopId = storePage ? params.get('shopId') : null;
 const productId = standalone ? params.get('productId') : null;
+const resume = params.get('detail');
 const validId = value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 const detailId = () => standalone ? productId : dialog.open ? dialog.dataset.id : null;
 const body = byId('detail-body');
@@ -21,7 +22,7 @@ const pageNote = byId('page-note');
 const numbersBar = byId('page-numbers');
 const initialPage = Number(params.get('page'));
 let pageNumber = Number.isInteger(initialPage) && initialPage > 0 && initialPage <= 2147483647 ? initialPage : 1;
-let pageCount = 0, pageKey, loading = false, categoryRequest;
+let pageCount = 0, pageKey, loading = false, categoryRequest, pageReady = false;
 let purchaseVersion = 0, stockSequence = 0;
 const latestStock = new Map();
 let categoryId = params.get('categoryId') || '';
@@ -494,6 +495,7 @@ function showStore(info) {
 }
 function unavailableStore(message) {
     storeInfo = null;
+    pageReady = false;
     rows = [];
     categories = [];
     pageCount = 0;
@@ -512,6 +514,7 @@ async function load(target, {silent=false,scroll=false,includeCategories=false}=
     if (silent && (busy.size || activeRequest)) return false;
     activeRequest?.abort();
     const request = activeRequest = new AbortController();
+    pageReady = false;
     const before = purchaseVersion;
     const query = filters();
     // 店内分类与本店分页使用同一范围，不能回退到全站分类。
@@ -579,6 +582,8 @@ async function load(target, {silent=false,scroll=false,includeCategories=false}=
             if (summary.textContent !== text) summary.textContent = text;
             pageNote.textContent = total && target !== pageNumber ? '已返回最后一页' : '';
             draw();
+            // 成功的空页也有确定的商品范围。读取失败或切换查询时不能沿用旧页。
+            pageReady = true;
             if (scroll) {
                 summary.focus({preventScroll:true});
                 byId('filters').scrollIntoView({block:'start'});
@@ -756,17 +761,35 @@ if (byId('slides')) slides.forEach(([title,text],index) => {
     byId('slides').append(dot);
 });
 let away = false, started = false;
-async function syncCatalog(topics) {
+// 只对正库存之间的数量变化判断相关性。错峰等待期间可能已经翻页或打开了另一件商品。
+function unrelatedStock(stockIds) {
+    if (!stockIds?.size || detailRequest) return false;
+    if (!standalone) {
+        if (!pageReady || loading || activeRequest || categoryRequest || !categories) return false;
+        for (const {productId:id} of rows) {
+            if (!Number.isSafeInteger(id) || id <= 0 || stockIds.has(id)) return false;
+        }
+        if (!dialog.open) return true;
+    }
+    // 从旧链接恢复的快速查看可能不在当前页。
+    const id = detailId();
+    return validId(id) && detail?.productId === Number(id) && !stockIds.has(detail.productId);
+}
+async function syncCatalog(topics, stockIds) {
     if (away || busy.size) return false;
     const first = !started;
     started = true;
+    const catalogOnly = !first && topics?.size === 1 && topics.has('catalog');
+    if (catalogOnly && unrelatedStock(stockIds)) return;
     if (standalone) return readDetail(!first);
     const interrupted = loading && !activeRequest;
-    const combined = !first && !interrupted && !categoryRequest && topics?.size === 1 && topics.has('catalog');
+    const combined = catalogOnly && !interrupted && !categoryRequest;
+    // 恢复链接的详情与首屏一起请求，不能沿用握手前读取的旧库存或购买入口。
+    const restore = first && validId(resume) && (!storePage || validId(shopId));
     const updates = await Promise.all([
         combined || storePage ? null : readCategories(!first),
         load(pageNumber,{silent:!first && !interrupted,includeCategories:combined}),
-        dialog.open && (!first || topics?.has('catalog')) ? readDetail(true) : null
+        restore ? openDetail(resume) : dialog.open ? readDetail(true) : null
     ]);
     if (updates.includes(false)) return false;
 }
@@ -799,5 +822,3 @@ window.addEventListener('offline', () => clearTimeout(identityRetry));
 refreshIdentity();
 if (!navigator.onLine) syncCatalog();
 else setTimeout(() => { if (!catalogStream && !document.hidden && !away) syncCatalog(); },120);
-const resume = params.get('detail');
-if (!standalone && validId(resume) && (!storePage || validId(shopId))) openDetail(resume);

@@ -2,6 +2,7 @@ package cn.edu.shoppinglab.events;
 
 import cn.edu.shoppinglab.account.AccountMapper;
 import cn.edu.shoppinglab.common.security.SessionAccess;
+import cn.edu.shoppinglab.product.CatalogCache;
 import jakarta.servlet.http.HttpSessionEvent;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -12,7 +13,11 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -46,7 +51,7 @@ class EventStreamsTest {
                         Thread.currentThread().interrupt();
                         throw new IOException(e);
                     }
-                    received.add(payload.get("topics"));
+                    received.add(payload);
                 } else if (data.getData().toString().contains(":keepalive")) received.add("keepalive");
             }
         }
@@ -54,7 +59,12 @@ class EventStreamsTest {
         @Override public void complete() { closed.countDown(); }
 
         Object next() throws InterruptedException {
-            return received.poll(3, TimeUnit.SECONDS);
+            var message = received.poll(3, TimeUnit.SECONDS);
+            return message instanceof Map<?, ?> payload ? payload.get("topics") : message;
+        }
+
+        Map<?, ?> frame() throws InterruptedException {
+            return assertInstanceOf(Map.class, received.poll(3, TimeUnit.SECONDS));
         }
     }
 
@@ -65,6 +75,145 @@ class EventStreamsTest {
 
     private void catalogRound() {
         for (int i = 0; i < 8; i++) streams.broadcastCatalog();
+    }
+
+    private ChangeEvents publicStock() {
+        var mapper = mock(ChangeMapper.class);
+        when(mapper.publicProduct(anyLong(), anyBoolean(), anyBoolean())).thenReturn(true);
+        when(mapper.visibleStock(anySet())).thenAnswer(call -> call.getArgument(0));
+        return new ChangeEvents(mapper, streams, new CatalogCache(false));
+    }
+
+    @Test
+    void invalidHintsAndUnknownVersionsAlwaysFallBackToTopicsOnly() throws Exception {
+        var client = open(Audience.CATALOG, null);
+        for (var invalid : List.of(Set.of(0L), Set.of(-1L), Set.of(9_007_199_254_740_992L),
+                LongStream.rangeClosed(1, 65).boxed().collect(Collectors.toSet()))) {
+            streams.publish(CHANGE, invalid, streams.catalogVersion());
+            catalogRound();
+            assertEquals(Map.of("topics", Set.of("catalog")), client.frame());
+        }
+        streams.publish(CHANGE, Set.of(1L), streams.catalogVersion() + 1);
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog")), client.frame());
+        streams.publish(CHANGE, null, streams.catalogVersion());
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog")), client.frame());
+    }
+
+    @Test
+    void overflowFallsBackOnlyForGroupsMissingPartOfTheUnion() throws Exception {
+        var early = open(Audience.CATALOG, null);
+        streams.publish(CHANGE, Set.of(1L), 0);
+        var late = open(Audience.CATALOG, null);
+        var ids = LongStream.rangeClosed(2, 65).boxed().collect(Collectors.toSet());
+        for (var id : ids) streams.publish(CHANGE, Set.of(id), streams.catalogVersion());
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog")), early.frame());
+        assertEquals(Map.of("topics", Set.of("catalog"), "stockIds", ids), late.frame());
+        var last = Set.of(9_007_199_254_740_991L);
+        streams.publish(CHANGE, last, streams.catalogVersion());
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog"), "stockIds", last), early.frame());
+    }
+
+    @Test
+    void aLateStockCommitCannotCascadeFullRefreshesIntoAlreadyRecheckedChanges() throws Exception {
+        var client = open(Audience.CATALOG, null);
+        long before = streams.catalogVersion();
+        streams.publish(CHANGE);
+        long rechecked = streams.catalogVersion();
+        streams.publish(CHANGE, Set.of(11L), before);
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog")), client.frame());
+        streams.publish(CHANGE, Set.of(12L), rechecked);
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog"), "stockIds", Set.of(12L)), client.frame());
+    }
+
+    @Test
+    void sameCatalogGroupSharesOnePayload() throws Exception {
+        var first = open(Audience.CATALOG, null);
+        for (int i = 1; i < 64; i++) open(Audience.CATALOG, null);
+        var sameGroup = open(Audience.CATALOG, null);
+        streams.publish(CHANGE, Set.of(11L), 0);
+        catalogRound();
+        assertSame(first.frame(), sameGroup.frame());
+    }
+
+    @Test
+    void stockFramesMergeDistinctChangesAndStartAtSubscription() throws Exception {
+        var changes = publicStock();
+        var early = open(Audience.CATALOG, null);
+        changes.stock(3, 11, 3, 2);
+        var late = open(Audience.CATALOG, null);
+        changes.stock(3, 12, 1, 2);
+        changes.stock(3, 12, 2, 3);
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog"), "stockIds", Set.of(11L, 12L)), early.frame());
+        assertEquals(Map.of("topics", Set.of("catalog"), "stockIds", Set.of(12L)), late.frame());
+    }
+
+    @Test
+    void slowStorefrontKeepsStockUnionAndPrivateTopicsInOneFrame() throws Exception {
+        var changes = publicStock();
+        var client = storefront(new MockHttpSession(), "7");
+        client.release = new CountDownLatch(1);
+        changes.cart(7);
+        try {
+            assertTrue(client.started.await(3, TimeUnit.SECONDS));
+            changes.stock(3, 11, 2, 1);
+            catalogRound();
+            changes.profile(7);
+            changes.stock(3, 12, 2, 3);
+            catalogRound();
+        } finally {
+            client.release.countDown();
+        }
+        assertEquals(Map.of("topics", Set.of("cart")), client.frame());
+        assertEquals(Map.of("topics", Set.of("catalog", "profile"), "stockIds", Set.of(11L, 12L)), client.frame());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"overflow", "full", "queued"})
+    void slowWriterCannotLeakPartialOrOutdatedStockIds(String reason) throws Exception {
+        var client = storefront(new MockHttpSession(), "7");
+        client.release = new CountDownLatch(1);
+        streams.publish(Map.of(Audience.customer(7), Set.of("cart")));
+        try {
+            assertTrue(client.started.await(3, TimeUnit.SECONDS));
+            var ids = LongStream.rangeClosed(1, 64).boxed().collect(Collectors.toSet());
+            streams.publish(CHANGE, ids, streams.catalogVersion());
+            catalogRound();
+            if (reason.equals("overflow")) streams.publish(CHANGE, Set.of(65L), streams.catalogVersion());
+            else streams.publish(CHANGE);
+            // queued 模拟下架已提交，但该组尚未轮到第二次派发。
+            if (!reason.equals("queued")) {
+                catalogRound();
+                streams.publish(CHANGE, Set.of(66L), streams.catalogVersion());
+                catalogRound();
+            }
+            streams.publish(Map.of(Audience.customer(7), Set.of("profile")));
+        } finally {
+            client.release.countDown();
+        }
+        assertEquals(Map.of("topics", Set.of("cart")), client.frame());
+        assertEquals(Map.of("topics", Set.of("catalog", "profile")), client.frame());
+    }
+
+    @Test
+    void groupsConsumeTheirOwnDeltaAndFullChangesCannotBeNarrowed() throws Exception {
+        var changes = publicStock();
+        var first = open(Audience.CATALOG, null);
+        for (int i = 1; i < 8; i++) open(Audience.CATALOG, null);
+        var ninth = open(Audience.CATALOG, null);
+        changes.stock(3, 11, 2, 0);
+        streams.broadcastCatalog();
+        assertEquals(Map.of("topics", Set.of("catalog")), first.frame());
+        changes.stock(3, 12, 2, 3);
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog")), ninth.frame());
+        assertEquals(Map.of("topics", Set.of("catalog"), "stockIds", Set.of(12L)), first.frame());
     }
 
     private RecordingEmitter storefront(MockHttpSession session, String... expected) throws IOException {

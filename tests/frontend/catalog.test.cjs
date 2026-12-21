@@ -39,7 +39,7 @@ function productApi(items,url) {
 }
 
 // 运行真实的 Gogo.live、商品页以及购物车交互，只有 IO、时钟和 DOM 由测试提供。
-async function shop(t,n,{route='/shop.html',query='',customer=false,respond,random,header=false}={}) {
+async function shop(t,n,{route='/shop.html',query='',customer=false,respond,random,header=false,beforeOpen}={}) {
     const calls = [],unexpected = [];
     const data = {items:products(n),cart:[],respond};
     const p = page(route+query,async (path,options) => {
@@ -72,6 +72,7 @@ async function shop(t,n,{route='/shop.html',query='',customer=false,respond,rand
     assert.match(p.html,/src="\/assets\/js\/customer\/product-catalog\.js\?v=/);
     p.script('customer/product-catalog.js');
     await settle();
+    beforeOpen?.(data);
     source()?.onopen();
     await tick();
     const paths = name => calls.filter(c => c.url.pathname === name);
@@ -806,6 +807,203 @@ test('商品图和名称可独立打开详情，快速查看与旧链接保留�
 
 const productRoute = {route:'/product.html',query:'?productId=1'};
 const storeRoute = {route:'/store.html',query:'?shopId=10'};
+
+test('GG-038 商城只跳过整页无关的库存通知，合并中命中最后一张卡片仍回读',async t=>{
+    const m=await shop(t,26);
+    const before=m.calls.length;
+    m.source().changeStock([25]);
+    m.source().changeStock([26]);
+    await m.tick();
+    assert.equal(m.calls.length,before);
+    m.data.items[23].stockQty=1;
+    m.source().changeStock([24]);
+    m.source().changeStock([26]);
+    await m.tick();
+    assert.equal(m.pages().length,2);
+    assert.match(m.results.querySelectorAll('.stock')[23].textContent,/仅剩 1 件/);
+});
+
+test('GG-038 登录商城省略无关商品回查时同帧购物车与未读消息仍独立更新',async t=>{
+    const m=await shop(t,25,{customer:true,header:true});
+    const unread=m.paths('/api/me/conversations/unread').length;
+    m.data.cart=[{productId:1,quantity:4,stockQty:4}];
+    m.source().changeStock([25]);
+    m.source().change('cart','messages');
+    await m.tick(600);
+    assert.equal(m.pages().length,1);
+    assert.equal(m.paths('/api/me/conversations/unread').length,unread+1);
+    assert.equal(m.results.querySelector('.add').disabled,true);
+    m.data.items[0].stockQty=5;
+    m.source().changeStock([1]);
+    await m.tick();
+    assert.equal(m.pages().length,2);
+    assert.equal(m.results.querySelector('.add').disabled,false);
+});
+
+test('GG-038 同一个通知混合目录和私有主题时保守回查，私有主题不等待目录',async t=>{
+    const m=await shop(t,25,{customer:true,random:()=>0.5});
+    const carts=m.paths('/api/me/cart').length;
+    m.source().changeStock([25],'catalog','cart');
+    await m.tick();
+    assert.equal(m.paths('/api/me/cart').length,carts+1);
+    assert.equal(m.pages().length,1);
+    await m.tick(240);
+    assert.equal(m.pages().length,2);
+});
+
+test('GG-038 独立详情与店铺只忽略不在当前视图的正库存变化',async t=>{
+    for (const route of [productRoute,storeRoute]) {
+        const m=await shop(t,3,route);
+        const before=m.calls.length;
+        m.source().changeStock([2,3]);
+        await m.tick();
+        assert.equal(m.calls.length,before);
+        m.data.items[0].stockQty=1;
+        m.source().changeStock([1]);
+        await m.tick();
+        assert.match((m.results || m.get('detail-body')).textContent,/仅剩 1 件/);
+    }
+});
+
+test('GG-038 恢复的页外商品在握手前下架，首轮校准必须移除快速查看的购买入口',async t=>{
+    const m=await shop(t,26,{query:'?page=2&detail=1',beforeOpen:data=>data.items.shift()});
+    assert.deepEqual(m.ids(),[26]);
+    assert.equal(m.get('dialog').open,true);
+    assert.match(m.get('dialog').textContent,/下架/);
+    assert.equal(m.get('dialog').querySelector('.add'),null);
+    assert.equal(m.paths('/products/1').length,1);
+});
+
+test('GG-038 快速查看的商品不在列表时仍要核对，关闭弹窗后不再回查它',async t=>{
+    const m=await shop(t,25,{query:'?page=2&detail=1'});
+    assert.deepEqual(m.ids(),[25]);
+    const before=m.calls.length;
+    m.source().changeStock([2]);
+    await m.tick();
+    assert.equal(m.calls.length,before);
+    m.data.items[0].stockQty=1;
+    m.source().changeStock([1]);
+    await m.tick();
+    assert.match(m.get('dialog').textContent,/仅剩 1 件/);
+    m.get('close').click();
+    const after=m.calls.length;
+    m.source().changeStock([1]);
+    await m.tick();
+    assert.equal(m.calls.length,after);
+});
+
+test('GG-038 在错峰等待期间翻页，按新页判断库存通知是否相关',async t=>{
+    const m=await shop(t,25,{random:()=>0.5});
+    m.source().changeStock([25]);
+    await m.jump(2);
+    m.data.items[24].stockQty=1;
+    await m.tick(360);
+    assert.match(m.results.textContent,/仅剩 1 件/);
+    m.source().changeStock([25]);
+    await m.jump(1);
+    await m.tick(360);
+    assert.deepEqual(m.pages().map(q=>q.page),['1','2','2','1']);
+});
+
+test('GG-038 搜索尚未完成时不能用旧页排除变更，待搜索返回后按新条件补读',async t=>{
+    const m=await shop(t,25);
+    let release;
+    m.data.respond=url=>url.pathname==='/products/page' && new Promise(resolve=>{
+        release=()=>resolve(productApi(products(25),url));
+    });
+    const pending=m.search('日用25');
+    m.data.items[24].stockQty=1;
+    m.source().changeStock([25]);
+    await m.tick();
+    m.data.respond=null;
+    release();
+    await pending;
+    await m.tick(2000);
+    assert.deepEqual(m.ids(),[25]);
+    assert.match(m.results.textContent,/仅剩 1 件/);
+    m.source().changeStock([1]);
+    await m.tick();
+    assert.deepEqual(m.pages().map(q=>q.keyword),[undefined,'日用25','日用25']);
+});
+
+test('GG-038 首屏失败后无关通知也应恢复列表和详情，已确认的空结果无需重复请求',async t=>{
+    for (const options of [{},productRoute]) {
+        const m=await shop(t,2,{...options,respond:url=>
+            ['/products/page','/products/1'].includes(url.pathname) && json({},503)});
+        const root=m.results || m.get('detail-body');
+        assert.match(root.textContent,/无法读取|读取失败/);
+        m.data.respond=null;
+        m.source().changeStock([99]);
+        await m.tick();
+        assert.match(root.textContent,/日用1/);
+    }
+    const m=await shop(t,2,{query:'?keyword=不存在'});
+    assert.deepEqual(m.ids(),[]);
+    m.source().changeStock([1]);
+    await m.tick();
+    assert.equal(m.pages().length,1);
+});
+
+test('GG-038 加购中暂缓的命中通知不会被后来的无关变更挤掉，也不重发加购',async t=>{
+    const m=await shop(t,25,{customer:true});
+    let finish;
+    m.data.respond=url=>url.pathname==='/api/me/cart/1' &&
+        new Promise(resolve=>{finish=()=>resolve(json(null,204));});
+    const pending=m.results.querySelector('.add').click();
+    await settle();
+    m.data.items[0].stockQty=1;
+    m.source().changeStock([1]);
+    await m.tick();
+    assert.equal(m.pages().length,1);
+    m.data.cart=[{productId:1,quantity:1}];
+    finish();
+    await pending;
+    m.source().changeStock([25]);
+    await m.tick(2000);
+    assert.match(m.results.querySelector('.stock').textContent,/仅剩 1 件/);
+    assert.equal(m.results.querySelector('.add').disabled,true);
+    assert.equal(m.pages().length,2);
+    assert.equal(m.paths('/api/me/cart/1').length,1);
+});
+
+test('GG-038 旧协议混合、异常编号或合并超限时不能漏掉下架和分类变化',async t=>{
+    const m=await shop(t,25);
+    m.data.items.pop();
+    m.source().changeStock([26]);
+    m.source().change();
+    m.source().changeStock([27]);
+    await m.tick();
+    assert.equal(m.get('summary').textContent,'共 24 件商品');
+    assert.equal(m.find('礼品'),undefined);
+    m.data.items[0].stockQty=1;
+    m.source().changeStock([26,'27']);
+    await m.tick();
+    assert.match(m.results.textContent,/仅剩 1 件/);
+    m.data.items.shift();
+    m.source().changeStock(Array.from({length:64},(_,i)=>i+101));
+    m.source().changeStock([165]);
+    await m.tick();
+    assert.equal(m.get('summary').textContent,'共 23 件商品');
+    assert.equal(m.ids()[0],2);
+});
+
+test('GG-038 精确通知与断线重连或定时校准同批时仍恢复漏掉的变更',async t=>{
+    const m=await shop(t,1);
+    m.source().changeStock([2]);
+    m.source().onerror();
+    await m.tick(1000);
+    m.data.items[0].stockQty=1;
+    m.source().changeStock([2]);
+    m.source().onopen();
+    await m.tick();
+    assert.match(m.results.textContent,/仅剩 1 件/);
+    m.data.items[0].stockQty=3;
+    await m.tick(89880);
+    m.source().changeStock([2]);
+    await m.tick();
+    assert.match(m.results.textContent,/库存 3 件/);
+    assert.equal(m.paths('/products/categories').length,4);
+});
 
 test('独立详情只读目标商品，文字不解析 HTML，进店、咨询、库存、下架和重新上架实时更新',async t=>{
     const p = {...products(1)[0],description:'<img>说明\n第二行',specifications:'净重 230g',hasImage:true};

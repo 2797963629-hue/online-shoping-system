@@ -27,6 +27,8 @@ public class ChangeEvents {
     private final class Batch implements TransactionSynchronization {
         final Map<Audience, Set<String>> changes = new LinkedHashMap<>();
         final Set<Long> quantityChanges = new LinkedHashSet<>();
+        Set<Long> publicIds = Set.of();
+        long checkedAt;
         boolean invalidateAll;
 
         void add(Audience recipient, String topic) {
@@ -34,11 +36,22 @@ public class ChangeEvents {
         }
 
         @Override
+        public void beforeCommit(boolean readOnly) {
+            if (quantityChanges.isEmpty() || changes.containsKey(CATALOG)) return;
+            checkedAt = streams.catalogVersion();
+            var visible = mapper.visibleStock(quantityChanges);
+            if (visible.isEmpty()) return;
+            add(CATALOG, "catalog");
+            // 缓存失效集合可能包含隐藏商品，只有整批均可见才允许缩小回查范围。
+            if (!invalidateAll && visible.equals(quantityChanges)) publicIds = visible;
+        }
+
+        @Override
         public void afterCommit() {
             // 事务内判断是否应广播可能读到旧的店铺可见性，失效不依赖该判断。
             if (invalidateAll) catalog.invalidate();
             else if (!quantityChanges.isEmpty()) catalog.invalidateStock(quantityChanges);
-            streams.publish(changes);
+            streams.publish(changes, publicIds, checkedAt);
         }
     }
 
@@ -47,6 +60,7 @@ public class ChangeEvents {
             // 单语句自动提交的购物车、地址等操作，调用方已确认写入成功。
             var batch = new Batch();
             action.accept(batch);
+            batch.beforeCommit(false);
             batch.afterCommit();
             return;
         }
@@ -107,7 +121,7 @@ public class ChangeEvents {
     public enum ProductChange { EDITED, VISIBILITY, MODERATION, STOCK }
 
     public void stock(long shop, long id, int before, int after) {
-        product(shop, id, ProductChange.STOCK, before > 0 && after > 0);
+        product(shop, id, ProductChange.STOCK, before > 0 && after > 0 && before != after);
     }
 
     public void product(long shop, long id, ProductChange change) {
@@ -122,7 +136,7 @@ public class ChangeEvents {
             b.add(ADMIN, "products");
             if (change == ProductChange.VISIBILITY || change == ProductChange.MODERATION)
                 b.add(ADMIN, "platform");
-            if (!b.changes.containsKey(CATALOG)
+            if (!quantityOnly && !b.changes.containsKey(CATALOG)
                     && mapper.publicProduct(id, change == ProductChange.VISIBILITY, change == ProductChange.MODERATION))
                 b.add(CATALOG, "catalog");
         });

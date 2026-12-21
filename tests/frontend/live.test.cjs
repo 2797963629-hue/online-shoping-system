@@ -16,8 +16,9 @@ function browser(supportsEvents = true, random = () => 0) {
     class Source extends EventTarget {
         constructor(url) { super(); this.url = url; sources.push(this); }
         close() { this.closed = true; }
-        change(...topics) {
-            this.dispatchEvent(Object.assign(new Event('change'),{data:JSON.stringify({topics})}));
+        change(...topics) { this.signal({topics}); }
+        signal(payload) {
+            this.dispatchEvent(Object.assign(new Event('change'),{data:JSON.stringify(payload)}));
         }
     }
     if (supportsEvents) window.EventSource = Source;
@@ -234,6 +235,133 @@ test('私有交易通知不受公开目录错峰影响',async () => {
         assert.deepEqual(calls,[['*'],['orders']]);
         sub.stop();
     }
+});
+
+test('GG-038 精确库存按批次去重，64 个商品仍可定位，超过后整批回读',async () => {
+    const {gogo,sources,tick} = browser();
+    const calls = [];
+    const sub = gogo.live('catalog',(topics,ids) => calls.push([Array.from(topics),ids && [...ids]]));
+    const stock = stockIds => sources[0].signal({topics:['catalog'],stockIds});
+    await tick(120);
+    const ids = Array.from({length:64},(_,i)=>i+1);
+    stock(ids.slice(0,50));
+    stock(ids.slice(40));
+    await tick(120);
+    stock(ids);
+    stock([65]);
+    stock([66]);
+    await tick(120);
+    stock([3,3,Number.MAX_SAFE_INTEGER]);
+    await tick(120);
+    assert.deepEqual(calls,[[['*'],undefined],[['catalog'],ids],[['catalog'],undefined],
+        [['catalog'],[3,Number.MAX_SAFE_INTEGER]]]);
+    sub.stop();
+});
+
+test('GG-038 旧协议、未知主题、异常编号和手动回读优先于同批精确库存',async () => {
+    const {gogo,sources,tick} = browser();
+    const calls = [];
+    const sub = gogo.live('catalog',(_,ids) => calls.push(ids && [...ids]));
+    const stock = (stockIds,topics=['catalog']) => sources[0].signal({topics,stockIds});
+    async function expectFull(label) {
+        await tick(120);
+        assert.deepEqual(calls.splice(0),[undefined],label);
+    }
+    stock([4]); // 首屏校准不能被精确事件覆盖
+    await expectFull('首次');
+    for (const invalid of [undefined,null,[],4,[4,0],[4,-1],[4,1.1],[4,'4'],[4,null],
+        [4,Number.MAX_SAFE_INTEGER+1],Array(65).fill(4)]) {
+        stock([4]);
+        stock(invalid);
+        stock([4]);
+        await expectFull('编号 '+JSON.stringify(invalid));
+    }
+    for (const topics of [[],null,['catalog','unknown'],['catalog','*']]) {
+        stock([4],topics);
+        stock([4]);
+        await expectFull('主题 '+JSON.stringify(topics));
+    }
+    sources[0].signal({topics:['catalog'],stockIds:[4],version:99});
+    stock([4]);
+    await expectFull('不能按当前协议解释新版本的编号');
+    stock([4]);
+    sub.request(['catalog']);
+    await expectFull('手动');
+    stock([4]);
+    await tick(120);
+    assert.deepEqual(calls,[[4]]);
+    sub.stop();
+});
+
+test('GG-038 失败保留原批编号并合并途中事件，全量失败不能被后续编号缩小',async () => {
+    const {gogo,sources,tick} = browser();
+    const calls = [];
+    let release;
+    const sub = gogo.live('catalog',(_,ids) => {
+        calls.push(ids && [...ids].sort());
+        if (calls.length === 2) return new Promise(resolve=>{ release=resolve; });
+        if (calls.length === 3 || calls.length === 5) throw Error('回读失败');
+    });
+    const stock = id => sources[0].signal({topics:['catalog'],stockIds:[id]});
+    await tick(120);
+    stock(2);
+    await tick(120);
+    stock(3);
+    release(false);
+    await new Promise(setImmediate);
+    await tick(120);
+    stock(4);
+    await tick(2000);
+    sources[0].change('catalog');
+    await tick(120);
+    stock(5);
+    await tick(2000);
+    assert.deepEqual(calls,[undefined,[2],[2,3],[2,3,4],undefined,undefined]);
+    sub.stop();
+});
+
+test('GG-038 定期校准、断流和重新握手时均保留全量要求',async () => {
+    const {gogo,sources,tick} = browser();
+    const calls = [];
+    const sub = gogo.live('catalog',(topics,ids) => calls.push([topics.has('*'),ids && [...ids]]));
+    const stock = () => sources.at(-1).signal({topics:['catalog'],stockIds:[7]});
+    sources[0].onopen();
+    await tick(89999);
+    stock();
+    await tick(120);
+    stock();
+    sources[0].onerror();
+    await tick(1000);
+    sources[1].onopen();
+    stock();
+    await tick(120);
+    stock();
+    await tick(120);
+    assert.deepEqual(calls,[[true,undefined],[true,undefined],[true,undefined],[true,undefined],[false,[7]]]);
+    sub.stop();
+});
+
+test('GG-038 组合流私有主题按原时限独立送达，库存编号只传给目录回调',async () => {
+    const {gogo,sources,tick} = browser(true,()=>.5);
+    const personal = [], directory = [];
+    const sub = gogo.live('storefront',(topics,ids)=>personal.push([[...topics],ids]),{
+        userId:17,catalogRefresh:(topics,ids)=>directory.push([[...topics],ids && [...ids]])
+    });
+    await tick(120);
+    sources[0].signal({topics:['catalog'],stockIds:[12]});
+    sources[0].change('cart','messages');
+    sources[0].signal({topics:['catalog'],stockIds:[13]});
+    await tick(120);
+    assert.deepEqual(personal,[[['*'],undefined],[['cart','messages'],undefined]]);
+    assert.deepEqual(directory,[[['*'],undefined]]);
+    await tick(240);
+    assert.deepEqual(directory.at(-1),[['catalog'],[12,13]]);
+    // 编号与主题不匹配时，不能丢失私有主题，也不能据此缩小目录读取范围。
+    sources[0].signal({topics:['orders'],stockIds:[14]});
+    await tick(360);
+    assert.deepEqual(personal.at(-1),[['orders'],undefined]);
+    assert.deepEqual(directory.at(-1),[['catalog'],undefined]);
+    sub.stop();
 });
 
 test('模拟一万次目录订阅接收同一广播，20 毫秒窗口内的回读定时器分散',async () => {

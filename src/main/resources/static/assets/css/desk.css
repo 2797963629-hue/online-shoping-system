@@ -27,7 +27,7 @@
 #store-name {margin-top:9px}
 #account-menu .disc,.store-avatar {width:2.6em;height:2.6em;border-radius:50%}
 #account-menu .disc .icon {width:1.55em;height:1.55em}
-.store-avatar {background:#efe2d4 url('/assets/images/brand/login-scene.jpg?v=202612201201') 79% 59% / 210% auto}
+.store-avatar {background:#efe2d4 url('/assets/images/brand/login-scene.jpg?v=202612211601') 79% 59% / 210% auto}
 .menu {position:absolute;top:calc(100% + 10px);right:0;min-width:180px;border-radius:12px;padding:7px;box-shadow:0 14px 36px #20160a1a;border:1px solid var(--rule);background:white;font-size:16px}
 .menu button,.desk .work-tabs button {background:none;border:0;text-align:left}
 .menu :is(a,button) {width:100%;padding:10px 14px;gap:.8em;border-radius:8px}

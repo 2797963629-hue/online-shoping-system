@@ -1,11 +1,11 @@
 .banner {
     margin-top:clamp(14px,1.18vw,21px);aspect-ratio:5.8;
-    background:#ede3d8 url('/assets/images/brand/home-hero.jpg?v=202612201201') center 60% / cover no-repeat;
+    background:#ede3d8 url('/assets/images/brand/home-hero.jpg?v=202612211601') center 60% / cover no-repeat;
     padding:3.25% 3.7% 2%;border-radius:clamp(15px,1.4vw,26px);
     display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;
 }
-.banner[data-slide="1"] { background-image:url('/assets/images/brand/home-desk.jpg?v=202612201201');background-position:center 50% }
-.banner[data-slide="2"] { background-image:url('/assets/images/brand/home-travel.jpg?v=202612201201');background-position:center 65% }
+.banner[data-slide="1"] { background-image:url('/assets/images/brand/home-desk.jpg?v=202612211601');background-position:center 50% }
+.banner[data-slide="2"] { background-image:url('/assets/images/brand/home-travel.jpg?v=202612211601');background-position:center 65% }
 .banner p { margin:1.2% 0 0;font-size:clamp(17px,1.55vw,27px);letter-spacing:.04em;color:#3c3732 }
 #slides { display:flex;gap:2px;margin:auto 0 -10px -6px }
 #slides button { background:none;border:0;padding:10px 6px }

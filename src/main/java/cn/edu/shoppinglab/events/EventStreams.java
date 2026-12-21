@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -28,7 +27,7 @@ public class EventStreams implements HttpSessionListener {
     private final Map<String, Set<Connection>> sessions = new ConcurrentHashMap<>();
     private final AtomicInteger sequence = new AtomicInteger();
     private final AtomicInteger catalogSequence = new AtomicInteger();
-    private final AtomicLong catalogVersion = new AtomicLong();
+    private final CatalogUpdates updates = new CatalogUpdates();
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CatalogPacing pacing;
     private static final int GROUPS_PER_TICK = 8;
@@ -63,6 +62,45 @@ public class EventStreams implements HttpSessionListener {
     private static final class CatalogGroup {
         final Set<Connection> clients = ConcurrentHashMap.newKeySet();
         long dispatched;
+    }
+
+    // 同一批连接直接共享不可变帧。仅当慢连接仍有消息待发时，才创建合并后的帧。
+    private static final class Frame {
+        static final Frame HEARTBEAT = new Frame(Set.of(), Set.of(), 0);
+        static final Frame FULL = new Frame(Set.of("catalog"), Set.of(), 0);
+        final Set<String> topics;
+        final Set<Long> stockIds;
+        final long version;
+        final Map<String, ?> payload;
+
+        Frame(Set<String> topics, Set<Long> stockIds, long version) {
+            this.topics = topics;
+            this.stockIds = stockIds;
+            this.version = version;
+            payload = stockIds.isEmpty() ? Map.of("topics", topics) : Map.of("topics", topics, "stockIds", stockIds);
+        }
+
+        Frame merge(Frame next) {
+            if (this == HEARTBEAT) return next;
+            if (this == next || next == HEARTBEAT) return this;
+            var combined = union(topics, next.topics);
+            // 私有主题可与目录同帧；任一目录通知缺少精确编号时，全量优先。
+            if (!next.topics.contains("catalog")) {
+                return combined == topics ? this : new Frame(combined, stockIds, version);
+            }
+            if (!topics.contains("catalog")) return new Frame(combined, next.stockIds, next.version);
+            if (stockIds.isEmpty() || next.stockIds.isEmpty()) return new Frame(combined, Set.of(), 0);
+            var ids = union(stockIds, next.stockIds);
+            return new Frame(combined, ids.size() <= CatalogUpdates.LIMIT ? ids : Set.of(), version);
+        }
+
+        private static <T> Set<T> union(Set<T> left, Set<T> right) {
+            if (left.containsAll(right)) return left;
+            if (right.containsAll(left)) return right;
+            var all = new LinkedHashSet<>(left);
+            all.addAll(right);
+            return Set.copyOf(all);
+        }
     }
 
     // 同一个键下的最后一次移除与新连接注册必须串行，不能丢掉刚加入的订阅者。
@@ -116,26 +154,36 @@ public class EventStreams implements HttpSessionListener {
     }
 
     void publish(Map<Audience, Set<String>> changes) {
-        changes.forEach(this::deliver);
+        publish(changes, Set.of(), 0);
+    }
+
+    long catalogVersion() { return updates.version(); }
+
+    void publish(Map<Audience, Set<String>> changes, Set<Long> stockIds, long checkedAt) {
+        changes.forEach((audience, topics) -> {
+            if (cluster == null && Audience.CATALOG.equals(audience)) updates.record(stockIds, checkedAt);
+            else deliver(audience, topics);
+        });
         if (cluster != null) changes.forEach(cluster::publish);
     }
 
     // 远端通知只做本机派发，不能再次广播。
     private void deliver(Audience audience, Set<String> topics) {
         if (Audience.CATALOG.equals(audience)) {
-            catalogVersion.incrementAndGet();
+            // 跨节点没有一致的目录版本，发送方与接收方都走全量。
+            updates.record(Set.of(), 0);
         } else {
             var targets = recipients.get(audience);
             if (targets == null) return;
-            var immutable = Set.copyOf(topics);
-            for (var client : targets) client.enqueue(immutable);
+            var frame = new Frame(Set.copyOf(topics), Set.of(), 0);
+            for (var client : targets) client.enqueue(frame);
         }
     }
 
     // 每轮最多检查 8 组，结束后默认等待 50ms，避免积压时连续追赶调度。
     @Scheduled(fixedDelayString = "#{@catalogPacing.delayMillis()}")
     public void broadcastCatalog() {
-        if (pacing != null && !pacing.allow(catalogVersion.get())) return;
+        if (pacing != null && !pacing.allow(updates.version())) return;
         int visited = 0;
         int clients = 0;
         for (int i = 0; i < GROUPS_PER_TICK; i++) {
@@ -151,11 +199,19 @@ public class EventStreams implements HttpSessionListener {
     }
 
     private void dispatch(CatalogGroup group) {
-        long version = catalogVersion.get();
+        long version = updates.version();
         if (version == group.dispatched) return;
-        var topics = Set.of("catalog");
+        long from = -1;
+        Frame frame = null;
         for (var client : group.clients) {
-            if (client.joinedVersion < version) client.enqueue(topics);
+            long since = Math.max(client.joinedVersion, group.dispatched);
+            if (since >= version) continue;
+            if (since != from) {
+                from = since;
+                var ids = updates.since(from, version);
+                frame = ids.isEmpty() ? Frame.FULL : new Frame(Frame.FULL.topics, ids, version);
+            }
+            client.enqueue(frame);
         }
         // 派发期间到来的新版本留给下轮。新连接通过握手校准，不补发订阅之前的事务。
         group.dispatched = version;
@@ -163,7 +219,7 @@ public class EventStreams implements HttpSessionListener {
 
     @Scheduled(fixedDelay=1000)
     public void heartbeat() {
-        for (var client : heartbeats.get(nextHeartbeat)) client.enqueue(Set.of());
+        for (var client : heartbeats.get(nextHeartbeat)) client.enqueue(Frame.HEARTBEAT);
         nextHeartbeat = (nextHeartbeat + 1) % heartbeats.size();
     }
 
@@ -190,8 +246,7 @@ public class EventStreams implements HttpSessionListener {
         final CatalogGroup catalogGroup;
         final long joinedVersion;
         final Set<Connection> heartbeatGroup;
-        // null 表示没有待写任务，空集合表示待发心跳。业务事件可以替代尚未发送的心跳。
-        private Set<String> pending;
+        private Frame pending;
         private boolean sending;
         private volatile boolean closed;
 
@@ -206,7 +261,7 @@ public class EventStreams implements HttpSessionListener {
             this.heartbeatGroup = heartbeats.get(Math.floorMod(slot, heartbeats.size()));
             this.catalogGroup = includeCatalog
                     ? catalog.get(Math.floorMod(catalogSequence.getAndIncrement(), catalog.size())) : null;
-            this.joinedVersion = catalogVersion.get();
+            this.joinedVersion = updates.version();
         }
 
         synchronized void register() {
@@ -241,13 +296,9 @@ public class EventStreams implements HttpSessionListener {
         }
 
         // 每条连接最多一个写任务。慢连接只积累尚未刷出的主题，业务线程不等待网络。
-        synchronized void enqueue(Set<String> topics) {
+        synchronized void enqueue(Frame frame) {
             if (closed) return;
-            if (pending == null || pending.isEmpty()) pending = topics;
-            else if (!pending.containsAll(topics)) {
-                pending = new LinkedHashSet<>(pending);
-                pending.addAll(topics);
-            }
+            pending = pending == null ? frame : pending.merge(frame);
             if (sending) return;
             sending = true;
             Thread.startVirtualThread(this::drain);
@@ -256,17 +307,19 @@ public class EventStreams implements HttpSessionListener {
         private void drain() {
             try {
                 while (!closed) {
-                    Set<String> topics;
+                    Frame frame;
                     synchronized (this) {
-                        topics = pending;
+                        frame = pending;
                         pending = null;
                     }
                     if (!valid() || closed) break;
-                    if (topics.isEmpty()) {
+                    if (frame == Frame.HEARTBEAT) {
                         emitter.send(SseEmitter.event().comment("keepalive"));
                     } else {
-                        emitter.send(SseEmitter.event().name("change")
-                                .data(Map.of("topics", topics), MediaType.APPLICATION_JSON));
+                        // 等待发送期间可能已发生下架或监管变更。
+                        var data = !frame.stockIds.isEmpty() && updates.superseded(frame.version)
+                                ? Map.of("topics", frame.topics) : frame.payload;
+                        emitter.send(SseEmitter.event().name("change").data(data, MediaType.APPLICATION_JSON));
                     }
                     synchronized (this) {
                         if (pending == null) {

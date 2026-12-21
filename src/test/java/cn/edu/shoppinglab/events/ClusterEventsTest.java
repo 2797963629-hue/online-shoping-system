@@ -74,6 +74,25 @@ class ClusterEventsTest {
     }
 
     @Test
+    void stockChangesFallBackToTopicsOnlyOnBothClusterNodes() throws Exception {
+        try (var a = new Node(); var b = new Node()) {
+            var local = a.open(Audience.CATALOG, null);
+            var remote = b.open(Audience.CATALOG, null);
+            a.streams.publish(Map.of(Audience.CATALOG, Set.of("catalog")), Set.of(11L), 0);
+            String payload = a.published.poll();
+            assertNotNull(payload);
+            assertFalse(payload.contains("stockIds"));
+            b.receive.accept(payload);
+            a.streams.broadcastCatalog();
+            b.streams.broadcastCatalog();
+            var full = Map.of("topics", Set.of("catalog"));
+            assertEquals(full, local.next());
+            assertEquals(full, remote.next());
+            assertTrue(b.published.isEmpty());
+        }
+    }
+
+    @Test
     void commitDeliversOnceLocallyAndOnlyToTheMatchingRemoteAudience() throws Exception {
         try (var a = new Node(); var b = new Node()) {
             var local = a.open(Audience.customer(7), new MockHttpSession());

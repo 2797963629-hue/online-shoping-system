@@ -145,8 +145,11 @@ function liveBrowser(p,random=()=>0) {
         constructor(url) { super(); this.url=url; sources.push(this); }
         close() { this.closed=true; }
         change(...topics) {
+            this.changeStock(undefined,...topics);
+        }
+        changeStock(stockIds,...topics) {
             if (!topics.length) topics.push('catalog');
-            this.dispatchEvent(Object.assign(new Event('change'),{data:JSON.stringify({topics})}));
+            this.dispatchEvent(Object.assign(new Event('change'),{data:JSON.stringify({topics,stockIds})}));
         }
     }
     Object.assign(p.context,{

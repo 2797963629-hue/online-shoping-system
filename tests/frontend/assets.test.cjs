@@ -36,6 +36,7 @@ test('所有入口、依赖模块、CSS 背景和图标使用同一发布版本�
     assert.notEqual(release,'?v=202612180901','短错峰版不能复用旧回查等待脚本');
     assert.notEqual(release,'?v=202612180902','限流反馈和图片校验不能复用第九轮脚本');
     assert.notEqual(release,'?v=202612201001','换号保护和故障恢复不能复用第十轮脚本');
+    assert.notEqual(release,'?v=202612201201','按库存通知回查商品不能复用第十二轮脚本');
     const assets = new Set();
     for (const path of readdirSync(root,{recursive:true})) {
         if (!/\.(html|css|js)$/.test(path)) continue;

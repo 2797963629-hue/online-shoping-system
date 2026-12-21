@@ -1,4 +1,4 @@
-import {$, el, api, feedback} from '../common/request.js?v=202612201201';
+import {$, el, api, feedback} from '../common/request.js?v=202612211601';
 
 export async function addressBook(choosing,onDenied) {
     const form = $('address-form');
