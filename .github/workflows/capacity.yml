@@ -64,6 +64,12 @@ jobs:
               environment:
                 SPRING_DATASOURCE_URL: jdbc:mysql://db:13411/shopping_lab?allowPublicKeyRetrieval=true&sslMode=DISABLED
                 SHOP_EVENTS_CATALOG_DELAY_MS: "50"
+                # Registration is followed by warm reads and ~15s of SSE setup.
+                # Keep explicit invalidation. Avoid a synchronized TTL on entry.
+                SHOP_CATALOG_REDIS_TTL_SECONDS: "45"
+                # Bound runnable servlet work on a shared four-vCPU host. The
+                # async SSE connection limit and the open-loop rate stay fixed.
+                SERVER_TOMCAT_THREADS_MAX: "40"
                 SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "20"
                 JAVA_TOOL_OPTIONS: "-Xms1024m -Xmx2048m -XX:+UseG1GC -Xlog:gc -XX:MaxGCPauseMillis=40 -XX:CICompilerCount=2"
               ulimits:

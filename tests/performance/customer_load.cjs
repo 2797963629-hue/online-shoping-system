@@ -216,6 +216,22 @@ function fail(name, reason) {
     failures[key] = (failures[key]||0)+1;
 }
 
+// Per process: 42 storefront pages, with and without categories. Keep only
+// the last decoded body per path. Page objects are read-only in operate().
+const parsedPages = new Map();
+function parseResponse(text, path, method) {
+    if (!text) return null;
+    if (method!=='GET' || !path.startsWith('/products/page?') || path.length>512 || text.length>16384)
+        return JSON.parse(text);
+    const previous = parsedPages.get(path);
+    // Compare the complete UTF-8 decoded response after end. Even a hit must
+    // pass the normal page, product, category and current stock checks.
+    if (previous?.text===text) return previous.value;
+    const value = JSON.parse(text);
+    if (previous || parsedPages.size<84) parsedPages.set(path,{text,value});
+    return value;
+}
+
 function api(member, path, method='GET', payload, onSent) {
     const headers = {'Content-Type':'application/json'};
     if (member.cookie) {
@@ -231,7 +247,7 @@ function api(member, path, method='GET', payload, onSent) {
             res.on('end',()=>{
                 if (res.statusCode<200 || res.statusCode>=300) return reject(new Error('HTTP-'+res.statusCode));
                 if (path === '/api/accounts') member.cookie = res.headers['set-cookie']?.[0].split(';')[0];
-                try { resolve(text ? JSON.parse(text) : null); }
+                try { resolve(parseResponse(text,path,method)); }
                 catch { reject(new Error('invalid-json')); }
             });
         });

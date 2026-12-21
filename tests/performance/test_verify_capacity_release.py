@@ -97,7 +97,8 @@ def public_responses(data):
         blob = base64.b64encode(zlib.compress(json.dumps(evidence).encode())).decode()
         resources[f"check-runs/{copy['id']}/annotations"] = [
             dict(message='gougo-v1-' + blob), dict(message='unrelated'),
-            dict(message='gougo-monitor-' + json.dumps(monitor))]
+            dict(message='gougo-monitor-' + json.dumps(monitor)),
+            dict(message=json.dumps(local['summary'][0]))]
         if runner is not None:
             resources[f"check-runs/{copy['id']}/annotations"].append(
                 dict(message='gougo-runner-' + json.dumps(runner)))
@@ -111,9 +112,6 @@ class ReleaseChecks(unittest.TestCase):
         for job_record in valid['jobs']:
             job_record['runner'] = dict(cores=4, memoryMiB=15800)
         api = public_responses(valid)
-        for job_record in valid['jobs']:
-            api[f"check-runs/{job_record['id']}/annotations"].append(
-                dict(message=json.dumps(job_record['summary'][0])))
         calls = []
 
         def fetch(path):
@@ -130,6 +128,19 @@ class ReleaseChecks(unittest.TestCase):
             export_run(321, fetch)
         with self.assertRaises(ValueError):
             export_run(-1, fetch)
+
+    def test_online_proof_cannot_drop_runner_or_substitute_summary(self):
+        from verify_capacity_release import verify
+        data = release()
+        remote = public_responses(data)
+        messages = remote['check-runs/910/annotations']
+        summary = messages.pop()
+        for extra in ([], [summary, summary], [dict(message='{"paid":1}')],
+                      [summary, dict(message='gougo-runner-{"cores":4}')]):
+            with self.subTest(extra=extra):
+                remote['check-runs/910/annotations'] = messages + extra
+                with self.assertRaises(ValueError):
+                    verify(data, fetch=remote.__getitem__)
 
     def test_every_job_must_prove_preparation_and_use_the_new_inflight_budget(self):
         from verify_capacity_release import verify

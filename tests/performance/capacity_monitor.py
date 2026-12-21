@@ -102,6 +102,44 @@ def make_reader(args):
     return read
 
 
+class StreamWindow:
+    """Use sampled boundaries, not the driver's nominal duration or start time."""
+    def __init__(self):
+        self.first = self.last = None
+        self.samples = 0
+        self.peaks = dict.fromkeys(('poolPending', 'poolActive'))
+        self.unknown = set()
+
+    def observe(self, elapsed, data):
+        if self.first is None:
+            self.start = elapsed
+            self.first = data
+        self.end = elapsed
+        self.last = data
+        self.samples += 1
+        for key in ('poolAcquisitions', 'poolAcquireNanos', *self.peaks):
+            if data[key] is None:
+                self.unknown.add(key)
+            elif key in self.peaks:
+                self.peaks[key] = max(self.peaks[key] or 0, data[key])
+
+    def report(self, complete):
+        usable = complete and self.samples >= 2 and self.end > self.start
+
+        def delta(key):
+            return self.last[key] - self.first[key] if usable and key not in self.unknown else None
+
+        ticks = delta('total')
+        acquired, nanos = delta('poolAcquisitions'), delta('poolAcquireNanos')
+        return dict(samples=self.samples, spanMs=self.end - self.start if usable else None,
+                    avgCpuBusyPct=round(100 * delta('busy') / ticks, 2) if ticks else None,
+                    poolAcquisitions=acquired,
+                    avgPoolAcquireNanos=round(nanos / acquired, 2) if acquired and nanos is not None else None,
+                    rowLockWaits=delta('Innodb_row_lock_waits'), rowLockTimeMs=delta('Innodb_row_lock_time'),
+                    peakPoolPending=None if 'poolPending' in self.unknown else self.peaks['poolPending'],
+                    peakPoolActive=None if 'poolActive' in self.unknown else self.peaks['poolActive'])
+
+
 class Aggregate:
     """Keep a bounded working set. A gap makes deltas unavailable, never zero."""
     def __init__(self):
@@ -111,6 +149,8 @@ class Aggregate:
         self.burst_peaks = dict.fromkeys(PEAKS)
         self.min_available = self.peak_cpu = None
         self.unknown = set()
+        self.full_streams = StreamWindow()
+        self.burst_streams = StreamWindow()
 
     def observe(self, elapsed, app, db, host):
         data = snapshot(app)
@@ -142,6 +182,10 @@ class Aggregate:
             self.ready = elapsed
         burst = self.in_burst(elapsed)
         self.burst += int(burst)
+        if data['activeStreams'] >= 10000:
+            self.full_streams.observe(elapsed, data)
+            if burst:
+                self.burst_streams.observe(elapsed, data)
         self.min_available = free if self.min_available is None else min(free, self.min_available)
         self.unknown.update(k for k in POOL if data[k] is None)
         for key in PEAKS:
@@ -163,6 +207,7 @@ class Aggregate:
         cpu = None if self.peak_cpu is None else round(self.peak_cpu, 2)
         return dict(ok=complete, samples=self.samples, failedSamples=self.failures,
                     durationMs=self.elapsed, readyAtMs=self.ready, burstSamples=self.burst,
+                    fullStreams=self.full_streams.report(complete), burstStreams=self.burst_streams.report(complete),
                     peaks=self.peaks, burstPeaks=self.burst_peaks, poolDelta=delta(POOL),
                     mysqlDelta=delta(MYSQL), linux=dict(minAvailableMiB=self.min_available,
                                                       peakCpuBusyPct=cpu))

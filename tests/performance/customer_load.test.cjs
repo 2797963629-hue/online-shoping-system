@@ -15,7 +15,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     failPayment=false, lateInitial=false, readyName='ready', changeName='change', receipt={},
     freeMiB=()=>1024, firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0,
     orderSendDelay=0, beforeOrderPush=7960, env={}, configOverrides={},streamFaults=[],closeAtBarrier=false,
-    firstTimeout=false}={}) {
+    firstTimeout=false,pageChunks,observeParse}={}) {
     const ids = Array.from({length:1001}, (_,i)=>i+1);
     const config = {port:18121, users:20, rps:2, seconds, productId:2000, keyword:'sample', ids,
         streams:true, storefront, categoryIds:[10,20], triggerId:801,...configOverrides};
@@ -162,7 +162,9 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                 else throw new Error(path);
                 const finish = () => {
                     receive(res);
-                    res.emit('data',JSON.stringify(data));
+                    if (pageChunks && path.startsWith('/products/page?')) {
+                        for (const chunk of pageChunks(data)) res.emit('data',chunk);
+                    } else res.emit('data',JSON.stringify(data));
                     res.emit('end');
                     req.emit('close');
                 };
@@ -195,11 +197,69 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
             }};
         modules['./customer_workers.cjs'] = {...require('./customer_workers.cjs'),worker,now:()=>clock};
     }
-    await vm.runInNewContext(script,{require:key=>modules[key],console:{log:report},process:proc,
+    const json = observeParse ? {stringify:JSON.stringify,parse(text) {
+        const value = JSON.parse(text);
+        observeParse(value);
+        return value;
+    }} : JSON;
+    await vm.runInNewContext(script,{require:key=>modules[key],console:{log:report},process:proc,JSON:json,
         Math:Object.assign(Object.create(Math),{random:()=>random}),setTimeout:later,clearTimeout:t=>timers.delete(t)});
     return {reports,reads,connections,summary:reports.at(-1),orders,payments,accounts:sessions.size,
         exitCode:proc.exitCode||0};
 }
+
+test('identical public pages reuse parsing while every HTTP response and stock check still counts',async ()=>{
+    let pages=0, refreshes=0, profiles=0;
+    const {reads,summary} = await scenario({
+        pageChunks(data) {
+            const text = JSON.stringify(data);
+            return [text.slice(0,24),text.slice(24)];
+        },
+        observeParse(data) {
+            if (data?.items) data.categories ? refreshes++ : pages++;
+            if (data?.loginName && !data.roleCode) profiles++;
+        }
+    });
+    assert.equal(summary.passed,true);
+    assert.deepEqual([summary.overall.count,reads.length,summary.refresh.count,summary.catalog.stockChecks],
+        [120,42,42,4]);
+    assert.deepEqual([pages,refreshes,profiles],[20,20,40]);
+});
+
+test('a same-length change or broken JSON after a valid page is checked through the last chunk',async ()=>{
+    for (const [before,after,error] of [
+        ['"productId":801,"stockQty":2','"productId":801,"stockQty":1','invalid-response'],
+        ['"productId":801','"productId":802','invalid-response'],
+        ['"categoryId":20','"categoryId":21','invalid-response'],
+        [']}',']!','invalid-json']
+    ]) {
+        let responses = 0;
+        const {reads,summary,exitCode} = await scenario({pageChunks(data) {
+            const text = JSON.stringify(data);
+            if (!data.categories || data.page!==34 || ++responses!==2) return [text];
+            const changed = text.replace(before,after);
+            return [changed.slice(0,100),changed.slice(100)];
+        }});
+        assert.equal(responses,4);
+        assert.equal(reads.length,42);
+        assert.equal(summary.failures['refresh-'+error],1);
+        assert.equal(summary.passed,false);
+        assert.equal(exitCode,1);
+    }
+});
+
+test('oversized public pages remain parseable but are never retained for reuse',async ()=>{
+    let largeParses = 0;
+    const {summary} = await scenario({
+        pageChunks(data) {
+            if (data.categories && data.page===34) data.padding = 'x'.repeat(128*1024);
+            return [JSON.stringify(data)];
+        },
+        observeParse(data) { if (data?.padding) largeParses++; }
+    });
+    assert.equal(summary.passed,true);
+    assert.equal(largeParses,4);
+});
 
 test('a broadcast received during first-order socket queueing is not a follow-up',async ()=>{
     const {summary} = await scenario({orderSendDelay:80,beforeOrderPush:8040,missFollowup:true});

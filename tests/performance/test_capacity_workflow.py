@@ -64,6 +64,8 @@ class WorkflowCheck(unittest.TestCase):
         self.assertIn("::notice title=Handshake issue::", self.flow)
 
     def test_bound_the_ci_pool_and_preserve_stack_diagnostics(self):
+        self.assertIn('SHOP_CATALOG_REDIS_TTL_SECONDS: "45"', self.flow)
+        self.assertIn('SERVER_TOMCAT_THREADS_MAX: "40"', self.flow)
         self.assertIn('SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "20"', self.flow)
         self.assertIn("tests/performance/stream_startup.py --stack", self.flow)
         self.assertIn("for message in public_messages(raw):", self.flow)

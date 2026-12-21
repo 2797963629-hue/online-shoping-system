@@ -121,7 +121,7 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
     const setup = {accounts:config.users}, warmed = new Set();
     let warmStart, waitingFirst = false;
     const armed = new Set(), duration = (config.seconds??60)*1000;
-    let change, guard, watchdog, begin, stopped = false, exited = 0;
+    let change, changeStart, guard, watchdog, begin, stopped = false, exited = 0;
     return new Promise((resolve,reject)=>{
         function watch(ms) {
             clearTimeout(watchdog);
@@ -208,17 +208,18 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
                     watch(config.storefront ? 10000 : duration+60000);
                     broadcast({begin});
                     if (config.storefront) change = setTimeout(()=>{
-                        const changeStart = now();
+                        changeStart = now();
                         broadcast({changeStart});
                     },2250);
                     return;
                 }
                 case 'armed':
-                    if (armed.has(rank)) throw new Error('invalid-response');
+                    if (changeStart===undefined || armed.has(rank)) throw new Error('invalid-response');
                     armed.add(rank);
                     if (armed.size===n) {
                         watch(duration+60000); // Includes request timeout, late reads and IPC drain.
-                        report({phase:'change',at_ms:+(now()-begin).toFixed(2)});
+                        // Workers measure restockToRead from the broadcast, before this barrier.
+                        report({phase:'change',at_ms:+(changeStart-begin).toFixed(2)});
                     }
                     return;
                 case 'orders':

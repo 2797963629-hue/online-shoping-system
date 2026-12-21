@@ -58,6 +58,7 @@ class ReportTests(unittest.TestCase):
         page = Page(self.cli(json.dumps(data)))
         text = ''.join(page.parts)
         for label in ('购go', 'Linux', '同机', '公网', '万人同时成交', '模拟付款', '全库核验',
+                      '下单回执匹配', '等待线程峰值', '混合统计', '计划发起', '注册耗时',
                       '预读', '20,000', '180,000', '900,000', '1,800,000', '15,000', '245.37', '942.18'):
             self.assertIn(label, text)
         tabs = [a for a in page.elements('input') if a.get('type') == 'radio']

@@ -212,14 +212,14 @@ def checks(job):
         ('命中补货页回读 P99', f"{fmt(p['restockToStock']['p99'])} ms")],
         f"首轮回读覆盖所有账号。其中 {fmt(p['restockToStock']['count'])} 次读到补货商品所在页并核对库存。")
     transactions = fact('交易与全库核验', [
-        ('参与购买', f'{fmt(buyers)} 人'), ('付款回执匹配', f"{fmt(audit['receipt_rows'])} 笔"),
+        ('参与购买', f'{fmt(buyers)} 人'), ('下单回执匹配', f"{fmt(audit['receipt_rows'])} 笔"),
         ('库存预占流水', f"{fmt(audit['reserve_rows'])} 条"), ('交易商品剩余', f'{fmt(stock)} 件'),
         ('购物车核对', f'{fmt(carts)} 人'), ('独立全库核验', '通过')],
         '每分钟由同一批买家各模拟付款一次。30 分钟档的交易商品初始库存加倍。')
     resources = fact('同机资源采样', [
         ('CPU 忙碌率峰值', f"{fmt(monitor['linux']['peakCpuBusyPct'])}%"),
         ('最低可用内存', f"{fmt(monitor['linux']['minAvailableMiB'])} MiB"),
-        ('在途请求峰值', fmt(p['peak'])), ('连接池等待峰值', fmt(monitor['peaks']['poolPending'])),
+        ('在途请求峰值', fmt(p['peak'])), ('连接池等待线程峰值', fmt(monitor['peaks']['poolPending'])),
         ('连接池超时', f"{fmt(monitor['poolDelta']['poolTimeouts'])} 次"),
         ('行锁累计等待', f"{fmt(monitor['mysqlDelta']['Innodb_row_lock_time'])} ms")],
         f"共采样 {fmt(monitor['samples'])} 次。施压端、应用和数据库共享 Linux 主机。")
@@ -241,9 +241,10 @@ def panel(job):
 <div><dt>额外商品回查</dt><dd><strong>{fmt(p['refresh']['count'])}</strong><small>单秒峰值 {fmt(p['refreshPeak1s']['all'])} 次</small></dd></div>
 <div><dt>模拟付款</dt><dd><strong>{fmt(p['confirmed'])}</strong><small>每分钟 500 笔</small></dd></div>
 <div><dt>加购操作</dt><dd><strong>{fmt(p['operations']['add']['count'])}</strong><small>每分钟 2,000 次</small></dd></div>
-</dl><p class="note"><b>计时前单独预读</b>个人资料与商品分页各 {fmt(setup['warmProfiles'])} 次，
-共 {fmt(warm)} 次，用时 {fmt(setup['warmSeconds'])} 秒。预读不计入正式请求和回查。</p></div>
+</dl><p class="note"><b>计时前准备</b>万人注册耗时 {fmt(setup['setup_seconds'])} 秒。预读个人资料与商品分页各 {fmt(setup['warmProfiles'])} 次，
+共 {fmt(warm)} 次，用时 {fmt(setup['warmSeconds'])} 秒。注册、预读与建连均在正式计时前完成。</p></div>
 <div class="caption"><h2>逐分钟延迟</h2><p class="sub">全场及每分钟均须满足 P95 ≤ 300 ms、P99 ≤ 1,000 ms</p></div>
+<p class="sub">基础请求按七类操作混合统计，各接口分位见下表。回查从计划发起 HTTP 请求起计，含排队时间。推送与错峰等待另计，见补货至首轮回读。</p>
 <div class="charts">{chart(p, 'base', scale)}{chart(p, 'refresh', scale)}</div>
 {details(p)}<div class="facts">{checks(job)}</div></section>"""
 

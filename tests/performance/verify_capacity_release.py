@@ -256,6 +256,10 @@ def annotation(rows, prefix):
     return decode(raw)
 
 
+def published_summary(rows):
+    return [decode(row['message']) for row in rows if row['message'].startswith('{')]
+
+
 def verify_remote(data, fetch):
     run = data['run']
     response = fetch(f'actions/runs/{run}/jobs')
@@ -271,9 +275,11 @@ def verify_remote(data, fetch):
         require(steps(official) == steps(job), 'remote steps')
         rows = fetch(f'check-runs/{job_id}/annotations')
         require(type(rows) is list and len(rows) < 100, 'annotation page')
+        require(same(job['summary'], published_summary(rows)), 'remote summary mismatch')
         for key, prefix in (('evidence', 'gougo-v1-'), ('monitor', 'gougo-monitor-')):
             require(same(job[key], annotation(rows, prefix)), 'remote annotation mismatch')
-        if 'runner' in job:
+        if 'runner' in job or any(r['message'].startswith('gougo-runner-') for r in rows):
+            require('runner' in job, 'missing runner')
             require(same(job['runner'], annotation(rows, 'gougo-runner-')), 'remote runner mismatch')
 
 
@@ -315,7 +321,7 @@ def export_run(run, fetch=github):
         for key, prefix in (('evidence', 'gougo-v1-'), ('monitor', 'gougo-monitor-'),
                             ('runner', 'gougo-runner-')):
             job[key] = annotation(rows, prefix)
-        job['summary'] = [decode(row['message']) for row in rows if row['message'].startswith('{')]
+        job['summary'] = published_summary(rows)
         data['jobs'].append(job)
     verify(data, fetch=cache.__getitem__)
     return data

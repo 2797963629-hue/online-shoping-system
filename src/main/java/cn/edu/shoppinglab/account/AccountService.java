@@ -12,6 +12,7 @@ import javax.crypto.spec.PBEKeySpec;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -84,6 +85,8 @@ public class AccountService {
         }
     }
 
+    // 单条主键查询无需单独开启事务，调用方已有事务时仍参与其提交和回滚。
+    @Transactional(readOnly = true, propagation = Propagation.SUPPORTS)
     public Optional<AccountMapper.Profile> profile(long userId) {
         return mapper.profile(userId);
     }

@@ -56,7 +56,7 @@ test('unsupported warm-read settings stop before registration',async ()=>{
     assert.equal(await firstRequest(undefined,{GOUGO_WARM_READS:'1',GOUGO_LOAD_WORKERS:'2'}),undefined);
 });
 
-function simulatedWorkers(warm=false) {
+function simulatedWorkers(warm=false, clock=process) {
     const children = [], timers = new Map(), reports = [], mod = {};
     function fork() {
         const child = new EventEmitter();
@@ -67,7 +67,7 @@ function simulatedWorkers(warm=false) {
         return child;
     }
     vm.runInNewContext(readFileSync(modulePath,'utf8'),{
-        require:()=>({fork}),process,module:mod,__filename:modulePath,
+        require:()=>({fork}),process:clock,module:mod,__filename:modulePath,
         setInterval,clearInterval,
         setTimeout(fn,ms){timers.set(fn,ms);return fn;},
         clearTimeout(fn){timers.delete(fn);}
@@ -105,7 +105,10 @@ test('warm phase has a separate timeout and releases subscriptions only after bo
 });
 
 test('restock waits for every armed worker and successful results are acknowledged before exits',async ()=>{
-    const {result,children,reports,timers,send} = simulatedWorkers();
+    let ms = 1000;
+    const {result,children,reports,timers,send} = simulatedWorkers(false,{
+        hrtime:{bigint:()=>BigInt(ms)*1000000n},execPath:process.execPath,argv:process.argv
+    });
     try {
         send('prepared');
         assert.equal(children[0].sent.at(-1).first,true);
@@ -114,13 +117,17 @@ test('restock waits for every armed worker and successful results are acknowledg
         send('subscribed',{ready:1,disconnected:0,minFree:640});
         assert.equal(reports.find(r=>r.ready).ready,2);
         const [change] = [...timers].find(([,ms])=>ms===2250);
+        ms += 2250;
         change();
         const changes = ()=>reports.filter(r=>r.phase==='change').length;
         assert.equal(changes(),0);
         children[1].emit('message',{type:'armed'});
         assert.equal(changes(),0);
+        ms += 15;
         children[0].emit('message',{type:'armed'});
         assert.equal(changes(),1);
+        assert.equal(reports.find(r=>r.phase==='change').at_ms,2000,
+            'use the same origin as restockToRead, including worker acknowledgement time exactly once');
         assert.ok([...timers.values()].some(ms=>ms>=900000 && ms<=1020000));
         send('orders',{times:[10100]});
         send('result',{result:{confirmed:1}});

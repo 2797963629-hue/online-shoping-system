@@ -83,6 +83,69 @@ class MonitorData(unittest.TestCase):
         self.assertIsNone(result['peaks']['poolAcquireMaxNanos'])
         self.assertTrue(all(v is None for v in result['poolDelta'].values()))
 
+    def test_full_stream_windows_exclude_setup_and_shutdown_and_weight_cpu_by_ticks(self):
+        agg = monitor.Aggregate()
+        for i, streams, ticks, busy, active, pending in (
+                (0, 9000, 1000, 300, 10, 8),
+                (3, 10000, 1300, 500, 1, 0),
+                (4, 10000, 1400, 590, 6, 2),
+                (12, 10000, 2200, 990, 2, 1),
+                (13, 10000, 2300, 1060, 9, 5),
+                (16, 0, 2600, 1360, 10, 9)):
+            app, db, _ = sample(i, streams)
+            app.update(poolActive=active, poolPending=pending)
+            agg.observe(i * 1000, app, db, (ticks, busy, 600))
+        result = agg.report()
+        self.assertEqual(result['poolDelta']['poolAcquisitions'], 64)
+        self.assertEqual(result['peaks']['poolPending'], 9)
+        self.assertEqual(result['fullStreams'], dict(
+            samples=4, spanMs=10000, avgCpuBusyPct=56, poolAcquisitions=40,
+            avgPoolAcquireNanos=1250, rowLockWaits=20, rowLockTimeMs=110,
+            peakPoolActive=9, peakPoolPending=5))
+        self.assertEqual(result['burstStreams'], dict(
+            samples=3, spanMs=9000, avgCpuBusyPct=54.44, poolAcquisitions=36,
+            avgPoolAcquireNanos=1250, rowLockWaits=18, rowLockTimeMs=99,
+            peakPoolActive=6, peakPoolPending=2))
+        extra = {k: result[k] for k in ('fullStreams', 'burstStreams')}
+        self.assertLess(len(json.dumps(extra)), 1100)
+        self.assertNotIn(UID, json.dumps(result))
+        self.assertNotIn('private', json.dumps(result))
+
+    def test_windows_require_two_full_samples_and_nonzero_denominators(self):
+        agg = monitor.Aggregate()
+        agg.observe(0, *sample(0, 9000))
+        self.assertIsNone(agg.report()['fullStreams']['peakPoolPending'])
+        agg.observe(3000, *sample(3))
+        single = agg.report()['fullStreams']
+        for key in ('spanMs', 'poolAcquisitions', 'avgCpuBusyPct', 'rowLockWaits'):
+            self.assertIsNone(single[key])
+        app, db, _ = sample(13)
+        app.update(poolAcquisitions=112, poolAcquireNanos=115000)
+        agg.observe(13000, app, db, sample(3)[2])
+        result = agg.report()
+        self.assertEqual(result['burstStreams'], single)
+        self.assertEqual(result['fullStreams']['poolAcquisitions'], 0)
+        self.assertIsNone(result['fullStreams']['avgPoolAcquireNanos'])
+        self.assertIsNone(result['fullStreams']['avgCpuBusyPct'])
+
+    def test_unknown_values_only_affect_their_own_window_and_metric(self):
+        agg = monitor.Aggregate()
+        for i in (0, 3, 4, 13, 16):
+            app, db, cpu = sample(i, 0 if i == 0 else 10000)
+            if i == 0:
+                del app['poolAcquisitions']
+            if i == 13:
+                app.update(poolAcquireNanos=None, poolPending=None, poolActive=None, poolMax=None)
+            agg.observe(i * 1000, app, db, cpu)
+        result = agg.report()
+        self.assertTrue(result['ok'])
+        self.assertIsNone(result['poolDelta']['poolAcquisitions'])
+        self.assertEqual(result['fullStreams']['poolAcquisitions'], 52)
+        self.assertIsNone(result['fullStreams']['avgPoolAcquireNanos'])
+        self.assertIsNone(result['fullStreams']['peakPoolPending'])
+        self.assertEqual(result['burstStreams']['avgPoolAcquireNanos'], 1250)
+        self.assertEqual(result['burstStreams']['peakPoolPending'], 1)
+
     def test_restarts_counter_resets_and_invalid_samples_are_not_silent(self):
         for changes, database in ((dict(poolPending=True), {}), (dict(poolAcquisitions=False), {}),
                                   (dict(poolAcquireNanos=1), {}), (dict(uptimeSeconds=1), {}),
@@ -123,6 +186,10 @@ class MonitorData(unittest.TestCase):
         self.assertFalse(result['ok'])
         self.assertEqual(result['failedSamples'], 1)
         self.assertIsNone(result['poolDelta']['poolTimeouts'])
+        for key in ('fullStreams', 'burstStreams'):
+            self.assertIsNone(result[key]['poolAcquisitions'])
+            self.assertIsNone(result[key]['avgCpuBusyPct'])
+            self.assertIsNone(result[key]['rowLockWaits'])
         self.assertNotIn('private', json.dumps(result))
 
 
