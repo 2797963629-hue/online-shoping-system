@@ -78,6 +78,16 @@ jobs:
         run: |
           set -o pipefail
           ulimit -Sn 32768
+          python -B -u tests/performance/capacity_monitor.py --isolated-test-db \
+            --port "$GOUGO_PORT" --client-config "$RUNNER_TEMP/load.cnf" \
+            --output "$RUNNER_TEMP/monitor.json" &
+          monitor_pid=$!
+          stop_monitor() {
+            trap - EXIT
+            kill -TERM "$monitor_pid" 2>/dev/null || return 1
+            wait "$monitor_pid"
+          }
+          trap stop_monitor EXIT
           python -B -u tests/performance/capacity.py --port "$GOUGO_PORT" --client-config "$RUNNER_TEMP/load.cnf" \
             --isolated-test-db --customers --streams --storefront --seconds "$DURATION" --stagger candidate \
             | tee "$RUNNER_TEMP/results.jsonl" || {
@@ -126,6 +136,20 @@ jobs:
                   print('|{minute}|{a[count]}|{a[p95]} / {a[p99]}|{b[count]}|{b[p95]} / {b[p99]}|{confirmed}|{added}|{followup}|{evidence_passed}|'.format(a=b, b=r, **m), file=page)
           PY
           exit "$rc"
+      - name: Check isolated resource samples
+        if: always() && steps.stack.outcome == 'success'
+        run: |
+          python - "$RUNNER_TEMP/monitor.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          data = json.loads(Path(sys.argv[1]).read_bytes())
+          print('::notice title=Resource samples::gougo-monitor-' + json.dumps(data, allow_nan=False))
+          if (data['ok'] is not True or data['peaks']['activeStreams'] != 10000 or
+                  data['poolDelta']['poolTimeouts'] != 0 or data['burstSamples'] < 1 or
+                  data['linux']['minAvailableMiB'] < 320 or
+                  any(v is None for group in ('poolDelta', 'mysqlDelta') for v in data[group].values())):
+              sys.exit('Resource monitoring or saturation check failed')
+          PY
       - name: Reconcile the entire disposable database
         if: always() && steps.stack.outcome == 'success'
         run: python -B tests/verify_database.py --client-config "$RUNNER_TEMP/load.cnf"

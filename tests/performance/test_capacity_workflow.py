@@ -34,3 +34,14 @@ class WorkflowCheck(unittest.TestCase):
         self.assertIn('exit "$rc"', gate)
         self.assertIn('evidence.json', gate)
         self.assertNotIn('cat "$RUNNER_TEMP/results.jsonl"', self.flow)
+
+    def test_collect_resource_metrics_even_on_failure(self):
+        job = self.flow.split('- name: Exercise authenticated')[1].split('- name:')[0]
+        self.assertIn('tests/performance/capacity_monitor.py', job)
+        self.assertIn('trap stop_monitor EXIT', job)
+        self.assertIn('wait "$monitor_pid"', job)
+        check = self.flow.split('- name: Check isolated resource samples')[-1].split('- name:')[0]
+        self.assertIn("if: always() && steps.stack.outcome == 'success'", check)
+        self.assertIn('gougo-monitor-', check)
+        self.assertIn("['poolTimeouts']", check)
+        self.assertIn("['activeStreams']", check)

@@ -18,20 +18,23 @@ public class OperationsController {
     private final OperationsWindow window;
     private final EventStreams streams;
     private final DataSource source;
+    private final PoolAcquisitions acquisitions;
 
     OperationsController(SessionAccess access, OperationsMapper operations, OperationsWindow window,
-                         EventStreams streams, DataSource source) {
+                         EventStreams streams, DataSource source, PoolAcquisitions acquisitions) {
         this.access = access;
         this.operations = operations;
         this.window = window;
         this.streams = streams;
         this.source = source;
+        this.acquisitions = acquisitions;
     }
 
     public record Snapshot(long sampledAt, long uptimeSeconds, long heapUsedBytes, long heapMaxBytes,
                            Integer poolActive, Integer poolMax, Integer poolPending, int activeStreams,
                            long requests60s, long errors60s, long slowRequests60s, long slowSql60s,
-                           long overdueGroups, long oldestOverdueSeconds) {}
+                           long overdueGroups, long oldestOverdueSeconds,
+                           Long poolAcquisitions, Long poolAcquireNanos, Long poolAcquireMaxNanos, Long poolTimeouts) {}
 
     private record Pool(Integer active, Integer max, Integer pending) {
         static final Pool UNAVAILABLE = new Pool(null, null, null);
@@ -58,9 +61,11 @@ public class OperationsController {
         var counts = window.snapshot();
         var heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
         var pool = Pool.read(source);
+        var timings = acquisitions.snapshot();
         return new Snapshot(System.currentTimeMillis(), ManagementFactory.getRuntimeMXBean().getUptime() / 1000,
                 heap.getUsed(), heap.getMax(), pool.active(), pool.max(), pool.pending(), streams.activeStreams(),
                 counts.requests(), counts.errors(), counts.slowRequests(), counts.slowSql(),
-                backlog.overdueGroups(), backlog.oldestOverdueSeconds());
+                backlog.overdueGroups(), backlog.oldestOverdueSeconds(),
+                timings.acquisitions(), timings.nanos(), timings.maxNanos(), timings.timeouts());
     }
 }

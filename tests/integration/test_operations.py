@@ -14,6 +14,7 @@ else:
 
 OPERATIONS = "/api/admin/operations"
 POOL = {"poolActive", "poolMax", "poolPending"}
+POOL_COUNTERS = {"poolAcquisitions", "poolAcquireNanos", "poolAcquireMaxNanos", "poolTimeouts"}
 METRICS = {
     "sampledAt", "uptimeSeconds", "heapUsedBytes", "heapMaxBytes", "activeStreams",
     "requests60s", "errors60s", "slowRequests60s", "slowSql60s", "overdueGroups",
@@ -26,13 +27,18 @@ def snapshot(admin):
         assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
         assert response.headers.get_content_type() == "application/json"
         data = json.load(response)
-    assert isinstance(data, dict) and set(data) == METRICS | POOL, "运行监控字段不符合白名单"
+    assert isinstance(data, dict) and set(data) == METRICS | POOL | POOL_COUNTERS, "运行监控字段不符合白名单"
     for key in METRICS:
         assert type(data[key]) is int and data[key] >= 0, key
-    if any(data[key] is not None for key in POOL):
-        for key in POOL:
-            assert type(data[key]) is int and data[key] >= 0, key
+    # 已有其他监控占用 Hikari 采集器时，连接池瞬时读数仍可用，累计值单独整组降级。
+    for group in (POOL, POOL_COUNTERS):
+        if any(data[key] is not None for key in group):
+            for key in group:
+                assert type(data[key]) is int and data[key] >= 0, key
+    if data["poolMax"] is not None:
         assert 0 < data["poolMax"] and data["poolActive"] <= data["poolMax"]
+    if data["poolAcquisitions"] is not None:
+        assert data["poolAcquireMaxNanos"] <= data["poolAcquireNanos"]
     assert abs(data["sampledAt"] - time() * 1000) < 60000, "采样时间应为当前 Unix 毫秒"
     assert 0 < data["heapUsedBytes"] <= data["heapMaxBytes"]
     assert data["errors60s"] <= data["requests60s"] and data["slowRequests60s"] <= data["requests60s"]
@@ -82,7 +88,14 @@ def verify(port):
     assert measured["requests60s"] == connected["requests60s"] + 4, "业务接口应逐次计数，包括 4xx"
     assert after["requests60s"] == measured["requests60s"] + 1, "退出登录仅计一次，排除 SSE 结束"
     assert after["errors60s"] == before["errors60s"], "4xx 不计入服务端错误"
-    print("通过　管理员权限、身份校验、禁用缓存、指标白名单、业务计数和组合订阅生命周期")
+    # 标准集成实例独占 Hikari 采集器。全局累计值也含监控查询，不限定每个接口借用次数。
+    for key in POOL_COUNTERS:
+        assert all(s[key] is not None for s in (before, connected, measured, after)), f"标准实例应能采集 {key}"
+        assert before[key] <= connected[key] <= measured[key] <= after[key], key
+    assert before["poolAcquisitions"] > 0 and before["poolAcquireMaxNanos"] > 0
+    assert measured["poolAcquisitions"] > connected["poolAcquisitions"], "业务访问后借连接次数应增长"
+    assert measured["poolAcquireNanos"] > connected["poolAcquireNanos"], "业务访问后借连接累计耗时应增长"
+    print("通过　管理员权限、身份校验、禁用缓存、指标白名单、连接池累计值、业务计数和组合订阅生命周期")
 
 
 if __name__ == "__main__":
