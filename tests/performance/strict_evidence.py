@@ -156,6 +156,12 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
     check('sql.measurements', None not in sql.values())
 
     setup = fields(rows.get('setup'), 'accounts setup_seconds', ('setup_seconds',))
+    # Additional session checks only run before the original measurement clock.
+    extra = ('keepAliveProfiles', 'sellerKeepAliveProfiles')
+    if any(key in rows.get('setup', {}) for key in extra):
+        setup.update(fields(rows.get('setup'), ' '.join(extra)))
+        for key in extra:
+            check('registration.' + key, setup[key] is not None)
     result['setup'] = setup
     check('registration.accounts', setup['accounts'] == users)
     check('registration.setup_seconds', setup['setup_seconds'])

@@ -114,11 +114,11 @@ function timeline(n,write) {
 
 // All barriers are fail-closed. In particular, never start the timed window
 // until every distinct account and every subscribed connection is ready.
-function coordinate({config,n,warm,report,write,resources,onStart}) {
+function coordinate({config,n,warm,splitSetup,report,write,resources,onStart}) {
     const start = now(), clock = timeline(n,write), children = [];
     const prepared = [], subscribed = [], orders = [], results = [];
     const totals = Array(n).fill(0);
-    const setup = {accounts:config.users}, warmed = new Set();
+    const setup = {accounts:config.users}, warmed = new Set(), drained = new Set();
     let warmStart, waitingFirst = false;
     const armed = new Set(), duration = (config.seconds??60)*1000;
     let change, changeStart, guard, watchdog, begin, stopped = false, exited = 0;
@@ -142,6 +142,14 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
         }
         function broadcast(data) {
             for (const child of children) child.send(data);
+        }
+        function registered() {
+            setup.setup_seconds = +((now()-start)/1000).toFixed(2);
+            if (!warm) return subscribe();
+            warmStart = now();
+            setup.warmProfiles = setup.warmPages = 0;
+            watch(180000);
+            broadcast({});
         }
         function subscribe() {
             report(setup);
@@ -168,13 +176,19 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
                     const ids = prepared.flatMap(m=>m.ids), cookies = prepared.flatMap(m=>m.cookies);
                     if (ids.length!==config.users || new Set(ids).size!==config.users ||
                         new Set(cookies).size!==config.users) throw new Error('invalid-response');
-                    setup.setup_seconds = +((now()-start)/1000).toFixed(2);
-                    if (!warm) return subscribe();
-                    warmStart = now();
-                    setup.warmProfiles = setup.warmPages = 0;
-                    watch(180000);
+                    if (!splitSetup) return registered();
+                    // Stop both keep-alive loops before releasing either shard.
+                    setup.keepAliveProfiles = 0;
                     return broadcast({});
                 }
+                case 'drained':
+                    if (!splitSetup || prepared.length!==n || drained.has(rank) ||
+                        !Number.isSafeInteger(msg.keepAliveProfiles) || msg.keepAliveProfiles<0)
+                        throw new Error('invalid-response');
+                    drained.add(rank);
+                    setup.keepAliveProfiles += msg.keepAliveProfiles;
+                    if (drained.size===n) registered();
+                    return;
                 case 'warmed': {
                     if (!warm || warmStart===undefined || warmed.has(rank) ||
                         msg.warmProfiles!==totals[rank] || msg.warmPages!==totals[rank])
@@ -235,7 +249,7 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
         }
         // Registration can include thousands of password hashes. It has a
         // separate budget so it never consumes the timed workload window.
-        watch(900000);
+        watch(splitSetup ? 3600000 : 900000);
         guard = setInterval(()=>{try { resources(); } catch (e) { abort(e); }},500);
         try {
             for (let rank=0;rank<n;rank++) {

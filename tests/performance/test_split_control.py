@@ -19,10 +19,11 @@ class ProtocolTest(unittest.TestCase):
                 ctl.resources(data, 180, 200)
 
     def test_service_must_check_database_identity(self):
-        args = Mock(server_uuid='private-id', users=200, seconds=60, run='trial')
+        args = Mock(server_uuid='private-id', users=200, seconds=60, run='trial', app_host='10.1.2.3')
         command = ctl.watch_command(args, 'service', ['--client-config', 'service.cnf'])
         self.assertIn('--server-uuid private-id', command)
         self.assertNotIn('--ssh-pid', command)
+        self.assertIn('GOUGO_SPLIT_SETUP=1', ctl.watch_command(args, 'load', ['--client-config','load.cnf']))
 
     def test_service_must_be_ready_before_load(self):
         start = Mock()

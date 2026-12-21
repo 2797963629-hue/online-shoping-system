@@ -4,6 +4,7 @@ from contextlib import ExitStack, redirect_stdout
 from hashlib import sha256
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -68,6 +69,25 @@ def reconcile(args, item, receipt_proofs):
                 and not invalid_buyers and not invalid_carts)
 
 
+class SellerSetup:
+    """Keep the actual restock session alive during slow customer registration."""
+    def __init__(self, seller):
+        self.seller = seller
+        self.reads = 0
+        self.finished = False
+
+    def observe(self, event):
+        if self.finished:
+            return
+        if 'setup_seconds' in event:
+            event['sellerKeepAliveProfiles'] = self.reads
+            self.finished = True
+        elif event.keys() == {'accounts'}:
+            if self.seller.check('/api/me').get('loginName') != self.seller.user:
+                raise ValueError('seller session changed during setup')
+            self.reads += 1
+
+
 def run(args, tag):
     # 先验证两个端口指向同一测试数据，再通过 HTTP 新建可补货的店铺。
     if not tag.isascii() or not tag.isalnum():
@@ -113,6 +133,8 @@ def run(args, tag):
     ok = False
     changes = 0
     receipt_proofs = []
+    seller_setup = (SellerSetup(owner) if target and args.storefront and
+                    os.environ.get('GOUGO_SPLIT_SETUP') == '1' else None)
     with subprocess.Popen(['node', str(driver)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding='utf8') as child:
         try:
@@ -120,6 +142,8 @@ def run(args, tag):
             child.stdin.close()
             for line in child.stdout:
                 event = json.loads(line)
+                if seller_setup is not None:
+                    seller_setup.observe(event)
                 if 'receiptProofs' in event:
                     receipt_proofs = event.pop('receiptProofs')
                 print(json.dumps(event), flush=True)

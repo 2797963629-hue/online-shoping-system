@@ -48,6 +48,10 @@ const modulePath = join(__dirname,'customer_workers.cjs');
 const {EventEmitter} = require('node:events');
 const storefront = {streams:true,storefront:true,categoryIds:[7],triggerId:99};
 
+test('split setup requires dual workers even on a private storefront',async ()=>{
+    assert.equal(await firstRequest('10.1.2.3',{GOUGO_SPLIT_SETUP:'1'},storefront),undefined);
+});
+
 test('unsupported warm-read settings stop before registration',async ()=>{
     for (const env of [{GOUGO_WARM_READS:'1'},{GOUGO_WARM_READS:'yes'},
             {GOUGO_WARM_READS:'1',GOUGO_LOAD_WORKERS:'4'}]) {
@@ -56,7 +60,7 @@ test('unsupported warm-read settings stop before registration',async ()=>{
     assert.equal(await firstRequest(undefined,{GOUGO_WARM_READS:'1',GOUGO_LOAD_WORKERS:'2'}),undefined);
 });
 
-function simulatedWorkers(warm=false, clock=process) {
+function simulatedWorkers(warm=false, clock=process, splitSetup=false) {
     const children = [], timers = new Map(), reports = [], mod = {};
     function fork() {
         const child = new EventEmitter();
@@ -72,15 +76,43 @@ function simulatedWorkers(warm=false, clock=process) {
         setTimeout(fn,ms){timers.set(fn,ms);return fn;},
         clearTimeout(fn){timers.delete(fn);}
     });
-    const result = mod.exports.coordinate({config:{users:2,seconds:900,streams:true,storefront:true},n:2,warm,
+    const result = mod.exports.coordinate({config:{users:2,seconds:900,streams:true,storefront:true},n:2,warm,splitSetup,
         resources(){},onStart(){},write(){},report:msg=>reports.push(msg)});
     const send = (type,data={})=>children.forEach((c,i)=>c.emit('message',{type,ids:[i],cookies:[i],...data}));
     return {result,children,reports,timers,send};
 }
 
+test('split setup waits for both profile drains before warm reads and reports their sum separately',async ()=>{
+    const {result,children,reports,timers,send} = simulatedWorkers(true,process,true);
+    try {
+        assert.deepEqual([...timers.values()],[3600000]);
+        send('prepared');
+        children[1].emit('message',{type:'drained',keepAliveProfiles:4});
+        assert.deepEqual([...timers.values()],[3600000]);
+        assert.equal(children[1].sent.length,2);
+        children[0].emit('message',{type:'drained',keepAliveProfiles:7});
+        assert.deepEqual([...timers.values()],[180000]);
+        assert.equal(children[1].sent.length,3);
+        send('warmed',{warmProfiles:1,warmPages:1});
+        assert.deepEqual([reports[0].keepAliveProfiles,reports[0].warmProfiles,reports[0].warmPages],[11,2,2]);
+        assert.deepEqual([...timers.values()],[60000]);
+    } finally {
+        children[0].emit('exit',1);
+        await result.catch(()=>{});
+    }
+});
+
+test('a duplicate drain cannot release warm reads on behalf of another worker',async ()=>{
+    const {result,children,send} = simulatedWorkers(true,process,true);
+    send('prepared');
+    for (let i=0;i<2;i++) children[0].emit('message',{type:'drained',keepAliveProfiles:0});
+    await assert.rejects(result,/invalid-response/);
+});
+
 test('warm phase has a separate timeout and releases subscriptions only after both shards finish',async ()=>{
     const {result,children,reports,timers,send} = simulatedWorkers(true);
     try {
+        assert.deepEqual([...timers.values()],[900000]);
         send('prepared');
         assert.equal(reports.length,0);
         assert.ok([...timers.values()].some(ms=>ms>60000 && ms<=300000));
@@ -90,6 +122,7 @@ test('warm phase has a separate timeout and releases subscriptions only after bo
         finish(1);
         assert.deepEqual([...timers.values()],[60000]);
         assert.equal(reports.length,1);
+        assert.equal(Object.hasOwn(reports[0],'keepAliveProfiles'),false);
         assert.deepEqual([reports[0].warmProfiles,reports[0].warmPages],[2,2]);
         assert.equal(children[0].sent.at(-1).first,true);
         assert.equal(children[1].sent.length,2); // initial config and warm phase only

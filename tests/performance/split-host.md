@@ -118,3 +118,7 @@ python -B tests/performance/split_control.py --isolated-test-db \
 ```
 
 仅在本档通过后升档。第 19 轮另加 400、600 人旧瓶颈对照和 1,800 秒万人档。将同一提交下万人 180、900、1800 秒三场的控制器输出按原样放入 `runs` 数组，顶层 `topology` 为 `ecs-private-split`，`commit` 为相同 Git 提交全号。使用 `python -B tests/performance/verify_split_release.py 证据文件.json` 复核。该命令验证指标一致性，主机归属与拓扑需要在实际部署中另行核对。
+
+### 真实注册耗时与计时边界
+
+双机控制器在私网模式使用 `GOUGO_SPLIT_SETUP=1`。两个分片各允许 3 个并行注册，最长 3,600 秒。顾客注册完成后若等待超过 10 分钟，分片低频核对本人资料。补货商家在每次注册进度上报时核对身份。两个分片结束上述请求后才开始原有预读，准备期校验次数分别列入 `setup.keepAliveProfiles` 与 `setup.sellerKeepAliveProfiles`。两端守护时长上限为测量窗口加 4,200 秒，贯穿准备和测量。正式窗口、连接数量、补货首轮回查、逐分钟延迟和逐笔核验沿用原标准。

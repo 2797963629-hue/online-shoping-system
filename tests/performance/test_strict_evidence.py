@@ -61,6 +61,21 @@ def lines(rows):
 
 
 class StrictEvidence(unittest.TestCase):
+    def test_private_setup_counts_are_separate_from_measured_traffic(self):
+        from strict_evidence import assess
+        rows = sample()
+        setup = next(row for row in rows if 'setup_seconds' in row)
+        setup.update(keepAliveProfiles=7, sellerKeepAliveProfiles=0)
+        def collect():
+            return assess(lines(rows).splitlines(), 200, 60)
+        result = collect()
+        self.assertEqual(result['setup']['keepAliveProfiles'], 7)
+        self.assertEqual(result['setup']['sellerKeepAliveProfiles'], 0)
+        self.assertEqual(result['overall']['count'], 1200)
+        self.assertTrue(result['passed'])
+        setup['sellerKeepAliveProfiles'] = -1
+        self.assertFalse(collect()['passed'])
+
     def cli(self, raw, code, users=200, seconds=60, *options):
         proc = subprocess.run([sys.executable, '-B', str(SCRIPT), '--seconds', str(seconds),
                                '--users', str(users), *options], capture_output=True, input=raw, text=True)

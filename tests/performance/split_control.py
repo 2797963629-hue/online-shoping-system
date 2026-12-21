@@ -149,7 +149,7 @@ def watch_command(args, role, options):
     if role == 'load':
         cmd.extend(['--ssh-pid', str(args.ssh_pid), '--app-host', args.app_host])
         prefix = ('ulimit -Sn 32768 && export GOUGO_LOAD_WORKERS=2 GOUGO_LOAD_SOCKETS=384 '
-                  'GOUGO_LOAD_LIMIT=4096 GOUGO_WARM_READS=1 '
+                  'GOUGO_LOAD_LIMIT=4096 GOUGO_WARM_READS=1 GOUGO_SPLIT_SETUP=1 '
                   'NODE_OPTIONS="--max-old-space-size=336 --max-semi-space-size=8" && ')
     return prefix + 'exec ' + shlex.join(cmd)
 

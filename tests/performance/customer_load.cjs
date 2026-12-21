@@ -22,6 +22,8 @@ const workers = option('GOUGO_LOAD_WORKERS',1);
 const sockets = option('GOUGO_LOAD_SOCKETS',192), limit = option('GOUGO_LOAD_LIMIT',384);
 const warmMode = process.env?.GOUGO_WARM_READS ?? '0';
 const warm = warmMode==='1';
+const splitMode = process.env?.GOUGO_SPLIT_SETUP ?? '0';
+const splitSetup = splitMode==='1';
 function allowedHost(host) {
     if (host==='127.0.0.1') return true;
     if (typeof host!=='string' || !require('node:net').isIPv4(host)) return false;
@@ -261,7 +263,7 @@ function api(member, path, method='GET', payload, onSent) {
 }
 
 async function prepare() {
-    const indices = [];
+    const indices = [], idle = [];
     for (let i=0;i<users;i++) if (!worker || pool.owner(i,workers)===worker.rank) indices.push(i);
     let cursor = 0;
     async function register() {
@@ -278,6 +280,7 @@ async function prepare() {
                 m.address = {addressId,revision};
             }
             members[pos] = m;
+            if (splitSetup) idle.push({member:m,due:now()+600000});
             if (++accounts % 1000 === 0) {
                 resources();
                 if (worker) process.send({type:'accounts',accounts});
@@ -285,13 +288,37 @@ async function prepare() {
             }
         }
     }
-    await Promise.all(Array.from({length:budget(5)}, register));
-    const ids = members.map(m=>m.id);
-    if (worker) {
-        const cookies = members.map(m=>createHash('sha256').update(m.cookie).digest('hex'));
-        const release = await worker.barrier('prepared',{ids,cookies});
-        return warm ? warmReads() : release;
-    } else check(new Set(ids).size===users && new Set(members.map(m=>m.cookie)).size===users);
+    async function registerAll() {
+        await Promise.all(Array.from({length:splitSetup ? 3 : budget(5)}, register));
+        const ids = members.map(m=>m.id);
+        if (worker) {
+            const cookies = members.map(m=>createHash('sha256').update(m.cookie).digest('hex'));
+            return worker.barrier('prepared',{ids,cookies});
+        }
+        check(new Set(ids).size===users && new Set(members.map(m=>m.cookie)).size===users);
+    }
+    const release = splitSetup ? await maintainSessions(registerAll(),idle) : await registerAll();
+    return warm ? warmReads() : release;
+}
+
+// Keep the oldest idle sessions alive while this shard or its peer is still
+// registering. Direct profile checks never enter the timed request statistics.
+async function maintainSessions(registered,idle) {
+    let finished = false;
+    async function refresh() {
+        let count = 0;
+        while (!finished) {
+            await sleep(85);
+            if (finished || !idle.length || now()<idle[0].due) continue;
+            const {member} = idle.shift();
+            await operate(member,member.index,'profile');
+            count++;
+            idle.push({member,due:now()+600000});
+        }
+        return count;
+    }
+    const [,keepAliveProfiles] = await Promise.all([registered.finally(()=>{finished=true;}),refresh()]);
+    return worker.barrier('drained',{keepAliveProfiles});
 }
 
 // Only run after global identity checks. Reuse the real HTTP session and
@@ -546,7 +573,7 @@ const series = {baseTimes,refreshTimes,firstReads,laterReads,pushes,pushToStart,
     restockToRead,restockToStock};
 async function coordinate() {
     const {mergeHistogram} = pool;
-    const load = await pool.coordinate({config,n:workers,warm,resources,
+    const load = await pool.coordinate({config,n:workers,warm,splitSetup,resources,
         onStart:at=>{begin = at;},
         report:event=>{
             if (event.accounts) accounts = event.accounts;
@@ -599,6 +626,7 @@ async function coordinate() {
 async function run() {
     check(allowedHost(host) && [1,2,4].includes(workers) && sockets>=workers && limit>=workers &&
         (warmMode==='0' || (warm && storefront && workers===2)) &&
+        (splitMode==='0' || (splitSetup && host!=='127.0.0.1' && storefront && workers===2)) &&
         Number.isInteger(port) && port>=1024 && port<=65535 && port!==8080 &&
         Number.isInteger(users) && users>=20 && users<=10000 && users%20===0 && rps===users/10 &&
         typeof streams==='boolean' && typeof storefront==='boolean' &&

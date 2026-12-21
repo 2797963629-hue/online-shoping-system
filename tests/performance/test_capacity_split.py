@@ -9,7 +9,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import capacity
 import split_preflight as probe
@@ -22,6 +22,23 @@ DIRECT = ['--app-host', HOST, '--ssh-pid', '70', '--server-uuid', UUID]
 
 
 class PrivateCapacityTest(unittest.TestCase):
+    def test_registration_progress_keeps_real_private_seller_session_live(self):
+        owner = Mock(user='fixture-merchant')
+        owner.check.return_value = {'loginName': owner.user}
+        session = capacity.SellerSetup(owner)
+        session.observe({'accounts': 1000})
+        session.observe({'accounts': 2000})
+        setup = dict(accounts=2000, setup_seconds=400, keepAliveProfiles=235)
+        session.observe(setup)
+        self.assertEqual(setup['sellerKeepAliveProfiles'], 2)
+        session.observe({'phase': 'change'})
+        session.observe({'accounts': 2000, 'passed': True})
+        self.assertEqual(owner.check.call_count, 2)
+        owner.check.assert_called_with('/api/me')
+        owner.check.return_value['loginName'] = 'someone-else'
+        with self.assertRaises(ValueError):
+            capacity.SellerSetup(owner).observe({'accounts': 1000})
+
     def cli(self, argv, uuid=UUID, peer=PEER):
         @contextmanager
         def fixture(args, size):

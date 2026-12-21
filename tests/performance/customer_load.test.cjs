@@ -15,7 +15,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     failPayment=false, lateInitial=false, readyName='ready', changeName='change', receipt={},
     freeMiB=()=>1024, firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0,
     orderSendDelay=0, beforeOrderPush=7960, env={}, configOverrides={},streamFaults=[],closeAtBarrier=false,
-    firstTimeout=false,pageChunks,observeParse}={}) {
+    firstTimeout=false,pageChunks,observeParse,split}={}) {
     const ids = Array.from({length:1001}, (_,i)=>i+1);
     const config = {port:18121, users:20, rps:2, seconds, productId:2000, keyword:'sample', ids,
         streams:true, storefront, categoryIds:[10,20], triggerId:801,...configOverrides};
@@ -93,17 +93,25 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                 const id = user?.userId;
                 let data = {}, delay = 0, sendDelay = 0, onWrite;
                 if (path==='/api/accounts') {
+                    if (split) {
+                        split.peak = Math.max(split.peak,++split.active);
+                        queueMicrotask(()=>split.active--);
+                    }
                     const cookie = 'id='+(sessions.size+1);
                     data = {loginName:JSON.parse(body).loginName,userId:sessions.size+1,roleCode:'customer'};
                     sessions.set(cookie,{...data});
                     res.headers['set-cookie'] = [cookie+'; HttpOnly'];
                 } else if (path==='/api/me') {
+                    if (split && !split.drained) {
+                        assert.equal(headers['X-Expected-User'],String(id));
+                        split.profiles.push({id,at:clock});
+                    }
                     if (secretError) {
                         req.emit('error',new Error('sample '+user.loginName+' '+headers.Cookie));
                         req.emit('close');
                         return;
                     }
-                    data = {userId:id,loginName:user.loginName};
+                    data = {userId:split?.wrongIdentity ? 0 : id,loginName:user.loginName};
                     if (slowMiddle && clock-trigger>=58000 && clock-trigger<68000 && id<=2) delay=1100;
                 }
                 else if (path==='/api/me/addresses') data = [{addressId:17,revision:1}];
@@ -174,7 +182,12 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                     if (delay) later(finish,delay);
                     else finish();
                 };
-                if (sendDelay) later(send,sendDelay);
+                if (split?.finishDuringRead && path==='/api/me' && !split.drained) {
+                    setImmediate(()=>{
+                        split.prematureDrain = Boolean(split.drained);
+                        send();
+                    });
+                } else if (sendDelay) later(send,sendDelay);
                 else send();
             };
             return req;
@@ -183,11 +196,25 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     const modules = {'node:http':http, 'node:timers/promises':{setTimeout:sleep},
         'node:perf_hooks':{performance:{now:()=>clock}}, 'node:fs':{readFileSync:()=>JSON.stringify(config)},
         'node:os':{freemem:()=>freeMiB(trigger!==undefined)*1048576}, 'node:crypto':require('node:crypto')};
-    if (closeAtBarrier || firstTimeout) {
+    if (closeAtBarrier || firstTimeout || split) {
         proc.send = ()=>{};
         proc.env.GOUGO_LOAD_WORKERS = '2';
-        const worker = {rank:0,config,done:msg=>report(JSON.stringify(msg)),
-            async barrier(type) {
+        modules['node:net'] = require('node:net');
+        const worker = {rank:split?.rank??0,config,done:msg=>report(JSON.stringify(msg)),
+            async barrier(type,data) {
+                if (split) {
+                    split[type] = data;
+                    if (type==='prepared') {
+                        // This shard is complete. Its peer is still registering.
+                        clock += 598000;
+                        return new Promise(resolve=>{
+                            later(resolve,604000);
+                            setImmediate(resolve); // Avoid hanging if the driver does no maintenance.
+                        });
+                    }
+                    if (type==='drained') return {};
+                    throw new Error('worker-timeout'); // end before SSE
+                }
                 if (type==='prepared') return {first:true};
                 if (type==='subscribed') {
                     sessions.get('id=1').stream.destroy();
@@ -207,6 +234,56 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     return {reports,reads,connections,summary:reports.at(-1),orders,payments,accounts:sessions.size,
         exitCode:proc.exitCode||0};
 }
+
+async function splitWorker(options={},overrides={}) {
+    const split = {rank:1,active:0,peak:0,profiles:[],...options};
+    const result = await scenario({seconds:1800,stale:true,split,
+        env:{GOUGO_SPLIT_SETUP:'1',GOUGO_WARM_READS:'1'},
+        configOverrides:{appHost:'10.0.0.4'},...overrides});
+    return {...result,...split};
+}
+
+test('an early split shard keeps every idle identity alive at a bounded rate until its peer finishes',async ()=>{
+    for (const rank of [0,1]) {
+        const {profiles,peak,drained,warmed,accounts} = await splitWorker({rank});
+        assert.equal(peak,3);
+        assert.equal(accounts,10);
+        assert.equal(profiles.length,20);
+        assert.ok(profiles[0].at>=600000 && profiles[0].at<602000);
+        for (let i=1;i<profiles.length;i++) assert.ok(profiles[i].at-profiles[i-1].at>=84);
+        for (let id=1;id<=10;id++) {
+            const pair = profiles.filter(p=>p.id===id);
+            assert.equal(pair.length,2);
+            assert.ok(pair[1].at-pair[0].at>=600000);
+        }
+        assert.equal(drained.keepAliveProfiles,20);
+        assert.deepEqual([warmed.warmProfiles,warmed.warmPages],[10,10]);
+    }
+});
+
+test('split profile checks fail closed on a mismatched identity before warm reads',async ()=>{
+    const {profiles,summary,drained,warmed} = await splitWorker({wrongIdentity:true});
+    assert.equal(profiles.length,1);
+    assert.equal(summary.error,'invalid-response');
+    assert.equal(drained,undefined);
+    assert.equal(warmed,undefined);
+});
+
+test('split registration finishing during a profile read waits for its response',async ()=>{
+    const {prematureDrain,drained,warmed} = await splitWorker({finishDuringRead:true});
+    assert.equal(prematureDrain,false);
+    assert.equal(drained.keepAliveProfiles,1);
+    assert.equal(warmed.warmProfiles,10);
+});
+
+test('split setup rejects loopback and non-storefront runs before any registration',async ()=>{
+    for (const overrides of [{configOverrides:{}},{storefront:false,env:{GOUGO_SPLIT_SETUP:'1'}},
+        {env:{GOUGO_SPLIT_SETUP:'yes'}}]) {
+        const {accounts,summary} = await splitWorker({},overrides);
+        assert.equal(accounts,0);
+        assert.equal(summary.error,'invalid-response');
+    }
+});
 
 test('identical public pages reuse parsing while every HTTP response and stock check still counts',async ()=>{
     let pages=0, refreshes=0, profiles=0;

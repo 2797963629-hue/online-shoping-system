@@ -122,6 +122,14 @@ class WatchTest(unittest.TestCase):
                 with patch.object(watch.os, 'read', return_value=raw), self.assertRaises(watch.Abort):
                     watch.receive(0)
 
+    def test_coalesced_lease_is_one_renewal_never_a_control_message(self):
+        with patch.object(watch.select, 'select', return_value=([1], [], [])):
+            with patch.object(watch.os, 'read', return_value=b'ok\nok\n'):
+                self.assertEqual(watch.receive(0, lease=True), b'ok\n')
+            for raw in (b'finish\n', b'ok\nfinish\n', b'ok\nok', b''):
+                with patch.object(watch.os, 'read', return_value=raw), self.assertRaises(watch.Abort):
+                    watch.receive(0, lease=True)
+
     @unittest.skipUnless(sys.platform == 'linux', 'Linux only')
     def test_controller_killed_or_frozen_cannot_leave_load(self):
         for closed in (True, False):

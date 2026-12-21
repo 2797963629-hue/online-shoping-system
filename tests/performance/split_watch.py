@@ -42,10 +42,16 @@ def healthy(directory, processes):
             raise Abort('stalled-probe')
 
 
-def receive(fd=0, timeout=3):
+def receive(fd=0, timeout=3, *, lease=False):
     if not select.select([fd], [], [], timeout)[0]:
         raise Abort('control-timeout')
-    message = os.read(fd, 64)
+    message = os.read(fd, 60)
+    if lease:
+        # A local pipe can coalesce complete 3-byte writes. Consume all pending
+        # renewals together so they cannot grant extra time after a disconnect.
+        if not message or message != b'ok\n' * (len(message) // 3):
+            raise Abort('invalid-lease')
+        return b'ok\n'
     if message not in (b'ok\n', b'finish\n'):
         raise Abort('invalid-control')
     return message
@@ -68,7 +74,7 @@ def leased(command):
     job = subprocess.Popen(command, stdin=subprocess.DEVNULL)
     while True:
         try:
-            if receive() != b'ok\n':
+            if receive(lease=True) != b'ok\n':
                 raise Abort('expired')
         except (Abort, OSError):
             os.killpg(os.getpgrp(), signal.SIGKILL)
@@ -118,7 +124,7 @@ def run(args):
     common = ['--isolated-test-db', '--port', str(args.port), '--client-config', str(args.client_config)]
     guard = ['--output', directory / 'guard.json', '--ready-file', directory / 'ready',
              '--stop-file', directory / 'stop', '--fault-file', directory / 'fault',
-             '--seconds', str(args.seconds + 1800)]
+             '--seconds', str(args.seconds + 4200)]
     users = ['--users', str(args.users)]
 
     def spawn(script, options, log):
