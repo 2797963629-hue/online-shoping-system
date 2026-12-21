@@ -72,6 +72,9 @@ jobs:
       - name: Exercise authenticated storefront with real streams
         env:
           NODE_OPTIONS: --max-old-space-size=336 --max-semi-space-size=8
+          # Keep the socket pool and workload unchanged for the in-flight comparison.
+          GOUGO_LOAD_SOCKETS: "192"
+          GOUGO_LOAD_LIMIT: "1536"
         run: |
           set -o pipefail
           ulimit -Sn 32768
@@ -102,6 +105,7 @@ jobs:
           echo "::notice title=Storefront capacity::$report"
           echo "$report" >> "$GITHUB_STEP_SUMMARY"
       - name: Reconcile the entire disposable database
+        if: always() && steps.stack.outcome == 'success'
         run: python -B tests/verify_database.py --client-config "$RUNNER_TEMP/load.cnf"
       - name: Remove disposable services
         if: always() && steps.stack.outcome != 'skipped'

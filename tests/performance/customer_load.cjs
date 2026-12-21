@@ -1,4 +1,4 @@
-// Run only via capacity.py --customers against its disposable loopback instance.
+// Run only via capacity.py --customers against its disposable test instance.
 // Prepare distinct accounts using the unmodified registration / session flow.
 'use strict';
 const http = require('node:http');
@@ -9,9 +9,23 @@ function readConfig() {
     try { return JSON.parse(require('node:fs').readFileSync(0,'utf8')) || {}; }
     catch { return {}; } // Do not echo a malformed input, which can include the fixture keyword.
 }
+const config = readConfig();
 const {port, users, productId, keyword, ids, rps, seconds=60, streams, storefront,
-    categoryIds, triggerId, stagger='candidate'} = readConfig();
-const agent = new http.Agent({keepAlive:true,maxSockets:192,maxFreeSockets:96});
+    categoryIds, triggerId, stagger='candidate',appHost:host='127.0.0.1'} = config;
+function option(name, fallback) {
+    const value = process.env?.[name];
+    if (value===undefined) return fallback;
+    return /^[1-9]\d{0,4}$/.test(value) && Number(value)<=65535 ? Number(value) : 0;
+}
+const workers = option('GOUGO_LOAD_WORKERS',1);
+const sockets = option('GOUGO_LOAD_SOCKETS',192), limit = option('GOUGO_LOAD_LIMIT',384);
+function allowedHost(host) {
+    if (host==='127.0.0.1') return true;
+    if (typeof host!=='string' || !require('node:net').isIPv4(host)) return false;
+    const [a,b] = host.split('.').map(Number);
+    return a===127 || a===10 || (a===172 && b>=16 && b<=31) || (a===192 && b===168);
+}
+const agent = new http.Agent({keepAlive:true,maxSockets:sockets,maxFreeSockets:Math.ceil(sockets/2)});
 const report = obj => console.log(JSON.stringify(obj));
 const now = () => performance.now();
 const members = [], groups = new Set(), orderIds = new Set(), receiptProofs = [];
@@ -57,7 +71,7 @@ function subscribe(member) {
         '/api/events?scope=customer';
     const headers = {Cookie:member.cookie};
     if (!storefront) headers['X-Expected-User'] = String(member.id);
-    const req = http.get({host:'127.0.0.1', port, agent:subscriptions, path, headers},res=>{
+    const req = http.get({host, port, agent:subscriptions, path, headers},res=>{
         if (res.statusCode!==200 || !res.headers['content-type']?.includes('text/event-stream'))
             return req.destroy();
         res.setEncoding('utf8');
@@ -142,7 +156,7 @@ function api(member, path, method='GET', payload, onSent) {
         headers['X-Expected-User'] = String(member.id);
     }
     return new Promise((resolve,reject) => {
-        const req = http.request({host:'127.0.0.1',port,method,path,headers,agent},res=>{
+        const req = http.request({host,port,method,path,headers,agent},res=>{
             let text = '';
             res.setEncoding('utf8');
             res.on('data',s=>{text+=s;});
@@ -272,7 +286,7 @@ async function operate(m, i, name, period, onSent) {
 // Keep the open-loop base schedule independent of the additional reads. Both
 // use the same HTTP pool and bound on outstanding work. A dropped slot fails.
 async function issue(member, name, due, minute, onSent) {
-    if (active>=384) { fail(name,'dropped'); return; }
+    if (active>=limit) { fail(name,'dropped'); return; }
     active++;
     peak = Math.max(active,peak);
     try {
@@ -405,7 +419,8 @@ function summarize(period) {
 }
 
 async function run() {
-    check(Number.isInteger(port) && port>=1024 && port<=65535 && port!==8080 &&
+    check(allowedHost(host) && workers===1 && sockets>=workers && limit>=workers &&
+        Number.isInteger(port) && port>=1024 && port<=65535 && port!==8080 &&
         Number.isInteger(users) && users>=20 && users<=10000 && users%20===0 && rps===users/10 &&
         typeof streams==='boolean' && typeof storefront==='boolean' &&
         validId(productId) && typeof keyword==='string' && keyword.length>0 &&
