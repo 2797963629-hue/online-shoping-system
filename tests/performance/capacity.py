@@ -8,9 +8,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from catalog_probe import db_cost, fetch, fixture, sql
+from split_preflight import preflight, PreflightError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'integration'))
 from helpers import GOODS, product, store
 
@@ -69,17 +70,18 @@ def run(args, tag):
     fixture_ids = set(map(int, sql(args, f"""
         SELECT product_id FROM v_active_product WHERE product_name LIKE '{tag} %';
     """).split()))
-    full = fetch(args.port, '/products?keyword=' + tag)[0]
+    target = dict(app_host=args.app_host) if getattr(args, 'app_host', None) else {}
+    full = fetch(args.port, '/products?keyword=' + tag, **target)[0]
     if (len(fixture_ids) != 1000 or len(full) != 1000 or {p['productId'] for p in full} != fixture_ids
             or not all(p['productName'].startswith(tag + ' ') for p in full)):
         raise ValueError('应用与测试库中的本批商品不一致，已停止 HTTP 写入')
     if args.customers:
-        owner = store(args.port)
+        owner = store(args.port, **target)
         item = product(owner, "混合负载测试", 1, args.users)
     if args.storefront:
         # 单独的补货商品也在关键词结果中。1 → 2 不改变有货优先的顺序。
         trigger = product(owner, tag + ' 容量测试补货', 1, 1)
-        full = fetch(args.port, '/products?keyword=' + tag)[0]
+        full = fetch(args.port, '/products?keyword=' + tag, **target)[0]
         assert len(full) == 1001 and any(p['productId'] == trigger and p['stockQty'] == 1 for p in full)
     elif args.streams and not args.customers:
         owner = store(args.port)
@@ -87,15 +89,17 @@ def run(args, tag):
     ordered = sorted(full, key=lambda p: (p['stockQty'] == 0, p['productId']))
     ids = [p['productId'] for p in ordered]
     # 生成样本使用直接 SQL。先预热，确认应用可以看到这个批次。
-    categories = fetch(args.port, '/products/categories')[0]
+    categories = fetch(args.port, '/products/categories', **target)[0]
     for _ in range(2):
         for page in (1, 21, 42):
-            assert fetch(args.port, f'/products/page?keyword={tag}&page={page}')[0]['total'] == len(ids)
+            assert fetch(args.port, f'/products/page?keyword={tag}&page={page}', **target)[0]['total'] == len(ids)
     config = dict(port=args.port, users=args.users, seconds=args.seconds, rps=args.rps,
                   keyword=tag, ids=ids, streams=args.streams, burst=args.burst, combined=args.combined,
                   storefront=args.storefront, categoryIds=[c['categoryId'] for c in categories])
     if args.customers:
         config['productId'] = item
+        if target:
+            config['appHost'] = args.app_host
     if args.storefront:
         config['triggerId'] = trigger
         config['stagger'] = args.stagger
@@ -137,8 +141,11 @@ def run(args, tag):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--app-host', help='仅 --customers，应用机 RFC 1918 IPv4，必须与 SSH 对端相同')
+    parser.add_argument('--ssh-pid', type=int, help='直连时必填，转发数据库的 SSH 进程号')
+    parser.add_argument('--server-uuid', type=UUID, help='直连时必填，独立取得的 MySQL server_uuid')
     parser.add_argument('--mysql', default=shutil.which('mysql'))
     parser.add_argument('--client-config', type=Path, required=True)
     parser.add_argument('--isolated-test-db', action='store_true')
@@ -170,7 +177,16 @@ def main():
             and 5 <= args.seconds <= (900 if args.storefront else 300)
             and (not args.combined or args.burst)
             and (not args.burst or args.streams) and (not args.streams or args.seconds >= 20)):
-        parser.error('仅限本机独立测试环境。检查端口、Node、MySQL、参数范围和 Python 断言。')
+        parser.error('仅限独立测试环境。检查端口、Node、MySQL、参数范围和 Python 断言。')
+    if args.app_host is not None:
+        if not args.customers:
+            parser.error('--app-host 仅用于 --customers。')
+        try:
+            args.verified_db = preflight(args)
+        except PreflightError as error:
+            parser.error(f'私网直连预检失败，停止于 {error}。')
+    elif args.ssh_pid is not None or args.server_uuid is not None:
+        parser.error('直连参数 --app-host、--ssh-pid、--server-uuid 必须同时指定。')
     if int(sql(args, 'SELECT @@port')) == 3306:
         parser.error('请使用非默认端口的独立库')
     with ExitStack() as stack:

@@ -1,14 +1,18 @@
-# GG-021 双机压测预检
+# GG-021、GG-042 双机压测预检
 
 使用两台资源独立的测试机。服务机运行应用、独立 MySQL 和可选 Redis，Linux 负载机运行 Node、Python、MySQL 客户端和 OpenSSH。两台机器使用同一提交。先在可信管理界面核对两台主机的资源归属、地址和 SSH 主机密钥。回环转发本身无法证明机器相互独立。单机演练必须单列。
 
 首次[双机实测](../../docs/development/开发纪要.md#双机实测)使用单路 SSH 转发应用与数据库，两端独立采样。千人档中转发进程占用了较多压测机 CPU，复测应记录 SSH、Node 和服务端用量，并为两台主机分别设置停止保护。
 
+默认沿用双回环转发。第 14 轮可单独对照应用直连模式，HTTP 和 SSE 走两机私网，MySQL 始终经 SSH 回环转发。两组使用相同版本、硬件、初始化数据、负载和采样设置，每次只改变一项。直连使用明文 HTTP，限两台受控机器的隔离测试网络和一次性账号。
+
 ## 1. 服务机
 
-按[容量验收说明](../README.md#72-万人容量验收)准备一次性环境，使用 Java 21、MySQL 8.4 和完整样例库。只绑定 `127.0.0.1`，应用使用 18211，MySQL 使用 13411，保持 Performance Schema 开启。每次正式压测重建测试实例。独立服务机上用受信任的管理连接记录 `SELECT @@server_uuid, @@port;`，不要从待验证的隧道取得期望值。禁止复用日常数据库、账号和端口。
+按[容量验收说明](../README.md#72-万人容量验收)准备一次性环境，使用 Java 21、MySQL 8.4 和完整样例库。默认只绑定 `127.0.0.1`，应用使用 18211，MySQL 使用 13411，保持 Performance Schema 开启。每次正式压测重建测试实例。独立服务机上用受信任的管理连接记录 `SELECT @@server_uuid, @@port;`，不要从待验证的隧道取得期望值。禁止复用日常数据库、账号和端口。
 
-应用使用独立业务账号，按本轮待测参数启动容量模式，准备真实账号时关闭来源限额。所有隧道请求在应用看来来自同一来源。记录实际堆、CPU、缓存、限流开关和广播参数。服务机上检查监听地址，Linux 可执行 `ss -H -ltn '( sport = :18211 or sport = :13411 )'`，两个端口均应只绑定 IPv4 回环。
+应用使用独立业务账号，按本轮待测参数启动容量模式，准备真实账号时关闭来源限额。两种模式下负载均来自单一来源。记录实际堆、CPU、缓存、限流开关和广播参数。服务机上检查监听地址，Linux 可执行 `ss -H -ltn '( sport = :18211 or sport = :13411 )'`，默认两个端口均应只绑定 IPv4 回环。
+
+直连时先限制安全组及主机防火墙，应用端口只允许负载机私网地址的 `/32` 和服务机本地探针。额外将应用端口发布到服务机指定的私网 IPv4，保留回环监听供本地采样。禁止放行整个网段、发布到通配地址或开放公网入口。核验实际路由、容器端口映射和入站限制，确认无法从其他来源访问后才开始。MySQL 端口仍只在服务机回环发布。
 
 使用 Docker 时，预检会比对 MySQL 的 `@@port`。临时 Compose 覆盖文件应让数据库进程也监听 13411，回环映射为 `127.0.0.1:13411:13411`，同步调整健康检查和容器内 JDBC 端口。仅将宿主机 13411 映射到容器 3306 会导致身份预检失败。
 
@@ -59,6 +63,28 @@ check=(python3 -B tests/performance/split_preflight.py "${base[@]}" \
 
 预检只读。按失败阶段排查配置和权限 `config`、两个回环监听及同一 SSH 进程 `listeners`、MySQL 版本、端口、UUID 和账号可见库 `instance`、结构与流水 `schema`、Performance Schema 与 HTTP 目录首页 `catalog`。预检不跟随重定向。两份相同样例可能出现在不同库，仍需人工核对服务配置。驱动会先向数据库插入测试商品，再用本批随机标识核对 HTTP 和数据库，匹配后才开始 HTTP 写入。
 
+### 可选的私网直连
+
+选择此模式时，用下列两组命令替换上面的 SSH 和预检步骤。第一个终端的 `GOUGO_SSH_TARGET` 使用已核验的用户名和服务机私网 IPv4。只转发数据库，SSH 不经跳板、不复用其他进程。
+
+```bash
+echo "$$"
+exec ssh -4 -F /dev/null -N -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=2 \
+  -L 127.0.0.1:13411:127.0.0.1:13411 "${GOUGO_SSH_TARGET:?}"
+```
+
+第二个终端设置 `APP_HOST` 为同一服务机的私网 IPv4，`SSH_PID` 和 `DB_UUID` 的取得方式不变。只接受 `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16` 内的标准点分十进制地址。主机名、URL、附带端口和 IPv6 均会被拒绝。
+
+```bash
+base=(--port 18211 --client-config "$HOME/gougo-load.cnf" --isolated-test-db \
+  --app-host "${APP_HOST:?}" --ssh-pid "${SSH_PID:?}" --server-uuid "${DB_UUID:?}")
+check=(python3 -B tests/performance/split_preflight.py "${base[@]}")
+"${check[@]}"
+```
+
+在 `listeners` 阶段核验数据库回环监听和同一 SSH 进程唯一的已建立 TCP 连接。`ss -H -tnp` 应显示另一私网 IPv4 发起、对端等于 `APP_HOST` 的连接。此检查不能代替服务机来源控制。直连仅支持 `capacity.py --customers`，运行时会在造数前重新执行完整预检。造数、对账、清理等各批 SQL 在各自连接内复核 UUID 和端口，身份变化会中止操作。使用同一终端的 `base` 和 `check` 继续下节。
+
 ## 3. 负载与收尾
 
 以下步骤会写入测试数据。先用 200 人试跑 60 秒。每场重建独立测试数据库，更新 UUID、核对端口并重新预检。按资源余量依次测试 1000、3000、5000、8000、10000 人，每档 180 秒，基础 RPS 为人数的十分之一。未通过就停在当前档排查，必要时降低人数确认可通过的范围。万人短测通过后再单独运行 900 秒。不要复用预检失败的配置。
@@ -69,5 +95,5 @@ check=(python3 -B tests/performance/split_preflight.py "${base[@]}" \
 ```
 
 - `memory_guard=load_host_only` 表示驱动的 320 MiB 保护只覆盖负载机。服务机独立采集可用内存、交换、进程 CPU 和常驻内存，可另开终端运行 `python3 -B tests/performance/operations_probe.py --mode watch --port 18211 --isolated-test-db --seconds 1800` 观察 JVM 和连接池。探针只采样。服务机也要设置独立资源保护，触线、监控中断或 SSH 重连时中止并保存失败样本。
-- 记录双端 CPU、网络和 SSH 进程开销。单条加密连接承载所有通道，可能引入排队或丢包后的相互等待。单列每分钟门槛、通知覆盖、峰值和交易对账，结果只适用于该拓扑。
-- 在隧道保持期间用 `python3 -B tests/verify_database.py --client-config "$HOME/gougo-load.cnf"` 复核。中断时也要核验。完成后关闭隧道、停止临时服务、撤销测试账号并处置一次性库和配置。只归档脱敏指标。
+- 分别记录拓扑、双端 CPU、网络和 SSH 进程开销。默认模式的单条加密连接承载所有通道，可能引入排队或丢包后的相互等待。单列每分钟门槛、通知覆盖、峰值和交易对账，结果只适用于该拓扑。
+- 在隧道保持期间用 `python3 -B tests/verify_database.py --client-config "$HOME/gougo-load.cnf"` 复核。中断时也要核验。完成后关闭隧道、停止临时服务，撤销私网端口发布、临时放行规则和测试账号，处置一次性库和配置。只归档脱敏指标。

@@ -1,18 +1,24 @@
-"""本机接口测试共用的会话、并发提交和样例数据工具。"""
+"""接口测试共用的会话、并发提交和样例数据工具，默认只访问本机。"""
 import json
 from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
 from threading import Barrier
 from urllib.error import HTTPError
-from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
+from urllib.request import build_opener, HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request
 from uuid import uuid4
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class Session:
-    def __init__(self, port, user):
-        self.base = f"http://127.0.0.1:{port}"
+    def __init__(self, port, user, *, app_host='127.0.0.1'):
+        self.base = f"http://{app_host}:{port}"
         self.user = user
-        self.client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
+        redirects = () if app_host == '127.0.0.1' else (NoRedirect(),)
+        self.client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()), *redirects)
         self.check("/api/session", {"loginName": user, "password": "ShopLab2026!"})
 
     def pay(self, group_id):
@@ -63,8 +69,8 @@ ORDERS = '/api/me/orders'
 GOODS = '/api/merchant/products'
 
 
-def new_user(port):
-    return register_user(Session(port, 'buyer_lin'))
+def new_user(port, *, app_host='127.0.0.1'):
+    return register_user(Session(port, 'buyer_lin', app_host=app_host))
 
 
 def register_user(session):
@@ -74,13 +80,13 @@ def register_user(session):
     return session
 
 
-def store(port):
-    shop = new_user(port)
+def store(port, *, app_host='127.0.0.1'):
+    shop = new_user(port, app_host=app_host)
     shop.check('/api/me/shop-applications', dict(shopName='乙店' + uuid4().hex[:8],
                introduction='跨店结算验收', requestId=str(uuid4())))
     application = shop.check('/api/me/shop')['application']
-    Session(port, 'shop_admin').check('/api/admin/applications/' + str(application['applicationId']),
-                                       dict(decision='APPROVED'), 'PUT')
+    admin = Session(port, 'shop_admin', app_host=app_host)
+    admin.check('/api/admin/applications/' + str(application['applicationId']), dict(decision='APPROVED'), 'PUT')
     return shop
 
 

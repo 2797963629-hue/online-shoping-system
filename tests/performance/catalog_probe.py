@@ -1,6 +1,7 @@
 """只用于可丢弃的独立 MySQL。创建带随机标识的商品、店铺及期初流水，测完自动清理。"""
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from http.client import HTTPConnection
 from json import dumps, loads
 from math import ceil
 from pathlib import Path
@@ -9,27 +10,39 @@ from statistics import median
 import subprocess
 from time import perf_counter
 from urllib.parse import urlencode
-from urllib.request import build_opener, ProxyHandler
 from uuid import uuid4
 from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HTTP = build_opener(ProxyHandler({}))
 
 
 def sql(args, text):
+    if getattr(args, 'app_host', None) is not None:
+        # 隧道若被替换，当前批次的造数、核验和清理都应在读写前中止。
+        # 复用预检的回环端口。每条连接禁用自动重连，身份不符时 PREPARE 失败。
+        db = args.verified_db
+        guard = f"""SET @target=IF(@@server_uuid='{args.server_uuid}' AND @@port={db.port},
+            'SELECT 1', 'ABORT');
+PREPARE target_guard FROM @target;
+DEALLOCATE PREPARE target_guard;
+USE shopping_lab;
+"""
+        return db.execute((guard + text).encode('utf-8')).decode('utf-8').strip()
     command = [args.mysql, '--defaults-file=' + str(args.client_config.resolve()), '--no-login-paths',
                '--protocol=TCP', '--host=127.0.0.1', '--batch', '--raw', '-N',
                '--default-character-set=utf8mb4', 'shopping_lab']
     return subprocess.check_output(command, input=text, encoding='utf-8').strip()
 
 
-def fetch(port, path, image=False):
+def fetch(port, path, image=False, *, app_host='127.0.0.1'):
     start = perf_counter()
-    with HTTP.open(f'http://127.0.0.1:{port}' + path, timeout=15) as response:
-        assert response.status == 200 and not response.headers.get('Content-Encoding')
-        raw = response.read()
+    # 身份核验与后续预热只访问同一目标，不使用环境代理或跟随重定向。
+    with closing(HTTPConnection(app_host, port, timeout=15)) as connection:
+        connection.request('GET', path)
+        with connection.getresponse() as response:
+            assert response.status == 200 and not response.headers.get('Content-Encoding')
+            raw = response.read()
     elapsed = 1000 * (perf_counter() - start)
     return (None if image else loads(raw)), len(raw), elapsed
 
