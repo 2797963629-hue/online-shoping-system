@@ -32,7 +32,7 @@ test('registration honors the private application address and socket budget',asy
 });
 
 test('invalid addresses and budgets stop before registration',async ()=>{
-    for (const host of [null,'','localhost','10.1.2.256','127.1','172.15.1.1','172.32.1.1',
+    for (const host of [null,'','localhost','10.1.2.256','127.1','127.0.0.2','172.15.1.1','172.32.1.1',
         '192.169.0.1','192.168.001.3','8.8.8.8','0.0.0.0','10.0.0.1:8000','10.0.0.1\n'])
         assert.equal(await firstRequest(host),undefined,String(host));
     for (const env of [{GOUGO_LOAD_WORKERS:'3'},{GOUGO_LOAD_WORKERS:'2',GOUGO_LOAD_LIMIT:'1'},
@@ -40,3 +40,240 @@ test('invalid addresses and budgets stop before registration',async ()=>{
         {GOUGO_LOAD_LIMIT:'-1'},{GOUGO_LOAD_LIMIT:'4.5'},{GOUGO_LOAD_LIMIT:''}])
         assert.equal(await firstRequest(undefined,env),undefined,JSON.stringify(env));
 });
+
+const {spawn} = require('node:child_process');
+const http = require('node:http');
+const {once} = require('node:events');
+const modulePath = join(__dirname,'customer_workers.cjs');
+const {EventEmitter} = require('node:events');
+
+function simulatedWorkers() {
+    const children = [], timers = new Map(), reports = [], mod = {};
+    function fork() {
+        const child = new EventEmitter();
+        child.sent = [];
+        child.send = msg=>child.sent.push(msg);
+        child.kill = ()=>{child.killed = true;};
+        children.push(child);
+        return child;
+    }
+    vm.runInNewContext(readFileSync(modulePath,'utf8'),{
+        require:()=>({fork}),process,module:mod,__filename:modulePath,
+        setInterval,clearInterval,
+        setTimeout(fn,ms){timers.set(fn,ms);return fn;},
+        clearTimeout(fn){timers.delete(fn);}
+    });
+    const result = mod.exports.coordinate({config:{users:2,seconds:900,storefront:true},n:2,
+        resources(){},onStart(){},write(){},report:msg=>reports.push(msg)});
+    const send = (type,data={})=>children.forEach((c,i)=>c.emit('message',{type,ids:[i],cookies:[i],...data}));
+    return {result,children,reports,timers,send};
+}
+
+test('restock waits for every armed worker and successful results are acknowledged before exits',async ()=>{
+    const {result,children,reports,timers,send} = simulatedWorkers();
+    try {
+        send('prepared');
+        send('subscribed');
+        const [change] = [...timers].find(([,ms])=>ms===2250);
+        change();
+        const changes = ()=>reports.filter(r=>r.phase==='change').length;
+        assert.equal(changes(),0);
+        children[1].emit('message',{type:'armed'});
+        assert.equal(changes(),0);
+        children[0].emit('message',{type:'armed'});
+        assert.equal(changes(),1);
+        assert.ok([...timers.values()].some(ms=>ms>=900000 && ms<=1020000));
+        send('orders',{times:[10100]});
+        send('result',{result:{confirmed:1}});
+        for (const child of children) {
+            assert.equal(child.sent.at(-1).ack,'result');
+            child.emit('exit',0);
+        }
+        assert.equal((await result).results.length,2);
+    } finally {
+        children[0].emit('exit',1);
+        await result.catch(()=>{});
+    }
+});
+
+test('registration watchdog stops all workers if a barrier is never reached',async ()=>{
+    const {result,children,timers} = simulatedWorkers();
+    try {
+        const [timer] = [...timers.keys()];
+        assert.equal(typeof timer,'function');
+        timer();
+        await assert.rejects(result,/worker-timeout/);
+        assert.ok(children.every(c=>c.killed));
+    } finally {
+        children[0].emit('exit',1);
+        await result.catch(()=>{});
+    }
+});
+
+test('worker startup preserves the sanitized network failure code',async ()=>{
+    const server = http.createServer();
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const {port} = server.address();
+    await new Promise(resolve=>server.close(resolve));
+    const run = require('node:child_process').spawnSync(process.execPath,[join(__dirname,'customer_load.cjs')],{
+        env:{...process.env,GOUGO_LOAD_WORKERS:'2'},input:JSON.stringify({...config,port}),timeout:10000
+    });
+    assert.equal(run.status,1);
+    assert.equal(JSON.parse(run.stdout).error,'ECONNREFUSED');
+});
+test('20-person blocks rotate order, cart and read slots across workers without multiplying budgets',()=>{
+    const {owner,share} = require(modulePath);
+    for (const n of [2,4]) {
+        const buyers = Array(n).fill(0), add = Array(n).fill(0);
+        for (let i=0;i<10000;i++) {
+            const rank = owner(i,n);
+            if (i%20===0) buyers[rank]++;
+            if (i%20>=1 && i%20<=4) add[rank]++;
+        }
+        assert.deepEqual(buyers,Array(n).fill(500/n));
+        assert.deepEqual(add,Array(n).fill(2000/n));
+    }
+    assert.deepEqual([0,1,2,3].map(i=>share(193,i,4)),[49,48,48,48]);
+});
+
+test('peak is taken across overlapping intervals and writes in global chronological order',()=>{
+    const {timeline} = require(modulePath);
+    const events = [];
+    const clock = timeline(2,(at,initial)=>events.push([at,initial]));
+    clock.accept(1,{times:[20,50,70,1200],codes:[1,4,2,1]});
+    clock.accept(0,{times:[10,30,40,60,1100,1150],codes:[1,3,1,2,3,2]});
+    clock.accept(1,{times:[1300],codes:[2]});
+    assert.equal(clock.finish(),3);
+    assert.deepEqual(events,[[30,true],[50,false],[1100,true]]);
+});
+
+test('global histogram retains every observation from disjoint and overlapping delay bands',()=>{
+    const {mergeHistogram} = require(modulePath);
+    const total = {count:0,blocks:[]};
+    const a = new Uint32Array(1000), b = new Uint32Array(1000), slow = new Uint32Array(1000);
+    a[123] = 93;
+    b[123] = 1;
+    slow[456] = 6;
+    mergeHistogram(total,{count:93,blocks:[a]});
+    mergeHistogram(total,{count:7,blocks:[b,,slow]});
+    assert.equal(total.count,100);
+    assert.equal(total.blocks[0][123],94);
+    assert.equal(total.blocks[2][456],6);
+});
+
+test('follow-ups depend on the actual first order, including broadcasts on non-buying workers',()=>{
+    const {coverage} = require(modulePath);
+    const reads = coverage(2,3,100);
+    reads.mark(0,10099); // pre-order
+    reads.mark(1,10110); // first order delayed to 10120
+    reads.mark(0,10121);
+    reads.mark(0,70110); // before the second order
+    reads.mark(1,70111); // counts in previous period
+    reads.mark(1,70130);
+    reads.mark(1,70131); // same user/minute
+    reads.mark(0,130120);
+    assert.deepEqual(reads.totals([10120,70120,130120]),[2,1,1]);
+});
+
+async function runDriver(t,handler,{workers=2,options={},change=()=>{}}={}) {
+    const server = http.createServer(handler);
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const node = spawn(process.execPath,[join(__dirname,'customer_load.cjs')],{
+        env:{...process.env,GOUGO_LOAD_WORKERS:String(workers),GOUGO_LOAD_SOCKETS:'192',GOUGO_LOAD_LIMIT:'384'}
+    });
+    t.after(()=>{node.kill();server.closeAllConnections();server.close();});
+    const exit = once(node,'close');
+    node.stdin.end(JSON.stringify({...config,...options,port:server.address().port}));
+    const reports = [];
+    const lines = require('node:readline').createInterface({input:node.stdout});
+    for await (const line of lines) {
+        const event = JSON.parse(line);
+        reports.push(event);
+        if (event.phase==='change') change();
+    }
+    return {reports,summary:reports.at(-1),code:(await exit)[0]};
+}
+
+test('distinct registrations across processes cannot reuse the same authenticated cookie', {timeout:10000},async t=>{
+    let registrations = 0;
+    const {code,summary} = await runDriver(t,async (req,res)=>{
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        if (req.url==='/api/accounts') {
+            const userId = ++registrations;
+            res.setHeader('Set-Cookie','id='+(userId<=2 ? 0 : userId));
+            res.end(JSON.stringify({userId,roleCode:'customer',loginName:JSON.parse(body).loginName}));
+        } else res.end('[{"addressId":1,"revision":1}]');
+    });
+    assert.equal(registrations,20);
+    assert.equal(summary.accounts,20);
+    assert.equal(code,1);
+    assert.equal(summary.passed,false);
+});
+
+// Optional wall-clock test for a real 60-second load. CI's short tests use
+// virtual clocks for the 3/15-minute cases and real forks for failed setups.
+if (process.env.GOUGO_TEST_REAL_WORKERS==='1') {
+    for (const [workers,users] of [[2,20],[4,80]]) test('complete storefront with '+workers+' processes',{timeout:90000},async t=>{
+        const sessions = new Map();
+        const change = (m,topics)=>m.stream.write('event:change\ndata:'+JSON.stringify({topics})+'\n\n');
+        const broadcast = ()=>sessions.forEach(m=>change(m,['catalog']));
+        let orders = 0;
+        const {reports,summary,code} = await runDriver(t,async (req,res)=>{
+            let body = '';
+            for await (const chunk of req) body += chunk;
+            const url = new URL(req.url,'http://localhost');
+            const m = sessions.get(req.headers.cookie);
+            let data = {};
+            switch (url.pathname) {
+                case '/api/accounts': {
+                    const userId = sessions.size+1;
+                    data = {userId,roleCode:'customer',loginName:JSON.parse(body).loginName};
+                    sessions.set('id='+userId,{...data});
+                    res.setHeader('Set-Cookie','id='+userId);
+                    break;
+                }
+                case '/api/me/addresses': data = [{addressId:1,revision:1}]; break;
+                case '/api/events':
+                    m.stream = res;
+                    res.setHeader('Content-Type','text/event-stream');
+                    res.write('event:ready\ndata:{}\n\n:keepalive\n\n');
+                    return;
+                case '/api/me': data = {userId:m.userId,loginName:m.loginName}; break;
+                case '/api/me/cart/2000': change(m,['cart']); break;
+                case '/api/me/cart': data = [{productId:2000,quantity:1}]; break;
+                case '/api/orders':
+                    change(m,['orders']);
+                    broadcast();
+                    data = {orderId:++orders,productId:2000,quantity:1,salePrice:1,orderAmount:1,
+                        payStatus:'UNPAID',groupId:orders};
+                    break;
+                case '/products/page': {
+                    const page = +url.searchParams.get('page');
+                    data = {page,pageSize:24,total:100,categories:[{categoryId:7}],
+                        items:config.ids.slice((page-1)*24,page*24).map(productId=>({productId,stockQty:2}))};
+                    break;
+                }
+                default:
+                    if (url.pathname.endsWith('/pay')) change(m,['orders']);
+                    else data = {productId:+url.pathname.split('/')[2]};
+            }
+            res.end(JSON.stringify(data));
+        },{workers,change:broadcast,options:{users,rps:users/10,streams:true,storefront:true,categoryIds:[7],triggerId:99}});
+        assert.equal(code,0,JSON.stringify(summary));
+        assert.equal(summary.passed,true);
+        assert.deepEqual([summary.workers,summary.sockets,summary.limit],[workers,192,384]);
+        assert.equal(summary.overall.count,users*6);
+        assert.equal(summary.minutes[0].followup,users);
+        assert.equal(summary.confirmed,users/20);
+        assert.equal(summary.receiptProofs.length,users/20);
+        assert.equal(summary.catalog.initial,users);
+        assert.equal(summary.refresh.count,users*(1+users/20));
+        assert.equal(summary.refreshPeak1s.all,users);
+        assert.equal(reports.filter(r=>r.name).length,7);
+        assert.equal(reports.filter(r=>r.phase==='change').length,1);
+        assert.deepEqual(reports.filter(r=>r.ready).map(m=>m.ready),[users,users]);
+    });
+}

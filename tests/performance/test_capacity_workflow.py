@@ -22,3 +22,15 @@ class WorkflowCheck(unittest.TestCase):
         self.assertIn('ulimit -Sn 32768', self.flow)
         self.assertIn('GOUGO_LOAD_LIMIT:', self.flow)
         self.assertIn('GOUGO_LOAD_SOCKETS:', self.flow)
+
+    def test_driver_identity_and_strict_minutes(self):
+        gate = self.flow.split('- name: Verify the measured minutes')[-1].split('- name:')[0]
+        self.assertIn("if: always() && steps.stack.outcome == 'success'", gate)
+        self.assertIn('tests/performance/strict_evidence.py', gate)
+        for arg in ('workers', 'sockets', 'limit'):
+            key = 'GOUGO_LOAD_' + arg.upper()
+            self.assertIn(key + ':', self.flow.split('    steps:')[0])
+            self.assertIn(f'--{arg} "${key}"', gate)
+        self.assertIn('exit "$rc"', gate)
+        self.assertIn('evidence.json', gate)
+        self.assertNotIn('cat "$RUNNER_TEMP/results.jsonl"', self.flow)

@@ -13,12 +13,13 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     slow=false, wrongUser=false, seconds=60, duplicate=false, resetCart=false, missingMinute=false,
     duplicateCartEvent=false, delayStock=0, secretError=false, slowMiddle=false, refreshDelay=0,
     failPayment=false, lateInitial=false, readyName='ready', changeName='change', receipt={},
-    freeMiB=()=>1024, firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0, configOverrides={}}={}) {
+    freeMiB=()=>1024, firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0,
+    orderSendDelay=0, beforeOrderPush=7960, env={}, configOverrides={}}={}) {
     const ids = Array.from({length:1001}, (_,i)=>i+1);
     const config = {port:18121, users:20, rps:2, seconds, productId:2000, keyword:'sample', ids,
         streams:true, storefront, categoryIds:[10,20], triggerId:801,...configOverrides};
     const reports = [], connections = [], sessions = new Map(), timers = new Set(), reads = [];
-    const orders = [], payments = [], proc = {};
+    const orders = [], payments = [], proc = {env};
     let clock = 0, trigger;
     function later(fn, delay) {
         const timer = {fn, due:clock+delay};
@@ -48,7 +49,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                 }
             }
             if (lateInitial) later(()=>notify(1,'catalog'),7980);
-            if (missFollowup) later(()=>notify(2,'catalog'),7960);
+            if (missFollowup) later(()=>notify(2,'catalog'),beforeOrderPush);
             later(()=>notify(1,'catalog'),57960); // The read runs AFTER second 60.
             if (seconds>60) later(()=>notify(1,'catalog'),seconds*1000-2040);
         }
@@ -72,7 +73,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
             req.end = body => {
                 const res = response(), user = sessions.get(headers.Cookie);
                 const id = user?.userId;
-                let data = {}, delay = 0, sendDelay = 0;
+                let data = {}, delay = 0, sendDelay = 0, onWrite;
                 if (path==='/api/accounts') {
                     const cookie = 'id='+(sessions.size+1);
                     data = {loginName:JSON.parse(body).loginName,userId:sessions.size+1,roleCode:'customer'};
@@ -92,14 +93,17 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                     orders.push({at:clock-trigger, requestId:JSON.parse(body).requestId});
                     data = {orderId:100+orders.length, productId:2000,quantity:1,salePrice:1,
                         orderAmount:1,payStatus:'UNPAID',groupId:duplicate?1:orders.length,...receipt};
-                    if (storefront) {
-                        notify(id,'orders','catalog');
-                        for (let i=2; i<=20; i++) {
-                            if (i===2 && (missFollowup || orders.length===missingMinute)) continue;
-                            notify(i,'catalog');
-                        }
-                        later(()=>notify(1,'catalog'),60); // Must not move the first deadline.
-                    } else if (config.streams) notify(id,'orders');
+                    sendDelay = orderSendDelay;
+                    onWrite = ()=>{
+                        if (storefront) {
+                            notify(id,'orders','catalog');
+                            for (let i=2; i<=20; i++) {
+                                if (i===2 && (missFollowup || orders.length===missingMinute)) continue;
+                                notify(i,'catalog');
+                            }
+                            later(()=>notify(1,'catalog'),60); // Must not move the first deadline.
+                        } else if (config.streams) notify(id,'orders');
+                    };
                 } else if (path.endsWith('/pay')) {
                     payments.push(path);
                     if (failPayment) res.statusCode = 503;
@@ -146,6 +150,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                 };
                 const send = () => {
                     req.emit('finish');
+                    onWrite?.();
                     if (delay) later(finish,delay);
                     else finish();
                 };
@@ -163,6 +168,19 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     return {reports,reads,connections,summary:reports.at(-1),orders,payments,accounts:sessions.size,
         exitCode:proc.exitCode||0};
 }
+
+test('a broadcast received during first-order socket queueing is not a follow-up',async ()=>{
+    const {summary} = await scenario({orderSendDelay:80,beforeOrderPush:8040,missFollowup:true});
+    assert.equal(summary.catalog.followup,19);
+    assert.equal(summary.passed,false);
+});
+
+test('final summary exposes actual global load settings',async ()=>{
+    for (const [env,expected] of [[{},[1,192,384]],[{GOUGO_LOAD_SOCKETS:'201',GOUGO_LOAD_LIMIT:'500'},[1,201,500]]]) {
+        const {summary} = await scenario({env});
+        assert.deepEqual([summary.workers,summary.sockets,summary.limit],expected);
+    }
+});
 
 test('memory guard records the failed sample even before the timed window',async () => {
     const {exitCode,summary} = await scenario({freeMiB:()=>319});

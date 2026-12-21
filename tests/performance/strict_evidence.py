@@ -1,0 +1,308 @@
+"""Validate one capacity.py --customers --streams --storefront JSONL stream.
+
+The caller must also check the producer exit code and run verify_database.py.
+This offline check can only compare the aggregates emitted by the driver.
+"""
+import argparse
+import json
+import math
+import sys
+
+
+OPERATIONS = ('profile', 'page', 'detail', 'add', 'cart', 'order', 'pay')
+ERROR_CLASSES = ('dropped', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 'EADDRINUSE',
+                 'EMFILE', 'invalid-response', 'invalid-json', 'timeout', 'unexpected-error')
+FAILURE_KEYS = ' '.join(f'{name}-{kind}' for name in (*OPERATIONS, 'refresh')
+                        for kind in ERROR_CLASSES) + (
+    ' stream-missing-private stream-unexpected-private stream-invalid-event')
+
+
+def invalid_number(_):
+    raise ValueError('nonstandard number')
+
+
+def unique_object(pairs):
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError('duplicate key')
+    return row
+
+
+def fields(row, names, decimals=()):
+    """Copy only named, nonnegative numbers. In particular, True is not a count."""
+    result = {}
+    for key in names.split():
+        value = row.get(key) if isinstance(row, dict) else None
+        numeric = type(value) is int or (
+            key in decimals and type(value) is float and math.isfinite(value))
+        result[key] = value if numeric and value >= 0 else None
+    return result
+
+
+def flag(row, key):
+    value = row.get(key)
+    return value if type(value) is bool else None
+
+
+def records(lines, check):
+    """Resolve phases independently so an interrupted run still reports its audit."""
+    rows, stages = {}, []
+    for line in lines:
+        try:
+            row = json.loads(line, object_pairs_hook=unique_object, parse_constant=invalid_number)
+        except (ValueError, RecursionError):
+            check('format.json', False)
+            continue
+        if not isinstance(row, dict):
+            check('format.object', False)
+            continue
+        if 'error' in row:
+            check('driver.interrupted', False)
+            stage = 'abort'
+        elif 'ok' in row:
+            check('format.preflight', row['ok'] is True and row.get('memory_guard') == 'load_host_only')
+            stage = 'preflight'
+        elif 'visible' in row:
+            stage = 'fixture'
+        elif 'setup_seconds' in row:
+            stage = 'setup'
+        elif 'ready' in row:
+            stage = 'stream' if 'pulse' in row else 'start'
+        elif row.get('phase') in ('change', 'reconciliation'):
+            stage = row['phase']
+        elif row.get('name') in OPERATIONS:
+            stage = row['name']
+        elif 'overall' in row:
+            stage = 'load'
+        elif 'db_queries' in row:
+            stage = 'sql'
+        elif 'cleaned' in row:
+            stage = 'cleanup'
+        elif row.keys() == {'accounts'}:
+            # Registration progress is optional. Only the final counts are authoritative.
+            check('format.progress', stages and stages[-1] == 'fixture' and
+                  type(row['accounts']) is int and row['accounts'] > 0)
+            continue
+        else:
+            check('format.unknown', False)
+            continue
+        if stage in rows:
+            check('format.duplicate', False)
+            continue
+        stages.append('operation' if stage in OPERATIONS else stage)
+        rows[stage] = row
+    expected = ['fixture', 'setup', 'start', 'change', 'stream', *(['operation'] * 7),
+                'load', 'sql', 'reconciliation', 'cleanup']
+    if 'preflight' in rows:
+        expected.insert(0, 'preflight')
+    check('format.phases', stages == expected)
+    return rows
+
+
+def operation_counts(users, repeats):
+    # Each group of 20 substitutes 5 writes and 5 follow-ups for ordinary reads.
+    # In slot 3 the follow-ups displace five profiles in cycle 5, leaving three
+    # extra page reads and two extra details compared with the other slots.
+    groups = users // 20
+    last = groups // 4
+    counts = dict(profile=2 * users - 5 * last, page=35 * groups + 3 * last,
+                  detail=35 * groups + 2 * last, add=4 * groups, cart=4 * groups,
+                  order=groups, pay=groups)
+    return {name: count * repeats for name, count in counts.items()}
+
+
+def assess(lines, users, seconds, limit=384, workers=None, sockets=None):
+    checks, issues = {}, []
+
+    def check(path, valid):
+        group = path.partition('.')[0]
+        checks[group] = checks.get(group, True) and bool(valid)
+        if not valid and path not in issues:
+            issues.append(path)
+
+    def metric(path, raw, count=None, timed=False):
+        stat = fields(raw, 'count p50 p95 p99', ('p50', 'p95', 'p99'))
+        total, median, p95, p99 = stat.values()
+        check(path + '.count', total and (count is None or total == count))
+        check(path + '.percentiles', None not in stat.values() and median <= p95 <= p99)
+        if timed:
+            check(path + '.p95', p95 is not None and p95 <= 300)
+            check(path + '.p99', p99 is not None and p99 <= 1000)
+        return stat
+
+    rows = records(lines, check)
+    n = seconds // 60
+    buyers, adds = users // 20, users // 5
+    payments, planned = buyers * n, users * 6 * n
+    result = dict(users=users, seconds=seconds, limit=limit, checks=checks, issues=issues,
+                  database_verification='external_required')
+    fixture = fields(rows.get('fixture'), 'visible inserted image_storage_bytes')
+    fixture.update(fields(rows.get('cleanup'), 'cleaned'))
+    result['fixture'] = fixture
+    check('fixture.visible', fixture['visible'] == 1000)
+    check('fixture.inserted', fixture['inserted'] == 1003)
+    check('fixture.image_storage_bytes', fixture['image_storage_bytes'])
+    check('fixture.cleaned', fixture['cleaned'] == 1003)
+    sql = fields(rows.get('sql'), 'db_queries rows_examined db_ms', ('db_ms',))
+    result['sql'] = sql
+    check('sql.measurements', None not in sql.values())
+
+    setup = fields(rows.get('setup'), 'accounts setup_seconds', ('setup_seconds',))
+    result['setup'] = setup
+    check('registration.accounts', setup['accounts'] == users)
+    check('registration.setup_seconds', setup['setup_seconds'])
+    start = fields(rows.get('start'), 'ready disconnected minFree')
+    stream = fields(rows.get('stream'), 'ready disconnected minFree pulse mismatches notifications')
+    result.update(start=start, stream=stream, minFree=stream['minFree'])
+    for phase, values in (('start', start), ('end', stream)):
+        check(f'sse.{phase}.ready', values['ready'] == users)
+        check(f'sse.{phase}.disconnected', values['disconnected'] == 0)
+        check(f'sse.{phase}.minFree', (values['minFree'] or 0) >= 320)
+    check('sse.pulse', stream['pulse'] == users)
+    check('sse.mismatches', stream['mismatches'] == 0)
+    check('sse.notifications', stream['notifications'] == 6 * payments)
+    change = fields(rows.get('change'), 'at_ms', ('at_ms',))['at_ms']
+    result['change_at_ms'] = change
+    check('catalog.change_at_ms', change is not None and 0 < change < 10000)
+
+    load = rows.get('load', {})
+    result.update(fields(load, 'accounts planned peak errors confirmed elapsed_seconds', ('elapsed_seconds',)))
+    result['driver_passed'] = flag(load, 'passed')
+    result['stagger'] = load.get('stagger') if load.get('stagger') in ('candidate', 'legacy') else None
+    check('registration.final', result['accounts'] == users)
+    check('driver.planned', result['planned'] == planned)
+    check('driver.peak', 0 < (result['peak'] or 0) <= limit)
+    if workers is not None or sockets is not None:
+        actual = fields(load, 'workers sockets limit')
+        result['driver_config'] = actual
+        for key, expected in (('workers', workers), ('sockets', sockets), ('limit', limit)):
+            check('driver.' + key, expected is not None and actual[key] == expected)
+    elif 'limit' in load:
+        # Historical reports can omit the configuration and supply only a peak.
+        check('driver.limit', fields(load, 'limit')['limit'] == limit)
+    check('driver.stagger', result['stagger'])
+    check('driver.elapsed_seconds', (result['elapsed_seconds'] or 0) >= seconds)
+    check('driver.confirmed', result['confirmed'] == payments)
+    check('driver.errors', result['errors'] == 0)
+    check('driver.passed', result['driver_passed'] is True)
+    failures = load.get('failures')
+    check('driver.failures', failures == {})
+    result['failures'] = {k: v for k, v in fields(failures, FAILURE_KEYS).items() if v is not None}
+    if 'abort' in rows:
+        abort = rows['abort']
+        result.update(fields(abort, 'accounts minFree elapsed_seconds', ('elapsed_seconds',)))
+        result['memory_guard_triggered'] = abort.get('error') == 'free-memory-under-320-MiB'
+
+    result['operations'] = {name: metric('operations.' + name, rows.get(name), count)
+                            for name, count in operation_counts(users, n).items()}
+    result['overall'] = metric('overall', load.get('overall'), planned, timed=True)
+    catalog = fields(load.get('catalog'),
+                     'events covered initial followup batches pending tail tailDue stockChecks')
+    result['catalog'] = catalog
+    batches = catalog['batches'] or 0
+    check('catalog.batches', batches >= users * (n + 1))
+    check('catalog.events', (catalog['events'] or 0) >= batches and catalog['events'] == catalog['covered'])
+    check('catalog.initial', catalog['initial'] == users)
+    check('catalog.followup', catalog['followup'] == users * n)
+    check('catalog.pending', catalog['pending'] == 0)
+    check('catalog.tail', None not in (catalog['tailDue'], catalog['tail'])
+          and catalog['tailDue'] <= catalog['tail'] <= batches)
+    check('catalog.stockChecks', 0 < (catalog['stockChecks'] or 0) <= batches)
+    result['refresh'] = metric('refresh', load.get('refresh'), batches, timed=True)
+    for key in ('push', 'pushToStart', 'startToRead', 'restockToRead', 'initialRefresh'):
+        result[key] = metric('catalog.' + key, load.get(key), users)
+    # Current workers share the coordinator's actual change timestamp. Historical
+    # logs may measure from the planned 2 s mark. Both fields round to 0.01 ms.
+    read = result['restockToRead']['p99']
+    window = round(10000 - change, 2) if workers is not None and change is not None else 8000
+    check('catalog.initialWindow', read is not None and read <= window)
+    result['laterRefresh'] = metric('catalog.laterRefresh', load.get('laterRefresh'), batches - users)
+    stock = metric('catalog.restockToStock', load.get('restockToStock'))
+    result['restockToStock'] = stock
+    check('catalog.stock', (stock['count'] or 0) <= min(users, catalog['stockChecks'] or 0))
+    starts = fields(load.get('refreshStarts'), 'all initial later')
+    peaks = fields(load.get('refreshPeak1s'), 'all initial later')
+    result.update(refreshStarts=starts, refreshPeak1s=peaks)
+    for key, expected in (('all', batches), ('initial', users), ('later', batches - users)):
+        check('refreshStarts.' + key, starts[key] == expected)
+        check('refreshPeak1s.' + key, 0 < (peaks[key] or 0) <= min(expected, peaks['all'] or 0))
+
+    periods = load.get('minutes')
+    periods = periods if isinstance(periods, list) else []
+    check('minutes.length', len(periods) == n)
+    result['minutes'] = []
+    for i, period in enumerate(periods[:n], 1):
+        previous = len(issues)
+        prefix = f'minutes.{i}.'
+        period = period if isinstance(period, dict) else {}
+        minute = fields(period, 'minute batches confirmed added notifications followup')
+        minute['passed'] = flag(period, 'passed')
+        check(prefix + 'passed', minute['passed'] is True)
+        for key, expected in (('minute', i), ('confirmed', buyers), ('added', adds),
+                              ('notifications', 6 * buyers), ('followup', users)):
+            check(prefix + key, minute[key] == expected)
+        minute['base'] = metric(prefix + 'base', period.get('base'), users * 6, timed=True)
+        minute['refresh'] = metric(prefix + 'refresh', period.get('refresh'),
+                                   minute['batches'] or 0, timed=True)
+        # Every initial read completed before second 10 is also due in minute 1.
+        if i == 1:
+            check(prefix + 'initial', (minute['batches'] or 0) >= users)
+        minute['evidence_passed'] = len(issues) == previous
+        result['minutes'].append(minute)
+    check('minutes.batches', sum(m['batches'] or 0 for m in result['minutes']) == batches)
+    # A nearest-rank percentile of the union lies within the range of the
+    # corresponding percentiles of its partitions. Never average percentiles.
+    for key, name in (('base', 'overall'), ('refresh', 'refresh')):
+        for rank in ('p50', 'p95', 'p99'):
+            parts = [m[key][rank] for m in result['minutes']]
+            total = result[name][rank]
+            check(f'minutes.{key}.{rank}', parts and None not in parts and total is not None
+                  and min(parts) <= total <= max(parts))
+
+    audit = rows.get('reconciliation', {})
+    receipt = fields(audit, 'invalid_buyers invalid_carts reserve_rows receipt_rows')
+    result['reconciliation'] = receipt
+    for key, expected in (('invalid_buyers', 0), ('invalid_carts', 0),
+                          ('reserve_rows', payments), ('receipt_rows', payments)):
+        check('reconciliation.' + key, receipt[key] == expected)
+    # capacity.py folds the load verdict into audit.passed. A load failure can
+    # still have matching transactions, so retain both independent outcomes.
+    receipt['passed'] = flag(audit, 'passed')
+    check('driver.audit_passed', receipt['passed'] is True)
+    for key in ('receipts_match', 'reconciled'):
+        receipt[key] = flag(audit, key)
+        check('reconciliation.' + key, receipt[key] is True)
+    target = [buyers, payments, payments, users - payments, adds]
+    for key in ('expected', 'actual', 'buyers_payments_reserves_stock_carts'):
+        values = audit.get(key)
+        receipt[key] = values if (isinstance(values, list) and len(values) == 5
+                                  and all(type(v) is int for v in values)) else None
+        check('reconciliation.' + key, receipt[key] == target)
+    result['passed'] = not issues
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--seconds', type=int, choices=(60, 180, 900), required=True)
+    parser.add_argument('--users', type=int, required=True)
+    parser.add_argument('--limit', type=int, default=384)
+    parser.add_argument('--workers', type=int, choices=(1, 2, 4),
+                        help='with --sockets, require reported workers, sockets and limit to match')
+    parser.add_argument('--sockets', type=int, help='total HTTP socket budget over all workers')
+    args = parser.parse_args()
+    if not 200 <= args.users <= 10000 or args.users % 20:
+        parser.error('users must be a multiple of 20 between 200 and 10000')
+    if not 1 <= args.limit <= 65535:
+        parser.error('limit must be between 1 and 65535')
+    if (args.workers is None) != (args.sockets is None):
+        parser.error('--workers and --sockets must be supplied together')
+    if args.workers is not None and not (args.workers <= args.sockets <= 65535 and args.workers <= args.limit):
+        parser.error('budgets must cover each worker and be at most 65535')
+    result = assess(sys.stdin.buffer, args.users, args.seconds, args.limit, args.workers, args.sockets)
+    print(json.dumps(result, allow_nan=False, separators=(',', ':')))
+    return 0 if result['passed'] else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

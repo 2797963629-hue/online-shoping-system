@@ -29,6 +29,9 @@ jobs:
       GOUGO_PORT: "18211"
       GOUGO_PAGE_LIMIT: "64"
       GOUGO_DETAIL_LIMIT: "256"
+      GOUGO_LOAD_WORKERS: "2"
+      GOUGO_LOAD_SOCKETS: "384"
+      GOUGO_LOAD_LIMIT: "2048"
       DURATION: ${{ matrix.seconds }}
     steps:
       - uses: actions/checkout@v5
@@ -72,9 +75,6 @@ jobs:
       - name: Exercise authenticated storefront with real streams
         env:
           NODE_OPTIONS: --max-old-space-size=336 --max-semi-space-size=8
-          # Keep the socket pool and workload unchanged for the in-flight comparison.
-          GOUGO_LOAD_SOCKETS: "192"
-          GOUGO_LOAD_LIMIT: "1536"
         run: |
           set -o pipefail
           ulimit -Sn 32768
@@ -104,6 +104,28 @@ jobs:
           report=$(python -B tests/performance/capacity_summary.py "$DURATION" < "$RUNNER_TEMP/results.jsonl")
           echo "::notice title=Storefront capacity::$report"
           echo "$report" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify the measured minutes
+        if: always() && steps.stack.outcome == 'success'
+        run: |
+          rc=0
+          python -B tests/performance/strict_evidence.py --users 10000 --seconds "$DURATION" \
+            --workers "$GOUGO_LOAD_WORKERS" --sockets "$GOUGO_LOAD_SOCKETS" --limit "$GOUGO_LOAD_LIMIT" \
+            < "$RUNNER_TEMP/results.jsonl" > "$RUNNER_TEMP/evidence.json" || rc=$?
+          python - "$RUNNER_TEMP/evidence.json" <<'PY'
+          import base64, json, os, sys, zlib
+          from pathlib import Path
+          # Only the numeric allowlist from strict_evidence is published.
+          proof = json.loads(Path(sys.argv[1]).read_bytes())
+          raw = json.dumps(proof, separators=(',', ':'), allow_nan=False).encode()
+          print('::notice title=Aggregate evidence::gougo-v1-' + base64.b64encode(zlib.compress(raw, 9)).decode())
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as page:
+              print('### Measured minutes\n\n|Minute|Base|P95 / P99 ms|Refresh|P95 / P99 ms|Paid|Cart adds|Covered|Passed|', file=page)
+              print('|---|---|---|---|---|---|---|---|---|', file=page)
+              for m in proof['minutes']:
+                  b, r = m['base'], m['refresh']
+                  print('|{minute}|{a[count]}|{a[p95]} / {a[p99]}|{b[count]}|{b[p95]} / {b[p99]}|{confirmed}|{added}|{followup}|{evidence_passed}|'.format(a=b, b=r, **m), file=page)
+          PY
+          exit "$rc"
       - name: Reconcile the entire disposable database
         if: always() && steps.stack.outcome == 'success'
         run: python -B tests/verify_database.py --client-config "$RUNNER_TEMP/load.cnf"

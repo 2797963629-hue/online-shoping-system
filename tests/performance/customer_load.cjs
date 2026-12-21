@@ -9,7 +9,8 @@ function readConfig() {
     try { return JSON.parse(require('node:fs').readFileSync(0,'utf8')) || {}; }
     catch { return {}; } // Do not echo a malformed input, which can include the fixture keyword.
 }
-const config = readConfig();
+const worker = process.send && require('./customer_workers.cjs').worker;
+const config = worker ? worker.config : readConfig();
 const {port, users, productId, keyword, ids, rps, seconds=60, streams, storefront,
     categoryIds, triggerId, stagger='candidate',appHost:host='127.0.0.1'} = config;
 function option(name, fallback) {
@@ -23,11 +24,17 @@ function allowedHost(host) {
     if (host==='127.0.0.1') return true;
     if (typeof host!=='string' || !require('node:net').isIPv4(host)) return false;
     const [a,b] = host.split('.').map(Number);
-    return a===127 || a===10 || (a===172 && b>=16 && b<=31) || (a===192 && b===168);
+    return a===10 || (a===172 && b>=16 && b<=31) || (a===192 && b===168);
 }
-const agent = new http.Agent({keepAlive:true,maxSockets:sockets,maxFreeSockets:Math.ceil(sockets/2)});
+const pool = workers>1 && require('./customer_workers.cjs');
+const budget = total => worker ? pool.share(total,worker.rank,workers) : total;
+const maxSockets = budget(sockets), inFlightLimit = budget(limit);
+const agent = new http.Agent({keepAlive:true,maxSockets,maxFreeSockets:Math.ceil(maxSockets/2)});
 const report = obj => console.log(JSON.stringify(obj));
-const now = () => performance.now();
+const now = pool ? pool.now : () => performance.now();
+const trace = worker && pool.recorder();
+const orderTimes = [];
+let followups;
 const members = [], groups = new Set(), orderIds = new Set(), receiptProofs = [];
 const subscriptions = new http.Agent({keepAlive:true,maxSockets:users,maxFreeSockets:1});
 const freeMiB = () => Math.floor(require('node:os').freemem()/1048576);
@@ -120,16 +127,19 @@ function subscribe(member) {
 }
 
 async function subscribeAll() {
-    for (let i=0; i<users; i+=100) {
+    const batch = budget(100);
+    for (let i=0; i<members.length; i+=batch) {
         resources();
         check(!disconnected);
-        for (const member of members.slice(i,i+100)) subscribe(member);
+        for (const member of members.slice(i,i+batch)) subscribe(member);
         await sleep(150);
     }
     const end = now()+10000;
-    while (ready<users && !disconnected && now()<end) await sleep(100);
-    report({ready,disconnected,minFree});
-    check(ready===users && !disconnected);
+    while (ready<members.length && !disconnected && now()<end) await sleep(100);
+    if (!worker) {
+        report({ready,disconnected,minFree});
+        check(ready===users && !disconnected);
+    }
 }
 const timings = new Map();
 const failures = {};
@@ -139,7 +149,7 @@ function validId(value) { return Number.isSafeInteger(value) && value>0; }
 function reason(e) {
     if (['ECONNRESET','ECONNREFUSED','ETIMEDOUT','EPIPE','EADDRINUSE','EMFILE'].includes(e?.code))
         return e.code;
-    if (/^(HTTP-\d{3}|invalid-response|invalid-json|timeout|free-memory-under-320-MiB)$/.test(e?.message))
+    if (/^(HTTP-\d{3}|invalid-response|invalid-json|timeout|worker-exit|worker-timeout|free-memory-under-320-MiB)$/.test(e?.message))
         return e.message;
     return 'unexpected-error';
 }
@@ -178,10 +188,12 @@ function api(member, path, method='GET', payload, onSent) {
 }
 
 async function prepare() {
+    const indices = [];
+    for (let i=0;i<users;i++) if (!worker || pool.owner(i,workers)===worker.rank) indices.push(i);
     let cursor = 0;
-    async function worker() {
-        while (cursor < users) {
-            const i = cursor++;
+    async function register() {
+        while (cursor < indices.length) {
+            const pos = cursor++, i = indices[pos];
             const m = {name:'qa72_'+randomUUID(),kind:i%20,index:i,dirty:0};
             const created = await api(m,'/api/accounts','POST',{loginName:m.name,password:randomUUID()});
             check(m.cookie && validId(created.userId) && created.loginName===m.name && created.roleCode==='customer');
@@ -192,12 +204,20 @@ async function prepare() {
                 const [{addressId,revision}] = await api(m,path);
                 m.address = {addressId,revision};
             }
-            members[i] = m;
-            if (++accounts % 1000 === 0) { resources(); report({accounts}); }
+            members[pos] = m;
+            if (++accounts % 1000 === 0) {
+                resources();
+                if (worker) process.send({type:'accounts',accounts});
+                else report({accounts});
+            }
         }
     }
-    await Promise.all(Array.from({length:5}, worker));
-    check(new Set(members.map(m=>m.id)).size===users && new Set(members.map(m=>m.cookie)).size===users);
+    await Promise.all(Array.from({length:budget(5)}, register));
+    const ids = members.map(m=>m.id);
+    if (worker) {
+        const cookies = members.map(m=>createHash('sha256').update(m.cookie).digest('hex'));
+        await worker.barrier('prepared',{ids,cookies});
+    } else check(new Set(ids).size===users && new Set(members.map(m=>m.cookie)).size===users);
 }
 
 function action(m, cycle, i) {
@@ -255,10 +275,13 @@ async function operate(m, i, name, period, onSent) {
             break;
         }
         case 'order': {
-            orderMinute = period;
             const requestId = randomUUID();
             const result = await api(m,'/api/orders','POST',{...m.address,productId,quantity:1,
-                confirmedPrice:1,expectedUserId:m.id,requestId});
+                confirmedPrice:1,expectedUserId:m.id,requestId},()=>{
+                // A slot waiting for a socket cannot yet cause a catalog change.
+                orderMinute = period;
+                if (worker) orderTimes[period.minute-1] = Math.min(orderTimes[period.minute-1],now());
+            });
             check(result.productId===productId && result.quantity===1 && result.salePrice===1
                 && result.orderAmount===1 && result.payStatus==='UNPAID'
                 && validId(result.orderId) && !orderIds.has(result.orderId)
@@ -286,7 +309,8 @@ async function operate(m, i, name, period, onSent) {
 // Keep the open-loop base schedule independent of the additional reads. Both
 // use the same HTTP pool and bound on outstanding work. A dropped slot fails.
 async function issue(member, name, due, minute, onSent) {
-    if (active>=limit) { fail(name,'dropped'); return; }
+    if (active>=inFlightLimit) { fail(name,'dropped'); return; }
+    if (trace) trace.enter();
     active++;
     peak = Math.max(active,peak);
     try {
@@ -302,7 +326,7 @@ async function issue(member, name, due, minute, onSent) {
         }
         return {finished,stock};
     } catch (e) { fail(name,reason(e)); }
-    finally { active--; }
+    finally { active--; if (trace) trace.leave(); }
 }
 
 function onCatalog(member) {
@@ -313,7 +337,7 @@ function onCatalog(member) {
         member.restockPending = true;
         record(received-changeStart,pushes);
     }
-    member.followupPush = orderMinute;
+    member.followupPush = worker ? received : orderMinute;
     member.dirty++;
     if (!member.timer) schedule(member);
 }
@@ -336,6 +360,7 @@ function schedule(member) {
         let started;
         const result = await issue(member,'refresh',due,minute,()=>{
             started = now();
+            if (trace) trace.write(started,restock);
             countAll(started);
             if (restock) {
                 countInitial(started);
@@ -355,7 +380,8 @@ function schedule(member) {
                 record(finished-changeStart,restockToRead);
                 if (stock) record(finished-changeStart,restockToStock);
             }
-            if (afterOrder && member.followup!==afterOrder) {
+            if (worker) followups.mark(member.index,afterOrder);
+            else if (afterOrder && member.followup!==afterOrder) {
                 member.followup = afterOrder;
                 afterOrder.followup++;
                 catalog.followup++;
@@ -418,8 +444,60 @@ function summarize(period) {
     return {...period,base,refresh,passed};
 }
 
+const series = {baseTimes,refreshTimes,firstReads,laterReads,pushes,pushToStart,startToRead,
+    restockToRead,restockToStock};
+async function coordinate() {
+    const {mergeHistogram} = pool;
+    const load = await pool.coordinate({config,n:workers,resources,
+        onStart:at=>{begin = at;},
+        report:event=>{
+            if (event.accounts) accounts = event.accounts;
+            report(event);
+        },
+        write:(at,initial)=>{
+            countAll(at);
+            if (initial) countInitial(at);
+            else countLater(at);
+        }
+    });
+    peak = load.peak;
+    let elapsed = 0, mismatches = 0;
+    for (const part of load.results) {
+        for (const key of Object.keys(series)) mergeHistogram(series[key],part.series[key]);
+        for (const [name,times] of part.timings) {
+            if (!timings.has(name)) timings.set(name,histogram());
+            mergeHistogram(timings.get(name),times);
+        }
+        for (const key of Object.keys(catalog)) catalog[key] += part.catalog[key];
+        for (const [key,count] of Object.entries(part.failures)) failures[key] = (failures[key]||0)+count;
+        part.minutes.forEach((minute,index)=>{
+            const total = minutes[index];
+            mergeHistogram(total.base,minute.base);
+            mergeHistogram(total.refresh,minute.refresh);
+            for (const key of ['batches','confirmed','added','notifications','followup'])
+                total[key] += minute[key];
+        });
+        errors += part.errors;
+        confirmed += part.confirmed;
+        for (const id of part.groups) groups.add(id);
+        for (const id of part.orderIds) orderIds.add(id);
+        receiptProofs.push(...part.receiptProofs);
+        ready += part.ready;
+        pulse += part.pulse;
+        disconnected += part.disconnected;
+        notifications += part.notifications;
+        mismatches += part.mismatches;
+        minFree = Math.min(minFree,part.minFree);
+        elapsed = Math.max(elapsed,part.elapsed);
+    }
+    if (groups.size!==receiptProofs.length || orderIds.size!==receiptProofs.length)
+        fail('order','invalid-response');
+    if (streams) report({ready,pulse,disconnected,notifications,mismatches,minFree});
+    finish(elapsed);
+}
+
 async function run() {
-    check(allowedHost(host) && workers===1 && sockets>=workers && limit>=workers &&
+    check(allowedHost(host) && [1,2,4].includes(workers) && sockets>=workers && limit>=workers &&
         Number.isInteger(port) && port>=1024 && port<=65535 && port!==8080 &&
         Number.isInteger(users) && users>=20 && users<=10000 && users%20===0 && rps===users/10 &&
         typeof streams==='boolean' && typeof storefront==='boolean' &&
@@ -431,27 +509,40 @@ async function run() {
             Array.isArray(categoryIds) && categoryIds.every(validId))));
     const repeats = seconds/60;
     for (let minute=1;minute<=repeats;minute++) {
+        orderTimes.push(Infinity);
         minutes.push({minute,base:histogram(),refresh:histogram(),batches:0,
             confirmed:0,added:0,notifications:0,followup:0});
     }
+    if (pool && !worker) return coordinate();
     const start = now();
     await prepare();
-    report({accounts,setup_seconds:+((now()-start)/1000).toFixed(2)});
+    if (!worker) report({accounts,setup_seconds:+((now()-start)/1000).toFixed(2)});
     if (streams) await subscribeAll();
     const planned = users*6*repeats;
-    begin = now();
+    if (worker) {
+        ({begin} = await worker.barrier('subscribed',{ready,disconnected,minFree}));
+        if (storefront) {
+            process.once('message',msg=>{
+                changeStart = msg.changeStart;
+                process.send({type:'armed'});
+            });
+            followups = pool.coverage(users,repeats,begin);
+        }
+    } else begin = now();
     deadline = begin+seconds*1000;
-    let probe = 0;
+    let probe = 0, local = 0;
     let cursor = 0;
     while (cursor < planned) {
-        if (now()-begin>=probe) { resources(); probe+=500; }
-        if (storefront && changeStart===undefined && now()-begin>=2000) {
+        if (now()-begin>=probe) { resources(); trace?.flush(); probe+=500; }
+        if (!worker && storefront && changeStart===undefined && now()-begin>=2000) {
             changeStart = now();
             report({phase:'change',at_ms:+(changeStart-begin).toFixed(2)});
         }
         const end = Math.min(planned, Math.floor((now()-begin)*rps/1000)+1);
         for (;cursor<end;cursor++) {
-            const i = cursor%users, member = members[i], due = begin+cursor*1000/rps;
+            const i = cursor%users;
+            if (worker && pool.owner(i,workers)!==worker.rank) continue;
+            const member = members[local++%members.length], due = begin+cursor*1000/rps;
             const cycle = Math.floor(cursor/users);
             const name = action(member,cycle%6,i);
             issue(member,name,due,minutes[Math.floor(cycle/6)]);
@@ -459,19 +550,45 @@ async function run() {
         await sleep(1);
     }
     while (active || now()<deadline) await sleep(10);
+    let mismatches = 0;
     if (streams) {
         const limit = now()+15000;
-        while ((notifications<users*.3*repeats || catalog.pending || (storefront && catalog.followup<users*repeats))
+        const expected = members.reduce((n,m)=>n+(m.kind===0 ? 2 : m.kind<=4 ? 1 : 0),0)*repeats;
+        const orders = followups && (await worker.barrier('orders',{times:orderTimes})).times;
+        let lastCovered = -1;
+        function missing() {
+            if (!storefront) return false;
+            if (followups && lastCovered!==catalog.covered) {
+                lastCovered = catalog.covered;
+                catalog.followup = 0;
+                followups.totals(orders).forEach((count,i)=>{
+                    minutes[i].followup = count;
+                    catalog.followup += count;
+                });
+            }
+            return catalog.followup<members.length*repeats;
+        }
+        while ((missing() || notifications<expected || catalog.pending)
                && now()<limit) {
             resources();
             await sleep(20);
         }
-        const mismatches = members.filter(m=>m.orders!==(m.kind===0?2*repeats:0) ||
+        mismatches = members.filter(m=>m.orders!==(m.kind===0?2*repeats:0) ||
             m.cart!==(m.kind>=1 && m.kind<=4?repeats:0) || m.waiting).length;
-        report({ready,pulse,disconnected,notifications,mismatches,minFree});
-        if (pulse!==users || disconnected || mismatches) errors++;
+        if (!worker) report({ready,pulse,disconnected,notifications,mismatches,minFree});
+        if (pulse!==members.length || disconnected || mismatches) errors++;
     }
     const elapsed = (now()-begin)/1000;
+    if (worker) {
+        trace.flush();
+        return worker.done({type:'result',result:{elapsed,series,timings,catalog,minutes,groups,orderIds,
+            errors,failures,confirmed,receiptProofs,ready,pulse,disconnected,notifications,mismatches,minFree}});
+    }
+    finish(elapsed);
+}
+
+function finish(elapsed) {
+    const repeats = seconds/60, planned = users*6*repeats;
     const extra = {};
     if (storefront) {
         const refresh = stats(refreshTimes);
@@ -489,18 +606,19 @@ async function run() {
     const breakdown = minutes.map(summarize);
     const passed = !errors && overall.count===planned && confirmed===users/20*repeats &&
         groups.size===confirmed && withinLimits(overall);
-    report({accounts,planned,peak,overall,errors,failures,confirmed,receiptProofs,minutes:breakdown,...extra,
+    report({workers,sockets,limit,accounts,planned,peak,overall,errors,failures,confirmed,receiptProofs,minutes:breakdown,...extra,
             elapsed_seconds:+elapsed.toFixed(3),passed});
     if (!passed) process.exitCode=1;
 }
 run().catch(e=>{
     const error = reason(e);
-    const event = {error,accounts,passed:false};
+    const event = {error,accounts:e.accounts??accounts,passed:false};
     if (error==='free-memory-under-320-MiB') {
-        event.minFree = minFree;
-        event.elapsed_seconds = begin===undefined ? null : +((now()-begin)/1000).toFixed(3);
+        event.minFree = e.minFree??minFree;
+        event.elapsed_seconds = e.elapsed_seconds??(begin===undefined || begin>now() ? null : +((now()-begin)/1000).toFixed(3));
     }
-    report(event);
+    if (worker) worker.done({type:'error',...event});
+    else report(event);
     process.exitCode = 1;
 }).finally(()=>{
     if (storefront) for (const m of members) clearTimeout(m?.timer);
