@@ -1,0 +1,1520 @@
+{
+  "date": "2026-12-21",
+  "baseline": "1b1c93dddb21388b4fd9beee9969bc6fc8beb208",
+  "workload": "GG-021 / GG-028. SSH local forwarding over private network, both port listeners on loopback. One real login session and SSE per registered customer. Mock payments. One fresh isolated database per trial.",
+  "environment": {
+    "service": "4 vCPU, 8 GiB shared ECS. Ubuntu 22.04, Docker Compose, Java 21 single instance capacity profile, G1 Xms1g Xmx2g, 2 JIT threads, 10 database connections, 50ms catalog delay. MySQL 8.4.13 and Redis 7.4. Tiered 64/256 local entries.",
+    "load": "2 vCPU, 4 GiB shared ECS. Ubuntu 22.04, Node 24.24.0, 336 MiB max old space. Python 3.10.12. MySQL 8.4.13 client. 192 HTTP sockets and 384 in flight. No automatic retries. capacity.py --customers --streams --storefront --stagger candidate, with --rps equal to --users / 10.",
+    "thresholds": "6 base operations per customer per minute, extra reads accounted separately. For base requests and additional reads separately, per-minute and overall P95 <= 300ms and P99 <= 1000ms. All first reads by second 10. Zero missed requests, disconnections or reconciliation errors. 320 MiB free memory guard on each host."
+  },
+  "interpretation": [
+    "loadExit and fullDb* are process exit codes. Zero is success. receipts.passed includes the load verdict. Use reconciled and receipts_match for transaction checks.",
+    "The sql counters are reported by capacity.py. InnoDB deltas, per-host CPU busy percent and mean cores are sampled during the timed workload only. The service CPU sample interval is about 2s, the load interval about 1s. Windows are approximate. MainThread denotes Node on the load host. MainThread was not measured for trial 01.",
+    "Minimum available memory with setup and application probe maxima include setup. Measurements of poolPending are snapshots every 5s. No individual connection wait time is available. Network volumes use the primary interface including management traffic.",
+    "Observed trials sample an extra Node HTTP diagnostics channel and loop histogram every 500ms. Plain trials time the window using a change marker, accurate to approximately 1s. Sampled peaks include HTTP queueing and event loop scheduling delays.",
+    "Only aggregate data and allowlisted classifications are retained. errors also includes aggregate checks. Count missed slots using only failures keys ending in -dropped. The sample labels denote ordering within this experiment."
+  ],
+  "runs": [
+    {
+      "sample": "01",
+      "passed": true,
+      "withNodeObserver": true,
+      "setup": {
+        "accounts": 200,
+        "setup_seconds": 34.11
+      },
+      "stream": {
+        "ready": 200,
+        "pulse": 200,
+        "disconnected": 0,
+        "notifications": 60,
+        "mismatches": 0,
+        "minFree": 2777
+      },
+      "checks": {
+        "loadExit": 0,
+        "fullDbFromApp": 0,
+        "fullDbFromLoad": 0
+      },
+      "receipts": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          10,
+          10,
+          10,
+          190,
+          40
+        ],
+        "expected": [
+          10,
+          10,
+          10,
+          190,
+          40
+        ],
+        "actual": [
+          10,
+          10,
+          10,
+          190,
+          40
+        ],
+        "invalid_buyers": 0,
+        "invalid_carts": 0,
+        "reserve_rows": 10,
+        "receipt_rows": 10,
+        "receipts_match": true,
+        "reconciled": true,
+        "passed": true
+      },
+      "sql": {
+        "db_queries": 479,
+        "rows_examined": 915415,
+        "db_ms": 5342.07
+      },
+      "probe": {
+        "samples": 21,
+        "poolPending": 0,
+        "poolActive": 5,
+        "poolMax": 10,
+        "heapUsedBytes": 664264688,
+        "activeStreams": 200,
+        "overdueGroups": 0
+      },
+      "service": {
+        "seconds": 57.1,
+        "minAvailableMiB": 5388,
+        "minAvailableWithSetupMiB": 5388,
+        "cpuBusyPct": 13.04,
+        "stealPct": 0.0,
+        "cores": {
+          "java": 0.245,
+          "mysqld": 0.064,
+          "redis-server": 0.006,
+          "sshd": 0.033
+        },
+        "netMiB": [
+          1.26,
+          14.68
+        ],
+        "mysqlCountersDelta": {
+          "Innodb_row_lock_waits": 0,
+          "Innodb_row_lock_time": 0,
+          "Slow_queries": 0
+        },
+        "peakObservedRowLockQueue": 0,
+        "cpuBusyPctBy10s": [
+          13.8,
+          13.6,
+          15.0,
+          15.6,
+          12.0,
+          5.9
+        ],
+        "windowsGte95": 0,
+        "meanCoresInBusyWindows": {}
+      },
+      "load": {
+        "seconds": 59.5,
+        "minAvailableMiB": 2778,
+        "minAvailableWithSetupMiB": 2778,
+        "cpuBusyPct": 15.53,
+        "stealPct": 0.0,
+        "cores": {
+          "ssh": 0.105,
+          "sshd": 0.001
+        },
+        "netMiB": [
+          15.08,
+          1.31
+        ],
+        "cpuBusyPctBy10s": [
+          15.2,
+          17.6,
+          24.7,
+          15.2,
+          15.3,
+          6.8
+        ],
+        "windowsGte95": 0,
+        "meanCoresInBusyWindows": {}
+      },
+      "driverSamples": {
+        "all": {
+          "maxHttp": 37,
+          "q": 0,
+          "waitMsMax": 16.3,
+          "loopMaxMs": 85.39
+        },
+        "first10s": {
+          "maxHttp": 37,
+          "q": 0,
+          "waitMsMax": 16.3,
+          "loopMaxMs": 85.39
+        }
+      },
+      "durationSeconds": 60,
+      "baseRps": 20,
+      "loadResult": {
+        "planned": 1200,
+        "peak": 37,
+        "errors": 0,
+        "failures": {},
+        "overall": {
+          "count": 1200,
+          "p50": 5.75,
+          "p95": 29.5,
+          "p99": 49.21
+        },
+        "refresh": {
+          "count": 2200,
+          "p50": 7.91,
+          "p95": 77.09,
+          "p99": 148.15
+        },
+        "push": {
+          "count": 200,
+          "p50": 205.45,
+          "p95": 414.95,
+          "p99": 435.11
+        },
+        "refreshPeak1s": {
+          "all": 200,
+          "initial": 200,
+          "later": 200
+        },
+        "restockToRead": {
+          "count": 200,
+          "p50": 645.25,
+          "p95": 968.78,
+          "p99": 1009.43
+        },
+        "confirmed": 10,
+        "catalog": {
+          "events": 2200,
+          "covered": 2200,
+          "initial": 200,
+          "followup": 200,
+          "batches": 2200,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 55
+        },
+        "elapsed_seconds": 60.002,
+        "minutes": [
+          {
+            "minute": 1,
+            "base": {
+              "count": 1200,
+              "p50": 5.75,
+              "p95": 29.5,
+              "p99": 49.21
+            },
+            "refresh": {
+              "count": 2200,
+              "p50": 7.91,
+              "p95": 77.09,
+              "p99": 148.15
+            },
+            "batches": 2200,
+            "confirmed": 10,
+            "added": 40,
+            "notifications": 60,
+            "followup": 200,
+            "passed": true
+          }
+        ],
+        "passed": true,
+        "byOperation": {
+          "profile": {
+            "count": 390,
+            "p95": 11.53,
+            "p99": 74.53
+          },
+          "order": {
+            "count": 10,
+            "p95": 52,
+            "p99": 52
+          },
+          "add": {
+            "count": 40,
+            "p95": 49.77,
+            "p99": 51.73
+          },
+          "detail": {
+            "count": 354,
+            "p95": 15.1,
+            "p99": 45.9
+          },
+          "page": {
+            "count": 356,
+            "p95": 32.21,
+            "p99": 41.32
+          },
+          "pay": {
+            "count": 10,
+            "p95": 52.75,
+            "p99": 52.75
+          },
+          "cart": {
+            "count": 40,
+            "p95": 10.17,
+            "p99": 44.11
+          }
+        }
+      }
+    },
+    {
+      "sample": "02",
+      "passed": false,
+      "withNodeObserver": true,
+      "setup": {
+        "accounts": 1000,
+        "setup_seconds": 183.27
+      },
+      "stream": {
+        "ready": 1000,
+        "pulse": 1000,
+        "disconnected": 0,
+        "notifications": 900,
+        "mismatches": 0,
+        "minFree": 2657
+      },
+      "checks": {
+        "loadExit": 1,
+        "fullDbFromApp": 0,
+        "fullDbFromLoad": 0
+      },
+      "receipts": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          50,
+          150,
+          150,
+          850,
+          200
+        ],
+        "expected": [
+          50,
+          150,
+          150,
+          850,
+          200
+        ],
+        "actual": [
+          50,
+          150,
+          150,
+          850,
+          200
+        ],
+        "invalid_buyers": 0,
+        "invalid_carts": 0,
+        "reserve_rows": 150,
+        "receipt_rows": 150,
+        "receipts_match": true,
+        "reconciled": true,
+        "passed": false
+      },
+      "sql": {
+        "db_queries": 2036,
+        "rows_examined": 3510116,
+        "db_ms": 25626.66
+      },
+      "probe": {
+        "samples": 75,
+        "poolPending": 0,
+        "poolActive": 9,
+        "poolMax": 10,
+        "heapUsedBytes": 745598984,
+        "activeStreams": 1000,
+        "overdueGroups": 0
+      },
+      "service": {
+        "seconds": 178.7,
+        "minAvailableMiB": 5101,
+        "minAvailableWithSetupMiB": 5101,
+        "cpuBusyPct": 30.18,
+        "stealPct": 0.0,
+        "cores": {
+          "java": 0.413,
+          "mysqld": 0.105,
+          "redis-server": 0.007,
+          "sshd": 0.393
+        },
+        "netMiB": [
+          41.88,
+          721.32
+        ],
+        "mysqlCountersDelta": {
+          "Innodb_row_lock_waits": 59,
+          "Innodb_row_lock_time": 490,
+          "Slow_queries": 0
+        },
+        "peakObservedRowLockQueue": 0,
+        "cpuBusyPctBy10s": [
+          35.0,
+          49.8,
+          37.3,
+          36.7,
+          30.7,
+          19.1,
+          15.4,
+          30.5,
+          33.8,
+          29.6,
+          35.1,
+          18.4,
+          15.5,
+          30.1,
+          39.0,
+          31.3,
+          36.9,
+          14.6
+        ],
+        "windowsGte95": 0,
+        "meanCoresInBusyWindows": {}
+      },
+      "load": {
+        "seconds": 179.2,
+        "minAvailableMiB": 2654,
+        "minAvailableWithSetupMiB": 2654,
+        "cpuBusyPct": 85.29,
+        "stealPct": 0.0,
+        "cores": {
+          "MainThread": 0.729,
+          "ssh": 0.826,
+          "sshd": 0.0
+        },
+        "netMiB": [
+          749.89,
+          40.8
+        ],
+        "cpuBusyPctBy10s": [
+          63.5,
+          99.0,
+          99.1,
+          99.3,
+          98.9,
+          53.0,
+          53.0,
+          98.5,
+          99.3,
+          99.1,
+          98.8,
+          56.1,
+          53.2,
+          98.6,
+          99.0,
+          98.7,
+          99.1,
+          53.0
+        ],
+        "windowsGte95": 12,
+        "meanCoresInBusyWindows": {
+          "MainThread": 0.95,
+          "ssh": 0.86,
+          "sshd": 0.0
+        }
+      },
+      "driverSamples": {
+        "all": {
+          "maxHttp": 384,
+          "q": 192,
+          "waitMsMax": 416.7,
+          "loopMaxMs": 428.87
+        },
+        "first10s": {
+          "maxHttp": 384,
+          "q": 192,
+          "waitMsMax": 289.08,
+          "loopMaxMs": 214.3
+        }
+      },
+      "durationSeconds": 180,
+      "baseRps": 100,
+      "loadResult": {
+        "planned": 18000,
+        "peak": 384,
+        "errors": 11248,
+        "failures": {
+          "refresh-dropped": 11244,
+          "minute-1-target": 1,
+          "minute-2-target": 1,
+          "minute-3-target": 1
+        },
+        "overall": {
+          "count": 18000,
+          "p50": 137.85,
+          "p95": 408.59,
+          "p99": 583.09
+        },
+        "refresh": {
+          "count": 124477,
+          "p50": 253.29,
+          "p95": 496.41,
+          "p99": 678.63
+        },
+        "push": {
+          "count": 1000,
+          "p50": 235.39,
+          "p95": 486.11,
+          "p99": 490.74
+        },
+        "refreshPeak1s": {
+          "all": 1579,
+          "initial": 546,
+          "later": 1579
+        },
+        "restockToRead": {
+          "count": 591,
+          "p50": 1085.57,
+          "p95": 1499.03,
+          "p99": 1520.94
+        },
+        "confirmed": 150,
+        "catalog": {
+          "events": 151000,
+          "covered": 137879,
+          "initial": 591,
+          "followup": 3000,
+          "batches": 135721,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 3119
+        },
+        "elapsed_seconds": 180.004,
+        "minutes": [
+          {
+            "minute": 1,
+            "base": {
+              "count": 6000,
+              "p50": 192.13,
+              "p95": 464.41,
+              "p99": 642.4
+            },
+            "refresh": {
+              "count": 37928,
+              "p50": 319.46,
+              "p95": 563.88,
+              "p99": 788.39
+            },
+            "batches": 44358,
+            "confirmed": 50,
+            "added": 200,
+            "notifications": 300,
+            "followup": 1000,
+            "passed": false
+          },
+          {
+            "minute": 2,
+            "base": {
+              "count": 6000,
+              "p50": 172.24,
+              "p95": 418.72,
+              "p99": 603.2
+            },
+            "refresh": {
+              "count": 40846,
+              "p50": 283.43,
+              "p95": 483.96,
+              "p99": 675.54
+            },
+            "batches": 44455,
+            "confirmed": 50,
+            "added": 200,
+            "notifications": 300,
+            "followup": 1000,
+            "passed": false
+          },
+          {
+            "minute": 3,
+            "base": {
+              "count": 6000,
+              "p50": 88.7,
+              "p95": 296.53,
+              "p99": 372.5
+            },
+            "refresh": {
+              "count": 45703,
+              "p50": 180.33,
+              "p95": 380.33,
+              "p99": 509.78
+            },
+            "batches": 46908,
+            "confirmed": 50,
+            "added": 200,
+            "notifications": 300,
+            "followup": 1000,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "byOperation": {
+          "profile": {
+            "count": 5820,
+            "p95": 79.84,
+            "p99": 451.77
+          },
+          "order": {
+            "count": 150,
+            "p95": 479.82,
+            "p99": 673.7
+          },
+          "add": {
+            "count": 600,
+            "p95": 484.5,
+            "p99": 638
+          },
+          "page": {
+            "count": 5358,
+            "p95": 433.85,
+            "p99": 615.71
+          },
+          "detail": {
+            "count": 5322,
+            "p95": 431.2,
+            "p99": 616.98
+          },
+          "pay": {
+            "count": 150,
+            "p95": 389.43,
+            "p99": 560.52
+          },
+          "cart": {
+            "count": 600,
+            "p95": 416.71,
+            "p99": 538.17
+          }
+        }
+      }
+    },
+    {
+      "sample": "03",
+      "passed": false,
+      "withNodeObserver": false,
+      "setup": {
+        "accounts": 1000,
+        "setup_seconds": 178.07
+      },
+      "stream": {
+        "ready": 1000,
+        "pulse": 1000,
+        "disconnected": 0,
+        "notifications": 900,
+        "mismatches": 0,
+        "minFree": 2681
+      },
+      "checks": {
+        "loadExit": 1,
+        "fullDbFromApp": 0,
+        "fullDbFromLoad": 0
+      },
+      "receipts": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          50,
+          150,
+          150,
+          850,
+          200
+        ],
+        "expected": [
+          50,
+          150,
+          150,
+          850,
+          200
+        ],
+        "actual": [
+          50,
+          150,
+          150,
+          850,
+          200
+        ],
+        "invalid_buyers": 0,
+        "invalid_carts": 0,
+        "reserve_rows": 150,
+        "receipt_rows": 150,
+        "receipts_match": true,
+        "reconciled": true,
+        "passed": false
+      },
+      "sql": {
+        "db_queries": 2023,
+        "rows_examined": 3457324,
+        "db_ms": 25633.77
+      },
+      "probe": {
+        "samples": 74,
+        "poolPending": 0,
+        "poolActive": 6,
+        "poolMax": 10,
+        "heapUsedBytes": 721662048,
+        "activeStreams": 1000,
+        "overdueGroups": 0
+      },
+      "service": {
+        "seconds": 178.7,
+        "minAvailableMiB": 5097,
+        "minAvailableWithSetupMiB": 5097,
+        "cpuBusyPct": 30.12,
+        "stealPct": 0.0,
+        "cores": {
+          "java": 0.416,
+          "mysqld": 0.101,
+          "redis-server": 0.007,
+          "sshd": 0.387
+        },
+        "netMiB": [
+          43.08,
+          744.99
+        ],
+        "mysqlCountersDelta": {
+          "Innodb_row_lock_waits": 60,
+          "Innodb_row_lock_time": 469,
+          "Slow_queries": 0
+        },
+        "peakObservedRowLockQueue": 1,
+        "cpuBusyPctBy10s": [
+          34.7,
+          54.9,
+          36.6,
+          35.5,
+          32.5,
+          17.7,
+          14.7,
+          29.7,
+          36.6,
+          31.4,
+          35.1,
+          16.0,
+          14.8,
+          33.7,
+          34.4,
+          31.6,
+          35.4,
+          15.5
+        ],
+        "windowsGte95": 0,
+        "meanCoresInBusyWindows": {}
+      },
+      "load": {
+        "seconds": 179.5,
+        "minAvailableMiB": 2682,
+        "minAvailableWithSetupMiB": 2682,
+        "cpuBusyPct": 84.96,
+        "stealPct": 0.0,
+        "cores": {
+          "MainThread": 0.714,
+          "ssh": 0.816,
+          "sshd": 0.0
+        },
+        "netMiB": [
+          774.76,
+          41.95
+        ],
+        "cpuBusyPctBy10s": [
+          69.3,
+          97.5,
+          99.1,
+          99.1,
+          99.0,
+          53.6,
+          53.0,
+          98.6,
+          99.2,
+          99.3,
+          98.7,
+          55.9,
+          52.9,
+          99.0,
+          99.1,
+          98.9,
+          97.2,
+          53.8
+        ],
+        "windowsGte95": 12,
+        "meanCoresInBusyWindows": {
+          "MainThread": 0.94,
+          "ssh": 0.85,
+          "sshd": 0.0
+        }
+      },
+      "driverSamples": {},
+      "durationSeconds": 180,
+      "baseRps": 100,
+      "loadResult": {
+        "planned": 18000,
+        "peak": 384,
+        "errors": 9755,
+        "failures": {
+          "refresh-dropped": 9746,
+          "detail-dropped": 3,
+          "page-dropped": 2,
+          "minute-1-target": 1,
+          "minute-2-target": 1,
+          "minute-3-target": 1
+        },
+        "overall": {
+          "count": 17995,
+          "p50": 106.74,
+          "p95": 391.02,
+          "p99": 501.62
+        },
+        "refresh": {
+          "count": 128908,
+          "p50": 219.27,
+          "p95": 472.71,
+          "p99": 587.14
+        },
+        "push": {
+          "count": 1000,
+          "p50": 261.26,
+          "p95": 467.39,
+          "p99": 469.11
+        },
+        "refreshPeak1s": {
+          "all": 1695,
+          "initial": 529,
+          "later": 1695
+        },
+        "restockToRead": {
+          "count": 545,
+          "p50": 1085.65,
+          "p95": 1469.54,
+          "p99": 1490.79
+        },
+        "confirmed": 150,
+        "catalog": {
+          "events": 151000,
+          "covered": 139569,
+          "initial": 545,
+          "followup": 3000,
+          "batches": 138654,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 3191
+        },
+        "elapsed_seconds": 180.005,
+        "minutes": [
+          {
+            "minute": 1,
+            "base": {
+              "count": 5995,
+              "p50": 207.97,
+              "p95": 466.59,
+              "p99": 572.27
+            },
+            "refresh": {
+              "count": 38618,
+              "p50": 331.93,
+              "p95": 548.91,
+              "p99": 646.48
+            },
+            "batches": 44763,
+            "confirmed": 50,
+            "added": 200,
+            "notifications": 300,
+            "followup": 1000,
+            "passed": false
+          },
+          {
+            "minute": 2,
+            "base": {
+              "count": 6000,
+              "p50": 70.43,
+              "p95": 302.99,
+              "p99": 390.68
+            },
+            "refresh": {
+              "count": 45678,
+              "p50": 163.11,
+              "p95": 405.66,
+              "p99": 498.5
+            },
+            "batches": 47304,
+            "confirmed": 50,
+            "added": 200,
+            "notifications": 300,
+            "followup": 1000,
+            "passed": false
+          },
+          {
+            "minute": 3,
+            "base": {
+              "count": 6000,
+              "p50": 93.81,
+              "p95": 324.05,
+              "p99": 393.72
+            },
+            "refresh": {
+              "count": 44612,
+              "p50": 198.73,
+              "p95": 396.39,
+              "p99": 521.88
+            },
+            "batches": 46587,
+            "confirmed": 50,
+            "added": 200,
+            "notifications": 300,
+            "followup": 1000,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "byOperation": {
+          "profile": {
+            "count": 5820,
+            "p95": 36.77,
+            "p99": 427.5
+          },
+          "order": {
+            "count": 150,
+            "p95": 482.37,
+            "p99": 555.59
+          },
+          "add": {
+            "count": 600,
+            "p95": 472.36,
+            "p99": 627.75
+          },
+          "page": {
+            "count": 5356,
+            "p95": 410.8,
+            "p99": 505.04
+          },
+          "detail": {
+            "count": 5319,
+            "p95": 410.58,
+            "p99": 508.32
+          },
+          "pay": {
+            "count": 150,
+            "p95": 371.8,
+            "p99": 496.17
+          },
+          "cart": {
+            "count": 600,
+            "p95": 355.1,
+            "p99": 507.42
+          }
+        }
+      }
+    },
+    {
+      "sample": "04",
+      "passed": false,
+      "withNodeObserver": false,
+      "setup": {
+        "accounts": 600,
+        "setup_seconds": 104.06
+      },
+      "stream": {
+        "ready": 600,
+        "pulse": 600,
+        "disconnected": 0,
+        "notifications": 540,
+        "mismatches": 0,
+        "minFree": 2686
+      },
+      "checks": {
+        "loadExit": 1,
+        "fullDbFromApp": 0,
+        "fullDbFromLoad": 0
+      },
+      "receipts": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          30,
+          90,
+          90,
+          510,
+          120
+        ],
+        "expected": [
+          30,
+          90,
+          90,
+          510,
+          120
+        ],
+        "actual": [
+          30,
+          90,
+          90,
+          510,
+          120
+        ],
+        "invalid_buyers": 0,
+        "invalid_carts": 0,
+        "reserve_rows": 90,
+        "receipt_rows": 90,
+        "receipts_match": true,
+        "reconciled": true,
+        "passed": false
+      },
+      "sql": {
+        "db_queries": 1771,
+        "rows_examined": 3424555,
+        "db_ms": 26261.41
+      },
+      "probe": {
+        "samples": 59,
+        "poolPending": 0,
+        "poolActive": 5,
+        "poolMax": 10,
+        "heapUsedBytes": 706157032,
+        "activeStreams": 600,
+        "overdueGroups": 0
+      },
+      "service": {
+        "seconds": 178.3,
+        "minAvailableMiB": 5160,
+        "minAvailableWithSetupMiB": 5160,
+        "cpuBusyPct": 20.89,
+        "stealPct": 0.0,
+        "cores": {
+          "java": 0.292,
+          "mysqld": 0.092,
+          "redis-server": 0.007,
+          "sshd": 0.226
+        },
+        "netMiB": [
+          19.84,
+          321.58
+        ],
+        "mysqlCountersDelta": {
+          "Innodb_row_lock_waits": 3,
+          "Innodb_row_lock_time": 33,
+          "Slow_queries": 0
+        },
+        "peakObservedRowLockQueue": 0,
+        "cpuBusyPctBy10s": [
+          26.5,
+          42.8,
+          26.5,
+          31.4,
+          20.3,
+          11.4,
+          11.7,
+          21.4,
+          22.5,
+          19.1,
+          22.2,
+          11.5,
+          9.6,
+          22.9,
+          23.3,
+          19.3,
+          20.4,
+          9.5
+        ],
+        "windowsGte95": 0,
+        "meanCoresInBusyWindows": {}
+      },
+      "load": {
+        "seconds": 179.0,
+        "minAvailableMiB": 2687,
+        "minAvailableWithSetupMiB": 2687,
+        "cpuBusyPct": 53.5,
+        "stealPct": 0.0,
+        "cores": {
+          "MainThread": 0.396,
+          "ssh": 0.563,
+          "sshd": 0.0
+        },
+        "netMiB": [
+          333.29,
+          19.65
+        ],
+        "cpuBusyPctBy10s": [
+          41.5,
+          72.0,
+          72.8,
+          68.8,
+          63.3,
+          22.4,
+          21.7,
+          66.7,
+          67.5,
+          69.0,
+          61.5,
+          22.5,
+          21.5,
+          67.5,
+          67.3,
+          67.3,
+          65.6,
+          22.2
+        ],
+        "windowsGte95": 0,
+        "meanCoresInBusyWindows": {}
+      },
+      "driverSamples": {},
+      "durationSeconds": 180,
+      "baseRps": 60,
+      "loadResult": {
+        "planned": 10800,
+        "peak": 384,
+        "errors": 35,
+        "failures": {
+          "refresh-dropped": 33,
+          "minute-1-target": 1
+        },
+        "overall": {
+          "count": 10800,
+          "p50": 10.08,
+          "p95": 38.32,
+          "p99": 164.39
+        },
+        "refresh": {
+          "count": 54567,
+          "p50": 20.97,
+          "p95": 72.55,
+          "p99": 346.21
+        },
+        "push": {
+          "count": 600,
+          "p50": 253.54,
+          "p95": 484.28,
+          "p99": 486.27
+        },
+        "refreshPeak1s": {
+          "all": 699,
+          "initial": 533,
+          "later": 699
+        },
+        "restockToRead": {
+          "count": 567,
+          "p50": 1122.84,
+          "p95": 1407.64,
+          "p99": 1430.42
+        },
+        "confirmed": 90,
+        "catalog": {
+          "events": 54600,
+          "covered": 54567,
+          "initial": 567,
+          "followup": 1800,
+          "batches": 54600,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 1364
+        },
+        "elapsed_seconds": 180.007,
+        "minutes": [
+          {
+            "minute": 1,
+            "base": {
+              "count": 3600,
+              "p50": 10.85,
+              "p95": 60.21,
+              "p99": 351.14
+            },
+            "refresh": {
+              "count": 18567,
+              "p50": 24.91,
+              "p95": 155.69,
+              "p99": 579.44
+            },
+            "batches": 18600,
+            "confirmed": 30,
+            "added": 120,
+            "notifications": 180,
+            "followup": 600,
+            "passed": false
+          },
+          {
+            "minute": 2,
+            "base": {
+              "count": 3600,
+              "p50": 10.3,
+              "p95": 33.12,
+              "p99": 75.5
+            },
+            "refresh": {
+              "count": 18000,
+              "p50": 20.53,
+              "p95": 45.13,
+              "p99": 161.6
+            },
+            "batches": 18000,
+            "confirmed": 30,
+            "added": 120,
+            "notifications": 180,
+            "followup": 600,
+            "passed": true
+          },
+          {
+            "minute": 3,
+            "base": {
+              "count": 3600,
+              "p50": 9.26,
+              "p95": 28.12,
+              "p99": 48.27
+            },
+            "refresh": {
+              "count": 18000,
+              "p50": 18.69,
+              "p95": 37.98,
+              "p99": 90.65
+            },
+            "batches": 18000,
+            "confirmed": 30,
+            "added": 120,
+            "notifications": 180,
+            "followup": 600,
+            "passed": true
+          }
+        ],
+        "passed": false,
+        "byOperation": {
+          "profile": {
+            "count": 3495,
+            "p95": 22.88,
+            "p99": 360.72
+          },
+          "order": {
+            "count": 90,
+            "p95": 39.82,
+            "p99": 74.01
+          },
+          "add": {
+            "count": 360,
+            "p95": 23.15,
+            "p99": 27.22
+          },
+          "detail": {
+            "count": 3192,
+            "p95": 42.92,
+            "p99": 149.98
+          },
+          "page": {
+            "count": 3213,
+            "p95": 43.9,
+            "p99": 122.49
+          },
+          "pay": {
+            "count": 90,
+            "p95": 38.5,
+            "p99": 74.52
+          },
+          "cart": {
+            "count": 360,
+            "p95": 22.66,
+            "p99": 51.27
+          }
+        }
+      }
+    },
+    {
+      "sample": "05",
+      "passed": true,
+      "withNodeObserver": false,
+      "setup": {
+        "accounts": 400,
+        "setup_seconds": 69.47
+      },
+      "stream": {
+        "ready": 400,
+        "pulse": 400,
+        "disconnected": 0,
+        "notifications": 360,
+        "mismatches": 0,
+        "minFree": 2725
+      },
+      "checks": {
+        "loadExit": 0,
+        "fullDbFromApp": 0,
+        "fullDbFromLoad": 0
+      },
+      "receipts": {
+        "phase": "reconciliation",
+        "buyers_payments_reserves_stock_carts": [
+          20,
+          60,
+          60,
+          340,
+          80
+        ],
+        "expected": [
+          20,
+          60,
+          60,
+          340,
+          80
+        ],
+        "actual": [
+          20,
+          60,
+          60,
+          340,
+          80
+        ],
+        "invalid_buyers": 0,
+        "invalid_carts": 0,
+        "reserve_rows": 60,
+        "receipt_rows": 60,
+        "receipts_match": true,
+        "reconciled": true,
+        "passed": true
+      },
+      "sql": {
+        "db_queries": 1627,
+        "rows_examined": 3329687,
+        "db_ms": 37706.06
+      },
+      "probe": {
+        "samples": 52,
+        "poolPending": 0,
+        "poolActive": 10,
+        "poolMax": 10,
+        "heapUsedBytes": 654754960,
+        "activeStreams": 400,
+        "overdueGroups": 0
+      },
+      "service": {
+        "seconds": 177.7,
+        "minAvailableMiB": 5281,
+        "minAvailableWithSetupMiB": 5281,
+        "cpuBusyPct": 15.67,
+        "stealPct": 0.0,
+        "cores": {
+          "java": 0.219,
+          "mysqld": 0.089,
+          "redis-server": 0.007,
+          "sshd": 0.127
+        },
+        "netMiB": [
+          10.29,
+          148.97
+        ],
+        "mysqlCountersDelta": {
+          "Innodb_row_lock_waits": 1,
+          "Innodb_row_lock_time": 8,
+          "Slow_queries": 0
+        },
+        "peakObservedRowLockQueue": 0,
+        "cpuBusyPctBy10s": [
+          22.4,
+          30.5,
+          19.9,
+          23.1,
+          13.5,
+          8.1,
+          7.4,
+          18.9,
+          18.0,
+          13.1,
+          17.3,
+          10.1,
+          7.7,
+          12.8,
+          17.2,
+          11.9,
+          17.2,
+          7.3
+        ],
+        "windowsGte95": 0,
+        "meanCoresInBusyWindows": {}
+      },
+      "load": {
+        "seconds": 178.3,
+        "minAvailableMiB": 2726,
+        "minAvailableWithSetupMiB": 2726,
+        "cpuBusyPct": 31.62,
+        "stealPct": 0.0,
+        "cores": {
+          "MainThread": 0.242,
+          "ssh": 0.339
+        },
+        "netMiB": [
+          153.85,
+          10.29
+        ],
+        "cpuBusyPctBy10s": [
+          24.3,
+          41.1,
+          42.1,
+          38.0,
+          37.8,
+          13.2,
+          11.9,
+          41.2,
+          41.9,
+          39.6,
+          35.8,
+          11.6,
+          12.1,
+          37.6,
+          41.3,
+          42.4,
+          39.2,
+          15.0
+        ],
+        "windowsGte95": 0,
+        "meanCoresInBusyWindows": {}
+      },
+      "driverSamples": {},
+      "durationSeconds": 180,
+      "baseRps": 40,
+      "loadResult": {
+        "planned": 7200,
+        "peak": 251,
+        "errors": 0,
+        "failures": {},
+        "overall": {
+          "count": 7200,
+          "p50": 7.09,
+          "p95": 29.57,
+          "p99": 114.75
+        },
+        "refresh": {
+          "count": 24400,
+          "p50": 10.38,
+          "p95": 73.16,
+          "p99": 388.13
+        },
+        "push": {
+          "count": 400,
+          "p50": 245.37,
+          "p95": 417.45,
+          "p99": 417.77
+        },
+        "refreshPeak1s": {
+          "all": 400,
+          "initial": 399,
+          "later": 400
+        },
+        "restockToRead": {
+          "count": 400,
+          "p50": 1070.11,
+          "p95": 1254.22,
+          "p99": 1270.77
+        },
+        "confirmed": 60,
+        "catalog": {
+          "events": 24400,
+          "covered": 24400,
+          "initial": 400,
+          "followup": 1200,
+          "batches": 24400,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 610
+        },
+        "elapsed_seconds": 180.028,
+        "minutes": [
+          {
+            "minute": 1,
+            "base": {
+              "count": 2400,
+              "p50": 7.83,
+              "p95": 30.09,
+              "p99": 265.86
+            },
+            "refresh": {
+              "count": 8400,
+              "p50": 13.56,
+              "p95": 209.94,
+              "p99": 507.28
+            },
+            "batches": 8400,
+            "confirmed": 20,
+            "added": 80,
+            "notifications": 120,
+            "followup": 400,
+            "passed": true
+          },
+          {
+            "minute": 2,
+            "base": {
+              "count": 2400,
+              "p50": 6.76,
+              "p95": 29.34,
+              "p99": 76.94
+            },
+            "refresh": {
+              "count": 8000,
+              "p50": 9.26,
+              "p95": 28.27,
+              "p99": 224.63
+            },
+            "batches": 8000,
+            "confirmed": 20,
+            "added": 80,
+            "notifications": 120,
+            "followup": 400,
+            "passed": true
+          },
+          {
+            "minute": 3,
+            "base": {
+              "count": 2400,
+              "p50": 6.86,
+              "p95": 29.44,
+              "p99": 43.29
+            },
+            "refresh": {
+              "count": 8000,
+              "p50": 9.45,
+              "p95": 31.87,
+              "p99": 201.77
+            },
+            "batches": 8000,
+            "confirmed": 20,
+            "added": 80,
+            "notifications": 120,
+            "followup": 400,
+            "passed": true
+          }
+        ],
+        "passed": true,
+        "byOperation": {
+          "profile": {
+            "count": 2325,
+            "p95": 29.92,
+            "p99": 274.03
+          },
+          "add": {
+            "count": 240,
+            "p95": 29.8,
+            "p99": 31.35
+          },
+          "order": {
+            "count": 60,
+            "p95": 30.45,
+            "p99": 56.19
+          },
+          "detail": {
+            "count": 2130,
+            "p95": 28.85,
+            "p99": 64.06
+          },
+          "page": {
+            "count": 2145,
+            "p95": 21.55,
+            "p99": 119.72
+          },
+          "pay": {
+            "count": 60,
+            "p95": 29.36,
+            "p99": 29.81
+          },
+          "cart": {
+            "count": 240,
+            "p95": 29.48,
+            "p99": 30.12
+          }
+        }
+      }
+    }
+  ]
+}
