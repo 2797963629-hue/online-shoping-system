@@ -3,7 +3,7 @@
   "round": 19,
   "observationDate": "2026-12-21",
   "version": "95e01bc72090e5953f16a60a32931b0813827f4f",
-  "stage": "inventory-only",
+  "stage": "initial-inventory",
   "hosts": {
     "service": {
       "vcpu": 4,
@@ -41,5 +41,6 @@
     "loadStarted": false
   },
   "measuredRuns": [],
-  "verdict": "not-tested"
+  "verdict": "not-tested",
+  "snapshotOnly": true
 }
