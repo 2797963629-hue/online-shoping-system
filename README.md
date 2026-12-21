@@ -18,7 +18,11 @@
 
 **第十三轮交易结果**　[10,000 个账号争抢 1,000 件商品](docs/development/capacity-13.json)，客户端峰值 9,877 个请求在途。1,000 笔成交并完成模拟付款，9,000 次售罄，库存和金额对账一致。下单 P99 从 9.04 秒降到 8.33 秒，含售罄响应，未计登录、预连接和付款。每档每版只跑一次。
 
-**万人持续使用仍未通过验收**　[Windows 同机测试](docs/development/capacity-13-storefront.json)约 612 秒触发内存保护。[Linux 同机复测](https://github.com/2797963629-hue/online-shoping-system/actions/runs/50602867668)持续 15 分钟，10,000 条 SSE 连接无断开，7,500 笔模拟付款均确认。压测端漏发 143 次基础操作和 1,604 次额外回查。此前的单机短测曾通过，异机、长时间及多节点容量仍待验证。
+**第 18 轮 · 万人持续混合负载通过同机验收**　[成果与历史对照](docs/development/万人容量验收报告.md) · [交互图表（下载后打开）](docs/development/capacity-18.html) · [逐分钟数据](docs/development/capacity-18.json) · [GitHub 三档实测](https://github.com/2797963629-hue/online-shoping-system/actions/runs/50764345673)
+
+GitHub Actions 上，[ff4eee1](https://github.com/2797963629-hue/online-shoping-system/commit/ff4eee16a30175d263a6956aeda53ac1e5f33311) 用独立 Linux 环境分别完成 3、15、30 分钟。最长一场保持 10,000 个登录会话和 10,000 条 SSE 连接，完成 1,800,000 次基础操作、4,036,712 次额外商品回查，含 15,000 笔模拟付款、60,000 次加购。基础 P95 / P99 为 3.89 / 8.73 ms。零漏发与断连，逐单及全库核验通过。
+
+每人每分钟 6 次基础操作。注册、20,000 次预读与建连在正式计时前完成，施压端和服务同机。实际成交账户为固定的 500 人。未验收万人同秒成交、真实公网、跨机或多节点容量。此前 [Windows 内存保护](docs/development/capacity-13-storefront.json) 和 [Linux 漏发](https://github.com/2797963629-hue/online-shoping-system/actions/runs/50602867668) 等历史失败见报告。
 
 **第九轮单机结果**　[三分钟对照和十五分钟中止记录](docs/development/capacity-9.json)包含不同运行结果。新版缩小本地缓存搭配 Redis，在 10,000 个独立登录会话与 SSE 连接下完成 180,000 次基础操作、342,502 次额外回查及 1,500 笔模拟付款。基础请求 P95 为 15.26 ms。补货至首次回查完成的 P99 为 4.37 秒。15 分钟扩展在约第 148 秒触发整机可用内存保护，尚不能承诺万人持续运行。缓存对照、适用条件和剩余问题见[开发纪要](docs/development/开发纪要.md)。
 

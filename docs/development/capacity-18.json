@@ -1,0 +1,2265 @@
+{
+  "run": 50764345673,
+  "commit": "ff4eee16a30175d263a6956aeda53ac1e5f33311",
+  "jobs": [
+    {
+      "name": "capacity (900)",
+      "id": 156651243331,
+      "html_url": "https://github.com/2797963629-hue/online-shoping-system/actions/runs/50764345673/job/156651243331",
+      "started_at": "2026-12-21T08:54:01Z",
+      "completed_at": "2026-12-21T09:17:09Z",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v5",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-python@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Isolate MySQL and configure a private client",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build and start only the throwaway services",
+          "conclusion": "success"
+        },
+        {
+          "name": "Exercise authenticated storefront with real streams",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify the measured minutes",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check isolated resource samples",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reconcile the entire disposable database",
+          "conclusion": "success"
+        },
+        {
+          "name": "Remove disposable services",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-python@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v5",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ],
+      "evidence": {
+        "users": 10000,
+        "seconds": 900,
+        "limit": 4096,
+        "checks": {
+          "format": true,
+          "fixture": true,
+          "sql": true,
+          "registration": true,
+          "sse": true,
+          "catalog": true,
+          "driver": true,
+          "operations": true,
+          "overall": true,
+          "refresh": true,
+          "refreshStarts": true,
+          "refreshPeak1s": true,
+          "minutes": true,
+          "reconciliation": true
+        },
+        "issues": [],
+        "database_verification": "external_required",
+        "fixture": {
+          "visible": 1000,
+          "inserted": 1003,
+          "image_storage_bytes": 14353333,
+          "cleaned": 1003
+        },
+        "sql": {
+          "db_queries": 33319,
+          "rows_examined": 7804239,
+          "db_ms": 74070.47
+        },
+        "setup": {
+          "accounts": 10000,
+          "setup_seconds": 371.58,
+          "warmProfiles": 10000,
+          "warmPages": 10000,
+          "warmSeconds": 3.21
+        },
+        "start": {
+          "ready": 10000,
+          "disconnected": 0,
+          "minFree": 12275
+        },
+        "stream": {
+          "ready": 10000,
+          "disconnected": 0,
+          "minFree": 11876,
+          "pulse": 10000,
+          "mismatches": 0,
+          "notifications": 45000
+        },
+        "minFree": 11876,
+        "change_at_ms": 2000.73,
+        "accounts": 10000,
+        "planned": 900000,
+        "peak": 322,
+        "errors": 0,
+        "confirmed": 7500,
+        "elapsed_seconds": 900.007,
+        "driver_passed": true,
+        "stagger": "candidate",
+        "driver_config": {
+          "workers": 2,
+          "sockets": 384,
+          "limit": 4096
+        },
+        "failures": {},
+        "operations": {
+          "profile": {
+            "count": 290625,
+            "p50": 0.97,
+            "p95": 1.88,
+            "p99": 5.15
+          },
+          "page": {
+            "count": 268125,
+            "p50": 0.94,
+            "p95": 3.14,
+            "p99": 9.25
+          },
+          "detail": {
+            "count": 266250,
+            "p50": 0.93,
+            "p95": 3.14,
+            "p99": 8.48
+          },
+          "add": {
+            "count": 30000,
+            "p50": 3.09,
+            "p95": 8.53,
+            "p99": 16.19
+          },
+          "cart": {
+            "count": 30000,
+            "p50": 1.68,
+            "p95": 4.49,
+            "p99": 8.93
+          },
+          "order": {
+            "count": 7500,
+            "p50": 8.61,
+            "p95": 16.42,
+            "p99": 28.81
+          },
+          "pay": {
+            "count": 7500,
+            "p50": 4.85,
+            "p95": 9.3,
+            "p99": 15.91
+          }
+        },
+        "overall": {
+          "count": 900000,
+          "p50": 1.01,
+          "p95": 4.04,
+          "p99": 9.77
+        },
+        "catalog": {
+          "events": 2022956,
+          "covered": 2022956,
+          "initial": 10000,
+          "followup": 150000,
+          "batches": 2022956,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 48347
+        },
+        "refresh": {
+          "count": 2022956,
+          "p50": 0.49,
+          "p95": 2.59,
+          "p99": 6.64
+        },
+        "push": {
+          "count": 10000,
+          "p50": 1651.37,
+          "p95": 3063.64,
+          "p99": 3213.98
+        },
+        "pushToStart": {
+          "count": 10000,
+          "p50": 362.78,
+          "p95": 575.59,
+          "p99": 594.48
+        },
+        "startToRead": {
+          "count": 10000,
+          "p50": 0.44,
+          "p95": 3.28,
+          "p99": 7.07
+        },
+        "restockToRead": {
+          "count": 10000,
+          "p50": 1996.03,
+          "p95": 3446.25,
+          "p99": 3654.9
+        },
+        "initialRefresh": {
+          "count": 10000,
+          "p50": 0.63,
+          "p95": 4.04,
+          "p99": 8.55
+        },
+        "laterRefresh": {
+          "count": 2012956,
+          "p50": 0.49,
+          "p95": 2.59,
+          "p99": 6.62
+        },
+        "restockToStock": {
+          "count": 239,
+          "p50": 1971.75,
+          "p95": 3569.2,
+          "p99": 3738.06
+        },
+        "refreshStarts": {
+          "all": 2022956,
+          "initial": 10000,
+          "later": 2012956
+        },
+        "refreshPeak1s": {
+          "all": 3198,
+          "initial": 3159,
+          "later": 3198
+        },
+        "minutes": [
+          {
+            "minute": 1,
+            "batches": 144072,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.07,
+              "p95": 5.32,
+              "p99": 10.79
+            },
+            "refresh": {
+              "count": 144072,
+              "p50": 0.53,
+              "p95": 2.89,
+              "p99": 7.29
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 2,
+            "batches": 134215,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 3.86,
+              "p99": 9.03
+            },
+            "refresh": {
+              "count": 134215,
+              "p50": 0.5,
+              "p95": 2.62,
+              "p99": 6.75
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 3,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 3.81,
+              "p99": 8.81
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.48,
+              "p95": 2.47,
+              "p99": 5.98
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 4,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1,
+              "p95": 3.88,
+              "p99": 9
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.49,
+              "p95": 2.47,
+              "p99": 6.06
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 5,
+            "batches": 134213,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1,
+              "p95": 3.78,
+              "p99": 9.01
+            },
+            "refresh": {
+              "count": 134213,
+              "p50": 0.48,
+              "p95": 2.4,
+              "p99": 5.83
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 6,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 4.29,
+              "p99": 13.48
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.5,
+              "p95": 2.75,
+              "p99": 8.76
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 7,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 4.02,
+              "p99": 10.23
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.49,
+              "p95": 2.63,
+              "p99": 6.8
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 8,
+            "batches": 134213,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 3.88,
+              "p99": 8.98
+            },
+            "refresh": {
+              "count": 134213,
+              "p50": 0.49,
+              "p95": 2.59,
+              "p99": 6.15
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 9,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 3.82,
+              "p99": 8.78
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.49,
+              "p95": 2.46,
+              "p99": 5.73
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 10,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1,
+              "p95": 3.91,
+              "p99": 10.08
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.49,
+              "p95": 2.56,
+              "p99": 6.6
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 11,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 3.92,
+              "p99": 9.92
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.49,
+              "p95": 2.51,
+              "p99": 6
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 12,
+            "batches": 134213,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 4.12,
+              "p99": 10.62
+            },
+            "refresh": {
+              "count": 134213,
+              "p50": 0.49,
+              "p95": 2.65,
+              "p99": 7.44
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 13,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 3.98,
+              "p99": 9.09
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.5,
+              "p95": 2.64,
+              "p99": 6.32
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 14,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.01,
+              "p95": 3.86,
+              "p99": 9.05
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.49,
+              "p95": 2.47,
+              "p99": 5.75
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 15,
+            "batches": 134058,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.02,
+              "p95": 4.37,
+              "p99": 13.87
+            },
+            "refresh": {
+              "count": 134058,
+              "p50": 0.5,
+              "p95": 2.77,
+              "p99": 9.3
+            },
+            "evidence_passed": true
+          }
+        ],
+        "reconciliation": {
+          "invalid_buyers": 0,
+          "invalid_carts": 0,
+          "reserve_rows": 7500,
+          "receipt_rows": 7500,
+          "passed": true,
+          "receipts_match": true,
+          "reconciled": true,
+          "expected": [
+            500,
+            7500,
+            7500,
+            2500,
+            2000
+          ],
+          "actual": [
+            500,
+            7500,
+            7500,
+            2500,
+            2000
+          ],
+          "buyers_payments_reserves_stock_carts": [
+            500,
+            7500,
+            7500,
+            2500,
+            2000
+          ]
+        },
+        "passed": true
+      },
+      "monitor": {
+        "ok": true,
+        "samples": 439,
+        "failedSamples": 0,
+        "durationMs": 1292364,
+        "readyAtMs": 393018,
+        "burstSamples": 10,
+        "fullStreams": {
+          "samples": 308,
+          "spanMs": 899329,
+          "avgCpuBusyPct": 37.27,
+          "poolAcquisitions": 547933,
+          "avgPoolAcquireNanos": 15007.19,
+          "rowLockWaits": 1541,
+          "rowLockTimeMs": 5511,
+          "peakPoolPending": 0,
+          "peakPoolActive": 4
+        },
+        "burstStreams": {
+          "samples": 10,
+          "spanMs": 9001,
+          "avgCpuBusyPct": 36.63,
+          "poolAcquisitions": 8892,
+          "avgPoolAcquireNanos": 281.36,
+          "rowLockWaits": 11,
+          "rowLockTimeMs": 287,
+          "peakPoolPending": 0,
+          "peakPoolActive": 2
+        },
+        "peaks": {
+          "poolPending": 0,
+          "poolActive": 5,
+          "poolMax": 20,
+          "heapUsedBytes": 1236107136,
+          "heapMaxBytes": 2147483648,
+          "activeStreams": 10000,
+          "requests60s": 204022,
+          "errors60s": 0,
+          "slowRequests60s": 3,
+          "slowSql60s": 4,
+          "overdueGroups": 0,
+          "poolAcquireMaxNanos": 75566950
+        },
+        "burstPeaks": {
+          "poolPending": 0,
+          "poolActive": 2,
+          "poolMax": 20,
+          "heapUsedBytes": 949770720,
+          "heapMaxBytes": 2147483648,
+          "activeStreams": 10000,
+          "requests60s": 40938,
+          "errors60s": 0,
+          "slowRequests60s": 1,
+          "slowSql60s": 4,
+          "overdueGroups": 0,
+          "poolAcquireMaxNanos": 6416770
+        },
+        "poolDelta": {
+          "poolAcquisitions": 592816,
+          "poolAcquireNanos": 8313327751,
+          "poolTimeouts": 0
+        },
+        "mysqlDelta": {
+          "Innodb_row_lock_waits": 1541,
+          "Innodb_row_lock_time": 5511,
+          "Slow_queries": 0
+        },
+        "linux": {
+          "minAvailableMiB": 11890,
+          "peakCpuBusyPct": 99.5
+        }
+      },
+      "runner": {
+        "cpu": "AMD EPYC 9V45 96-Core Processor",
+        "cores": 4,
+        "memoryMiB": 15983,
+        "gcPauses": 941,
+        "gcMaxMs": 59.523,
+        "gcP99Ms": 16.303
+      },
+      "summary": [
+        {
+          "seconds": 900,
+          "ready": 10000,
+          "paid": 7500,
+          "minFree": 11876,
+          "peak": 3198,
+          "overall": {
+            "count": 900000,
+            "p95": 4.04,
+            "p99": 9.77
+          },
+          "refresh": {
+            "count": 2022956,
+            "p95": 2.59,
+            "p99": 6.64
+          },
+          "push": {
+            "count": 10000,
+            "p95": 3063.64,
+            "p99": 3213.98
+          },
+          "restockToRead": {
+            "count": 10000,
+            "p95": 3446.25,
+            "p99": 3654.9
+          }
+        }
+      ]
+    },
+    {
+      "name": "capacity (180)",
+      "id": 156651243486,
+      "html_url": "https://github.com/2797963629-hue/online-shoping-system/actions/runs/50764345673/job/156651243486",
+      "started_at": "2026-12-21T08:54:02Z",
+      "completed_at": "2026-12-21T09:07:01Z",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v5",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-python@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Isolate MySQL and configure a private client",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build and start only the throwaway services",
+          "conclusion": "success"
+        },
+        {
+          "name": "Exercise authenticated storefront with real streams",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify the measured minutes",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check isolated resource samples",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reconcile the entire disposable database",
+          "conclusion": "success"
+        },
+        {
+          "name": "Remove disposable services",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-python@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v5",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ],
+      "evidence": {
+        "users": 10000,
+        "seconds": 180,
+        "limit": 4096,
+        "checks": {
+          "format": true,
+          "fixture": true,
+          "sql": true,
+          "registration": true,
+          "sse": true,
+          "catalog": true,
+          "driver": true,
+          "operations": true,
+          "overall": true,
+          "refresh": true,
+          "refreshStarts": true,
+          "refreshPeak1s": true,
+          "minutes": true,
+          "reconciliation": true
+        },
+        "issues": [],
+        "database_verification": "external_required",
+        "fixture": {
+          "visible": 1000,
+          "inserted": 1003,
+          "image_storage_bytes": 14353333,
+          "cleaned": 1003
+        },
+        "sql": {
+          "db_queries": 6800,
+          "rows_examined": 2105766,
+          "db_ms": 23656.01
+        },
+        "setup": {
+          "accounts": 10000,
+          "setup_seconds": 477.39,
+          "warmProfiles": 10000,
+          "warmPages": 10000,
+          "warmSeconds": 4.063
+        },
+        "start": {
+          "ready": 10000,
+          "disconnected": 0,
+          "minFree": 12305
+        },
+        "stream": {
+          "ready": 10000,
+          "disconnected": 0,
+          "minFree": 11890,
+          "pulse": 10000,
+          "mismatches": 0,
+          "notifications": 9000
+        },
+        "minFree": 11890,
+        "change_at_ms": 1999.81,
+        "accounts": 10000,
+        "planned": 180000,
+        "peak": 971,
+        "errors": 0,
+        "confirmed": 1500,
+        "elapsed_seconds": 180.007,
+        "driver_passed": true,
+        "stagger": "candidate",
+        "driver_config": {
+          "workers": 2,
+          "sockets": 384,
+          "limit": 4096
+        },
+        "failures": {},
+        "operations": {
+          "profile": {
+            "count": 58125,
+            "p50": 1.15,
+            "p95": 3.37,
+            "p99": 10.18
+          },
+          "page": {
+            "count": 53625,
+            "p50": 1.47,
+            "p95": 5.64,
+            "p99": 87.99
+          },
+          "detail": {
+            "count": 53250,
+            "p50": 1.42,
+            "p95": 5.67,
+            "p99": 77.91
+          },
+          "add": {
+            "count": 6000,
+            "p50": 5.91,
+            "p95": 104,
+            "p99": 186.12
+          },
+          "cart": {
+            "count": 6000,
+            "p50": 2.33,
+            "p95": 6.74,
+            "p99": 13.2
+          },
+          "order": {
+            "count": 1500,
+            "p50": 12.59,
+            "p95": 116.61,
+            "p99": 212.23
+          },
+          "pay": {
+            "count": 1500,
+            "p50": 6.93,
+            "p95": 87.67,
+            "p99": 168.81
+          }
+        },
+        "overall": {
+          "count": 180000,
+          "p50": 1.38,
+          "p95": 7.9,
+          "p99": 72.73
+        },
+        "catalog": {
+          "events": 411094,
+          "covered": 411094,
+          "initial": 10000,
+          "followup": 30000,
+          "batches": 411094,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 9829
+        },
+        "refresh": {
+          "count": 411094,
+          "p50": 0.77,
+          "p95": 4.87,
+          "p99": 29.53
+        },
+        "push": {
+          "count": 10000,
+          "p50": 1679.17,
+          "p95": 3113.33,
+          "p99": 3263.15
+        },
+        "pushToStart": {
+          "count": 10000,
+          "p50": 359.09,
+          "p95": 574.45,
+          "p99": 596.25
+        },
+        "startToRead": {
+          "count": 10000,
+          "p50": 1.12,
+          "p95": 16.57,
+          "p99": 29.68
+        },
+        "restockToRead": {
+          "count": 10000,
+          "p50": 2016.49,
+          "p95": 3498.21,
+          "p99": 3705.99
+        },
+        "initialRefresh": {
+          "count": 10000,
+          "p50": 1.38,
+          "p95": 24.44,
+          "p99": 39.1
+        },
+        "laterRefresh": {
+          "count": 401094,
+          "p50": 0.76,
+          "p95": 4.65,
+          "p99": 23.97
+        },
+        "restockToStock": {
+          "count": 239,
+          "p50": 2102.06,
+          "p95": 3505.47,
+          "p99": 3710.45
+        },
+        "refreshStarts": {
+          "all": 411094,
+          "initial": 10000,
+          "later": 401094
+        },
+        "refreshPeak1s": {
+          "all": 3520,
+          "initial": 3121,
+          "later": 3520
+        },
+        "minutes": [
+          {
+            "minute": 1,
+            "batches": 143434,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.43,
+              "p95": 8.33,
+              "p99": 20.58
+            },
+            "refresh": {
+              "count": 143434,
+              "p50": 0.82,
+              "p95": 5.08,
+              "p99": 14.54
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 2,
+            "batches": 133900,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.36,
+              "p95": 7.64,
+              "p99": 79.57
+            },
+            "refresh": {
+              "count": 133900,
+              "p50": 0.77,
+              "p95": 5.11,
+              "p99": 68.75
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 3,
+            "batches": 133760,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.35,
+              "p95": 7.43,
+              "p99": 152.4
+            },
+            "refresh": {
+              "count": 133760,
+              "p50": 0.73,
+              "p95": 4.4,
+              "p99": 123.32
+            },
+            "evidence_passed": true
+          }
+        ],
+        "reconciliation": {
+          "invalid_buyers": 0,
+          "invalid_carts": 0,
+          "reserve_rows": 1500,
+          "receipt_rows": 1500,
+          "passed": true,
+          "receipts_match": true,
+          "reconciled": true,
+          "expected": [
+            500,
+            1500,
+            1500,
+            8500,
+            2000
+          ],
+          "actual": [
+            500,
+            1500,
+            1500,
+            8500,
+            2000
+          ],
+          "buyers_payments_reserves_stock_carts": [
+            500,
+            1500,
+            1500,
+            8500,
+            2000
+          ]
+        },
+        "passed": true
+      },
+      "monitor": {
+        "ok": true,
+        "samples": 235,
+        "failedSamples": 0,
+        "durationMs": 679469,
+        "readyAtMs": 501028,
+        "burstSamples": 10,
+        "fullStreams": {
+          "samples": 68,
+          "spanMs": 178420,
+          "avgCpuBusyPct": 51.16,
+          "poolAcquisitions": 107648,
+          "avgPoolAcquireNanos": 52961.07,
+          "rowLockWaits": 1518,
+          "rowLockTimeMs": 20962,
+          "peakPoolPending": 0,
+          "peakPoolActive": 11
+        },
+        "burstStreams": {
+          "samples": 10,
+          "spanMs": 9001,
+          "avgCpuBusyPct": 52.83,
+          "poolAcquisitions": 8147,
+          "avgPoolAcquireNanos": 1163.12,
+          "rowLockWaits": 31,
+          "rowLockTimeMs": 211,
+          "peakPoolPending": 0,
+          "peakPoolActive": 1
+        },
+        "peaks": {
+          "poolPending": 0,
+          "poolActive": 11,
+          "poolMax": 20,
+          "heapUsedBytes": 1198924816,
+          "heapMaxBytes": 2147483648,
+          "activeStreams": 10000,
+          "requests60s": 203446,
+          "errors60s": 0,
+          "slowRequests60s": 67,
+          "slowSql60s": 36,
+          "overdueGroups": 0,
+          "poolAcquireMaxNanos": 133169510
+        },
+        "burstPeaks": {
+          "poolPending": 0,
+          "poolActive": 1,
+          "poolMax": 20,
+          "heapUsedBytes": 933378672,
+          "heapMaxBytes": 2147483648,
+          "activeStreams": 10000,
+          "requests60s": 44054,
+          "errors60s": 0,
+          "slowRequests60s": 8,
+          "slowSql60s": 4,
+          "overdueGroups": 0,
+          "poolAcquireMaxNanos": 10506387
+        },
+        "poolDelta": {
+          "poolAcquisitions": 153647,
+          "poolAcquireNanos": 5890739378,
+          "poolTimeouts": 0
+        },
+        "mysqlDelta": {
+          "Innodb_row_lock_waits": 1518,
+          "Innodb_row_lock_time": 20962,
+          "Slow_queries": 0
+        },
+        "linux": {
+          "minAvailableMiB": 11873,
+          "peakCpuBusyPct": 99.67
+        }
+      },
+      "runner": {
+        "cpu": "AMD EPYC 9V74 80-Core Processor",
+        "cores": 4,
+        "memoryMiB": 15983,
+        "gcPauses": 562,
+        "gcMaxMs": 137.218,
+        "gcP99Ms": 19.828
+      },
+      "summary": [
+        {
+          "seconds": 180,
+          "ready": 10000,
+          "paid": 1500,
+          "minFree": 11890,
+          "peak": 3520,
+          "overall": {
+            "count": 180000,
+            "p95": 7.9,
+            "p99": 72.73
+          },
+          "refresh": {
+            "count": 411094,
+            "p95": 4.87,
+            "p99": 29.53
+          },
+          "push": {
+            "count": 10000,
+            "p95": 3113.33,
+            "p99": 3263.15
+          },
+          "restockToRead": {
+            "count": 10000,
+            "p95": 3498.21,
+            "p99": 3705.99
+          }
+        }
+      ]
+    },
+    {
+      "name": "capacity (1800)",
+      "id": 156651243796,
+      "html_url": "https://github.com/2797963629-hue/online-shoping-system/actions/runs/50764345673/job/156651243796",
+      "started_at": "2026-12-21T08:54:14Z",
+      "completed_at": "2026-12-21T09:33:46Z",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v5",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-python@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Isolate MySQL and configure a private client",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build and start only the throwaway services",
+          "conclusion": "success"
+        },
+        {
+          "name": "Exercise authenticated storefront with real streams",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify the measured minutes",
+          "conclusion": "success"
+        },
+        {
+          "name": "Check isolated resource samples",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reconcile the entire disposable database",
+          "conclusion": "success"
+        },
+        {
+          "name": "Remove disposable services",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-python@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v6",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v5",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ],
+      "evidence": {
+        "users": 10000,
+        "seconds": 1800,
+        "limit": 4096,
+        "checks": {
+          "format": true,
+          "fixture": true,
+          "sql": true,
+          "registration": true,
+          "sse": true,
+          "catalog": true,
+          "driver": true,
+          "operations": true,
+          "overall": true,
+          "refresh": true,
+          "refreshStarts": true,
+          "refreshPeak1s": true,
+          "minutes": true,
+          "reconciliation": true
+        },
+        "issues": [],
+        "database_verification": "external_required",
+        "fixture": {
+          "visible": 1000,
+          "inserted": 1003,
+          "image_storage_bytes": 14353333,
+          "cleaned": 1003
+        },
+        "sql": {
+          "db_queries": 65690,
+          "rows_examined": 6145167,
+          "db_ms": 42119.46
+        },
+        "setup": {
+          "accounts": 10000,
+          "setup_seconds": 457.41,
+          "warmProfiles": 10000,
+          "warmPages": 10000,
+          "warmSeconds": 3.873
+        },
+        "start": {
+          "ready": 10000,
+          "disconnected": 0,
+          "minFree": 12006
+        },
+        "stream": {
+          "ready": 10000,
+          "disconnected": 0,
+          "minFree": 11565,
+          "pulse": 10000,
+          "mismatches": 0,
+          "notifications": 90000
+        },
+        "minFree": 11565,
+        "change_at_ms": 2000.37,
+        "accounts": 10000,
+        "planned": 1800000,
+        "peak": 129,
+        "errors": 0,
+        "confirmed": 15000,
+        "elapsed_seconds": 1800.011,
+        "driver_passed": true,
+        "stagger": "candidate",
+        "driver_config": {
+          "workers": 2,
+          "sockets": 384,
+          "limit": 4096
+        },
+        "failures": {},
+        "operations": {
+          "profile": {
+            "count": 581250,
+            "p50": 1.08,
+            "p95": 2.12,
+            "p99": 4.56
+          },
+          "page": {
+            "count": 536250,
+            "p50": 1.16,
+            "p95": 2.98,
+            "p99": 6.47
+          },
+          "detail": {
+            "count": 532500,
+            "p50": 1.15,
+            "p95": 2.99,
+            "p99": 6.3
+          },
+          "add": {
+            "count": 60000,
+            "p50": 3.34,
+            "p95": 7.73,
+            "p99": 12.9
+          },
+          "cart": {
+            "count": 60000,
+            "p50": 2,
+            "p95": 4.7,
+            "p99": 8.22
+          },
+          "order": {
+            "count": 15000,
+            "p50": 8.96,
+            "p95": 15.44,
+            "p99": 21.83
+          },
+          "pay": {
+            "count": 15000,
+            "p50": 4.9,
+            "p95": 9.15,
+            "p99": 13.78
+          }
+        },
+        "overall": {
+          "count": 1800000,
+          "p50": 1.18,
+          "p95": 3.89,
+          "p99": 8.73
+        },
+        "catalog": {
+          "events": 4036712,
+          "covered": 4036712,
+          "initial": 10000,
+          "followup": 300000,
+          "batches": 4036712,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 96487
+        },
+        "refresh": {
+          "count": 4036712,
+          "p50": 0.55,
+          "p95": 2.44,
+          "p99": 5.58
+        },
+        "push": {
+          "count": 10000,
+          "p50": 1670,
+          "p95": 3090.36,
+          "p99": 3241.37
+        },
+        "pushToStart": {
+          "count": 10000,
+          "p50": 355.43,
+          "p95": 574.89,
+          "p99": 594.49
+        },
+        "startToRead": {
+          "count": 10000,
+          "p50": 0.62,
+          "p95": 3.35,
+          "p99": 7.92
+        },
+        "restockToRead": {
+          "count": 10000,
+          "p50": 1998.56,
+          "p95": 3469.42,
+          "p99": 3686.96
+        },
+        "initialRefresh": {
+          "count": 10000,
+          "p50": 0.83,
+          "p95": 4,
+          "p99": 9.22
+        },
+        "laterRefresh": {
+          "count": 4026712,
+          "p50": 0.55,
+          "p95": 2.43,
+          "p99": 5.56
+        },
+        "restockToStock": {
+          "count": 239,
+          "p50": 1982.02,
+          "p95": 3369.34,
+          "p99": 3757.36
+        },
+        "refreshStarts": {
+          "all": 4036712,
+          "initial": 10000,
+          "later": 4026712
+        },
+        "refreshPeak1s": {
+          "all": 3221,
+          "initial": 3148,
+          "later": 3221
+        },
+        "minutes": [
+          {
+            "minute": 1,
+            "batches": 143905,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.23,
+              "p95": 5.25,
+              "p99": 10.74
+            },
+            "refresh": {
+              "count": 143905,
+              "p50": 0.6,
+              "p95": 2.77,
+              "p99": 6.79
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 2,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.6,
+              "p99": 8.16
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.54,
+              "p95": 2.32,
+              "p99": 5.46
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 3,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.16,
+              "p95": 3.58,
+              "p99": 7.9
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.54,
+              "p95": 2.21,
+              "p99": 4.81
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 4,
+            "batches": 134060,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.73,
+              "p99": 8.64
+            },
+            "refresh": {
+              "count": 134060,
+              "p50": 0.54,
+              "p95": 2.33,
+              "p99": 5.57
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 5,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.63,
+              "p99": 8.34
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.53,
+              "p95": 2.29,
+              "p99": 5.15
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 6,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.16,
+              "p95": 3.62,
+              "p99": 8.13
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.54,
+              "p95": 2.29,
+              "p99": 5.24
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 7,
+            "batches": 134374,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.7,
+              "p99": 8.29
+            },
+            "refresh": {
+              "count": 134374,
+              "p50": 0.54,
+              "p95": 2.33,
+              "p99": 5.36
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 8,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.72,
+              "p99": 8.48
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.55,
+              "p95": 2.33,
+              "p99": 5.39
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 9,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.18,
+              "p95": 3.86,
+              "p99": 8.78
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.55,
+              "p95": 2.44,
+              "p99": 5.85
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 10,
+            "batches": 134218,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.82,
+              "p99": 8.68
+            },
+            "refresh": {
+              "count": 134218,
+              "p50": 0.55,
+              "p95": 2.39,
+              "p99": 5.26
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 11,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.18,
+              "p95": 3.89,
+              "p99": 8.71
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.56,
+              "p95": 2.47,
+              "p99": 5.48
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 12,
+            "batches": 134384,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.19,
+              "p95": 4.17,
+              "p99": 9.17
+            },
+            "refresh": {
+              "count": 134384,
+              "p50": 0.57,
+              "p95": 2.61,
+              "p99": 6.2
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 13,
+            "batches": 134217,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.2,
+              "p95": 4.15,
+              "p99": 9.18
+            },
+            "refresh": {
+              "count": 134217,
+              "p50": 0.58,
+              "p95": 2.59,
+              "p99": 5.77
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 14,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.18,
+              "p95": 3.92,
+              "p99": 8.86
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.56,
+              "p95": 2.4,
+              "p99": 5.46
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 15,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.18,
+              "p95": 3.85,
+              "p99": 8.61
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.55,
+              "p95": 2.4,
+              "p99": 5.38
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 16,
+            "batches": 134215,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.18,
+              "p95": 3.94,
+              "p99": 8.98
+            },
+            "refresh": {
+              "count": 134215,
+              "p50": 0.56,
+              "p95": 2.51,
+              "p99": 5.63
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 17,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.18,
+              "p95": 4.04,
+              "p99": 9.25
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.55,
+              "p95": 2.52,
+              "p99": 6.73
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 18,
+            "batches": 134384,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.19,
+              "p95": 4,
+              "p99": 8.71
+            },
+            "refresh": {
+              "count": 134384,
+              "p50": 0.57,
+              "p95": 2.52,
+              "p99": 5.37
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 19,
+            "batches": 134215,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.19,
+              "p95": 4.04,
+              "p99": 9.04
+            },
+            "refresh": {
+              "count": 134215,
+              "p50": 0.56,
+              "p95": 2.54,
+              "p99": 5.85
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 20,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.19,
+              "p95": 4.01,
+              "p99": 9.09
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.56,
+              "p95": 2.54,
+              "p99": 5.64
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 21,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.19,
+              "p95": 4.01,
+              "p99": 8.88
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.56,
+              "p95": 2.49,
+              "p99": 5.61
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 22,
+            "batches": 134214,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.18,
+              "p95": 3.9,
+              "p99": 8.62
+            },
+            "refresh": {
+              "count": 134214,
+              "p50": 0.56,
+              "p95": 2.43,
+              "p99": 5.51
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 23,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.19,
+              "p95": 3.98,
+              "p99": 8.85
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.56,
+              "p95": 2.49,
+              "p99": 5.26
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 24,
+            "batches": 134072,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.19,
+              "p95": 4.01,
+              "p99": 9.11
+            },
+            "refresh": {
+              "count": 134072,
+              "p50": 0.56,
+              "p95": 2.49,
+              "p99": 5.69
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 25,
+            "batches": 134213,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.19,
+              "p95": 4,
+              "p99": 8.88
+            },
+            "refresh": {
+              "count": 134213,
+              "p50": 0.56,
+              "p95": 2.51,
+              "p99": 5.52
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 26,
+            "batches": 134212,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.85,
+              "p99": 8.77
+            },
+            "refresh": {
+              "count": 134212,
+              "p50": 0.55,
+              "p95": 2.47,
+              "p99": 5.83
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 27,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.18,
+              "p95": 3.87,
+              "p99": 8.56
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.54,
+              "p95": 2.44,
+              "p99": 5.72
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 28,
+            "batches": 134369,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.7,
+              "p99": 8.11
+            },
+            "refresh": {
+              "count": 134369,
+              "p50": 0.54,
+              "p95": 2.34,
+              "p99": 5.19
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 29,
+            "batches": 134368,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.17,
+              "p95": 3.65,
+              "p99": 7.99
+            },
+            "refresh": {
+              "count": 134368,
+              "p50": 0.54,
+              "p95": 2.33,
+              "p99": 5.23
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 30,
+            "batches": 134228,
+            "confirmed": 500,
+            "added": 2000,
+            "notifications": 3000,
+            "followup": 10000,
+            "passed": true,
+            "base": {
+              "count": 60000,
+              "p50": 1.16,
+              "p95": 3.66,
+              "p99": 8.41
+            },
+            "refresh": {
+              "count": 134228,
+              "p50": 0.53,
+              "p95": 2.34,
+              "p99": 5.32
+            },
+            "evidence_passed": true
+          }
+        ],
+        "reconciliation": {
+          "invalid_buyers": 0,
+          "invalid_carts": 0,
+          "reserve_rows": 15000,
+          "receipt_rows": 15000,
+          "passed": true,
+          "receipts_match": true,
+          "reconciled": true,
+          "expected": [
+            500,
+            15000,
+            15000,
+            5000,
+            2000
+          ],
+          "actual": [
+            500,
+            15000,
+            15000,
+            5000,
+            2000
+          ],
+          "buyers_payments_reserves_stock_carts": [
+            500,
+            15000,
+            15000,
+            5000,
+            2000
+          ]
+        },
+        "passed": true
+      },
+      "monitor": {
+        "ok": true,
+        "samples": 768,
+        "failedSamples": 0,
+        "durationMs": 2279208,
+        "readyAtMs": 480021,
+        "burstSamples": 10,
+        "fullStreams": {
+          "samples": 608,
+          "spanMs": 1799170,
+          "avgCpuBusyPct": 38.43,
+          "poolAcquisitions": 1096481,
+          "avgPoolAcquireNanos": 2962.15,
+          "rowLockWaits": 1506,
+          "rowLockTimeMs": 4955,
+          "peakPoolPending": 0,
+          "peakPoolActive": 4
+        },
+        "burstStreams": {
+          "samples": 10,
+          "spanMs": 9001,
+          "avgCpuBusyPct": 41.93,
+          "poolAcquisitions": 8738,
+          "avgPoolAcquireNanos": 758.38,
+          "rowLockWaits": 16,
+          "rowLockTimeMs": 106,
+          "peakPoolPending": 0,
+          "peakPoolActive": 1
+        },
+        "peaks": {
+          "poolPending": 0,
+          "poolActive": 5,
+          "poolMax": 20,
+          "heapUsedBytes": 1236851192,
+          "heapMaxBytes": 2147483648,
+          "activeStreams": 10000,
+          "requests60s": 203617,
+          "errors60s": 0,
+          "slowRequests60s": 18,
+          "slowSql60s": 0,
+          "overdueGroups": 0,
+          "poolAcquireMaxNanos": 22821665
+        },
+        "burstPeaks": {
+          "poolPending": 0,
+          "poolActive": 1,
+          "poolMax": 20,
+          "heapUsedBytes": 942121056,
+          "heapMaxBytes": 2147483648,
+          "activeStreams": 10000,
+          "requests60s": 41282,
+          "errors60s": 0,
+          "slowRequests60s": 0,
+          "slowSql60s": 0,
+          "overdueGroups": 0,
+          "poolAcquireMaxNanos": 8060267
+        },
+        "poolDelta": {
+          "poolAcquisitions": 1141669,
+          "poolAcquireNanos": 3364080038,
+          "poolTimeouts": 0
+        },
+        "mysqlDelta": {
+          "Innodb_row_lock_waits": 1506,
+          "Innodb_row_lock_time": 4955,
+          "Slow_queries": 0
+        },
+        "linux": {
+          "minAvailableMiB": 11575,
+          "peakCpuBusyPct": 99.67
+        }
+      },
+      "runner": {
+        "cpu": "Intel(R) Xeon(R) 6975P-C",
+        "cores": 4,
+        "memoryMiB": 15700,
+        "gcPauses": 1380,
+        "gcMaxMs": 123.056,
+        "gcP99Ms": 14.715
+      },
+      "summary": [
+        {
+          "seconds": 1800,
+          "ready": 10000,
+          "paid": 15000,
+          "minFree": 11565,
+          "peak": 3221,
+          "overall": {
+            "count": 1800000,
+            "p95": 3.89,
+            "p99": 8.73
+          },
+          "refresh": {
+            "count": 4036712,
+            "p95": 2.44,
+            "p99": 5.58
+          },
+          "push": {
+            "count": 10000,
+            "p95": 3090.36,
+            "p99": 3241.37
+          },
+          "restockToRead": {
+            "count": 10000,
+            "p95": 3469.42,
+            "p99": 3686.96
+          }
+        }
+      ]
+    }
+  ]
+}
