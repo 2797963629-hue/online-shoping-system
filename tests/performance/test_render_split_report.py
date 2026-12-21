@@ -14,6 +14,43 @@ from test_verify_split_release import release
 SCRIPT = Path(__file__).with_name('render_split_report.py')
 
 
+class TimingDisclosures(unittest.TestCase):
+    def test_registration_keepalives_are_separate_from_the_timed_load(self):
+        from render_split_report import render
+        data = release()
+        data['runs'][1]['evidence']['setup'].update(keepAliveProfiles=1920, sellerKeepAliveProfiles=4)
+        data['runs'][2]['evidence']['setup'].update(keepAliveProfiles=0, sellerKeepAliveProfiles=2**53-1)
+        text = ''.join(Page(render(json.dumps(data).encode())).parts)
+        self.assertEqual(text.count('保活次数未记录'), 1)
+        for item in ('顾客 1,920 次', '商家 4 次', '顾客 0 次', '商家 9,007,199,254,740,991 次',
+                     '不计入正式负载', '900,000', '1,800,000'):
+            self.assertIn(item, text)
+
+    def test_incomplete_or_unsafe_keepalive_counts_are_rejected(self):
+        from render_split_report import render
+        for key in ('keepAliveProfiles', 'sellerKeepAliveProfiles'):
+            for invalid in ('missing', -1, True, 0.0, 2**53, 'private-secret', None):
+                with self.subTest(key=key, invalid=invalid):
+                    data = release()
+                    setup = data['runs'][0]['evidence']['setup']
+                    setup.update(keepAliveProfiles=0, sellerKeepAliveProfiles=1)
+                    if invalid == 'missing':
+                        del setup[key]
+                    else:
+                        setup[key] = invalid
+                    with self.assertRaises(ValueError):
+                        render(json.dumps(data).encode())
+
+    def test_report_distinguishes_dispatch_time_drain_and_comparison_limits(self):
+        from render_split_report import render
+        data = release()
+        data['runs'][0]['evidence']['elapsed_seconds'] = 180.015
+        text = ''.join(Page(render(json.dumps(data).encode())).parts)
+        for item in ('180.015 秒', '尾部排空', '补货准备至首轮回读 P99', '广播补货准备信号',
+                     '第十八轮', '同机回环', '硬件', '保活', '回查量'):
+            self.assertIn(item, text)
+
+
 class SplitReport(unittest.TestCase):
     def cli(self, raw, good=True):
         with TemporaryDirectory() as folder:

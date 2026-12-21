@@ -14,7 +14,7 @@ EXTRA = """
     width:10px;height:10px;border-radius:3px;background:#292928;margin-right:5px}
 .legend span:last-child:before{background:#ed601c}
 .hosts h3{padding:16px 22px 3px}.hosts .sub{padding:0 22px 15px}
-.volume g:hover{opacity:.76}.foot{flex-wrap:wrap}
+.volume g:hover{opacity:.76}.foot{flex-wrap:wrap;margin-top:12px}
 """
 
 
@@ -74,16 +74,26 @@ def checks(run):
         fact('库存与通知', [
             ('10 秒内首轮回查', f"{fmt(p['catalog']['initial'])} 人"),
             ('每分钟后续覆盖', f"{fmt(min(m['followup'] for m in p['minutes']))} 人"),
-            ('补货至首轮回读 P99', f"{fmt(p['restockToRead']['p99'])} ms"),
+            ('补货准备至首轮回读 P99', f"{fmt(p['restockToRead']['p99'])} ms"),
             ('私有通知', fmt(p['stream']['notifications'])),
             ('SSE 断连', f"{fmt(p['stream']['disconnected'])} 次")],
-            '补货至首轮回读包含推送、错峰等待和实际请求耗时。所有顾客均需在正式计时开始后的 10 秒内完成首轮回查。'),
+            '从协调进程广播补货准备信号起计，含补货前等待、推送、错峰和回查。所有顾客须在正式计时开始后的 10 秒内完成首轮回查。'),
         fact('模拟付款与对账', [
             ('购买人数', fmt(buyers)), ('匹配下单回执', f"{fmt(audit['receipt_rows'])} 笔"),
             ('库存预占流水', f"{fmt(audit['reserve_rows'])} 条"),
             ('剩余库存', f'{fmt(stock)} 件'), ('购物车核对', f'{fmt(carts)} 人')],
             '两端分别对同一隔离库执行全库核验，均通过。每分钟同一批买家各模拟付款一次。30 分钟档初始库存加倍。'),
     ))
+
+
+def keepalive_note(setup):
+    fields = ('keepAliveProfiles', 'sellerKeepAliveProfiles')
+    if not any(key in setup for key in fields):
+        return '保活次数未记录。'
+    counts = [setup.get(key) for key in fields]
+    if any(type(n) is not int or not 0 <= n < 2**53 for n in counts):
+        raise ValueError('invalid session keepalive counts')
+    return f'期间发起的会话保活请求中，顾客 {fmt(counts[0])} 次、商家 {fmt(counts[1])} 次。'
 
 
 def panel(run):
@@ -98,15 +108,17 @@ def panel(run):
     cards = ''.join(f'<div><dt>{name}</dt><dd><strong>{fmt(count)}</strong><small>{note}</small></dd></div>'
                     for name, count, note in totals)
     return f"""<section class="panel w{n}" aria-label="{n} 分钟实测结果">
-<div class="tabline">{n} 分钟档 · 正式计时 {fmt(p['elapsed_seconds'])} 秒 · 双端全库核验通过</div>
+<div class="tabline">{n} 分钟档 · 实测 {fmt(p['elapsed_seconds'])} 秒 · 双端全库核验通过</div>
 <div class="box summary"><dl class="totals">{cards}</dl>
-<p class="note"><b>计时前准备</b>注册期耗时 {fmt(setup['setup_seconds'])} 秒。
+<p class="note"><b>计时前准备</b>注册期耗时 {fmt(setup['setup_seconds'])} 秒。{keepalive_note(setup)}
 预读个人资料和商品分页各 {fmt(setup['warmProfiles'])} 次，用时 {fmt(setup['warmSeconds'])} 秒。
-完成注册、预读与建连后开始正式计时。</p></div>
+注册、保活、预读和建连均不计入正式负载。</p></div>
 <div class="caption"><h2>逐分钟延迟</h2><p class="sub">每分钟及全场均须满足 P95 ≤ 300 ms、P99 ≤ 1,000 ms</p></div>
 <p class="sub">P99 表示 99% 的请求在该时间内完成。基础请求混合统计七类操作，回查从计划发起请求时起计，包含排队时间。</p>
 <div class="charts">{chart(p, 'base', scale)}{chart(p, 'refresh', scale)}</div>
-{volume(minutes)}{details(p)}{hosts(run)}<div class="facts">{checks(run)}</div></section>"""
+{volume(minutes)}
+<p class="sub">实测时长含尾部排空。回查按计划发起时间归入各分钟，计划在窗口结束后发起的回查计入最后一分钟。</p>
+{details(p)}{hosts(run)}<div class="facts">{checks(run)}</div></section>"""
 
 
 def render(raw):
@@ -129,7 +141,8 @@ def render(raw):
 服务机运行应用与数据库，压测机发起请求。三场独立计时，结果不代表公网容量或万人同时成交。</p></div>
 <div>{overview(runs)}</div></div></div></header>
 <main class="wrap">{tabs}{''.join(panel(r) for r in runs)}</main>
-<footer class="wrap"><div class="foot"><span>提交 {data['commit'][:12]} · 离线核验按导出数据复算，机器规格取自部署记录。</span>
+<footer class="wrap"><p>第十八轮采用同机回环，本轮采用双机私网。可对照同档验收结果与延迟。硬件、会话保活和动态回查量有差异，无法单独归因于某项优化。</p>
+<div class="foot"><span>提交 {data['commit'][:12]} · 离线核验按导出数据复算，机器规格取自部署记录。</span>
 <span>2 个施压进程 · 普通 HTTP 连接上限 384 条 · 在途上限 4,096 个</span></div></footer>
 </body></html>"""
 

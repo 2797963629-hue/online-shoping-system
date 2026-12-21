@@ -2678,6 +2678,483 @@
           "gcP99Ms": 34.815
         }
       }
+    },
+    {
+      "commit": "6b4c4e3bc4eedc1e7977b3c39120eda5a5bb34cc",
+      "users": 8000,
+      "seconds": 180,
+      "passed": true,
+      "preflight": true,
+      "driver": true,
+      "databaseService": true,
+      "databaseLoad": true,
+      "service": {
+        "ok": true,
+        "reason": "terminated",
+        "samples": 1563,
+        "sshMonitored": false,
+        "minAvailableMiB": 4321.13671875,
+        "logicalCpus": 4,
+        "avgCpuBusyPct": 92.95,
+        "peakCpuBusyPct": 100.0,
+        "avgCpuStealPct": 0.0
+      },
+      "load": {
+        "ok": true,
+        "reason": "terminated",
+        "samples": 1562,
+        "sshMonitored": true,
+        "minAvailableMiB": 6639.640625,
+        "logicalCpus": 4,
+        "avgCpuBusyPct": 2.1,
+        "peakCpuBusyPct": 26.15,
+        "avgCpuStealPct": 0.0
+      },
+      "monitor": {
+        "ok": true,
+        "samples": 529,
+        "failedSamples": 0,
+        "durationMs": 1562869,
+        "readyAtMs": 1383052,
+        "burstSamples": 10,
+        "fullStreams": {
+          "samples": 68,
+          "spanMs": 179796,
+          "avgCpuBusyPct": 49.83,
+          "poolAcquisitions": 86009,
+          "avgPoolAcquireNanos": 49080.85,
+          "rowLockWaits": 1126,
+          "rowLockTimeMs": 10851,
+          "peakPoolPending": 0,
+          "peakPoolActive": 13
+        },
+        "burstStreams": {
+          "samples": 10,
+          "spanMs": 9001,
+          "avgCpuBusyPct": 52.93,
+          "poolAcquisitions": 6315,
+          "avgPoolAcquireNanos": 1563.63,
+          "rowLockWaits": 28,
+          "rowLockTimeMs": 414,
+          "peakPoolPending": 0,
+          "peakPoolActive": 1
+        },
+        "peaks": {
+          "poolPending": 0,
+          "poolActive": 13,
+          "poolMax": 20,
+          "heapUsedBytes": 1004510448,
+          "heapMaxBytes": 2147483648,
+          "activeStreams": 8000,
+          "requests60s": 162511,
+          "errors60s": 0,
+          "slowRequests60s": 371,
+          "slowSql60s": 26,
+          "overdueGroups": 0,
+          "poolAcquireMaxNanos": 166905386
+        },
+        "burstPeaks": {
+          "poolPending": 0,
+          "poolActive": 1,
+          "poolMax": 20,
+          "heapUsedBytes": 813014472,
+          "heapMaxBytes": 2147483648,
+          "activeStreams": 8000,
+          "requests60s": 36564,
+          "errors60s": 0,
+          "slowRequests60s": 220,
+          "slowSql60s": 3,
+          "overdueGroups": 0,
+          "poolAcquireMaxNanos": 108334166
+        },
+        "poolDelta": {
+          "poolAcquisitions": 129806,
+          "poolAcquireNanos": 5620480763,
+          "poolTimeouts": 0
+        },
+        "mysqlDelta": {
+          "Innodb_row_lock_waits": 1126,
+          "Innodb_row_lock_time": 10851,
+          "Slow_queries": 0
+        },
+        "linux": {
+          "minAvailableMiB": 4321,
+          "peakCpuBusyPct": 100.0
+        }
+      },
+      "strict": true,
+      "evidence": {
+        "users": 8000,
+        "seconds": 180,
+        "limit": 4096,
+        "checks": {
+          "format": true,
+          "fixture": true,
+          "sql": true,
+          "registration": true,
+          "sse": true,
+          "catalog": true,
+          "driver": true,
+          "operations": true,
+          "overall": true,
+          "refresh": true,
+          "refreshStarts": true,
+          "refreshPeak1s": true,
+          "minutes": true,
+          "reconciliation": true
+        },
+        "issues": [],
+        "database_verification": "external_required",
+        "fixture": {
+          "visible": 1000,
+          "inserted": 1003,
+          "image_storage_bytes": 14353333,
+          "cleaned": 1003
+        },
+        "sql": {
+          "db_queries": 5656,
+          "rows_examined": 2263408,
+          "db_ms": 39532.04
+        },
+        "setup": {
+          "accounts": 8000,
+          "setup_seconds": 1355.89,
+          "keepAliveProfiles": 5394,
+          "sellerKeepAliveProfiles": 8,
+          "warmProfiles": 8000,
+          "warmPages": 8000,
+          "warmSeconds": 3.769
+        },
+        "start": {
+          "ready": 8000,
+          "disconnected": 0,
+          "minFree": 6717
+        },
+        "stream": {
+          "ready": 8000,
+          "disconnected": 0,
+          "minFree": 6628,
+          "pulse": 8000,
+          "mismatches": 0,
+          "notifications": 7200
+        },
+        "minFree": 6628,
+        "change_at_ms": 2000.51,
+        "accounts": 8000,
+        "planned": 144000,
+        "peak": 1322,
+        "errors": 0,
+        "confirmed": 1200,
+        "elapsed_seconds": 180.007,
+        "driver_passed": true,
+        "stagger": "candidate",
+        "driver_config": {
+          "workers": 2,
+          "sockets": 384,
+          "limit": 4096
+        },
+        "failures": {},
+        "operations": {
+          "profile": {
+            "count": 46500,
+            "p50": 1.66,
+            "p95": 6.26,
+            "p99": 18.36
+          },
+          "page": {
+            "count": 42900,
+            "p50": 1.83,
+            "p95": 12.95,
+            "p99": 194.92
+          },
+          "detail": {
+            "count": 42600,
+            "p50": 1.82,
+            "p95": 13.21,
+            "p99": 173.81
+          },
+          "add": {
+            "count": 4800,
+            "p50": 9.85,
+            "p95": 31.99,
+            "p99": 191.31
+          },
+          "cart": {
+            "count": 4800,
+            "p50": 3.32,
+            "p95": 12.08,
+            "p99": 54.31
+          },
+          "order": {
+            "count": 1200,
+            "p50": 21.01,
+            "p95": 49.69,
+            "p99": 268.13
+          },
+          "pay": {
+            "count": 1200,
+            "p50": 11.56,
+            "p95": 23.54,
+            "p99": 80.27
+          }
+        },
+        "overall": {
+          "count": 144000,
+          "p50": 1.83,
+          "p95": 15.45,
+          "p99": 137.61
+        },
+        "catalog": {
+          "events": 327875,
+          "covered": 327875,
+          "initial": 8000,
+          "followup": 24000,
+          "batches": 327875,
+          "pending": 0,
+          "tail": 0,
+          "tailDue": 0,
+          "stockChecks": 7827
+        },
+        "refresh": {
+          "count": 327875,
+          "p50": 1.2,
+          "p95": 11.44,
+          "p99": 157.74
+        },
+        "push": {
+          "count": 8000,
+          "p50": 1647.33,
+          "p95": 3115.76,
+          "p99": 3265.52
+        },
+        "pushToStart": {
+          "count": 8000,
+          "p50": 361.48,
+          "p95": 574.74,
+          "p99": 594.41
+        },
+        "startToRead": {
+          "count": 8000,
+          "p50": 1.98,
+          "p95": 29.2,
+          "p99": 81.7
+        },
+        "restockToRead": {
+          "count": 8000,
+          "p50": 2036.29,
+          "p95": 3494.95,
+          "p99": 3712.45
+        },
+        "initialRefresh": {
+          "count": 8000,
+          "p50": 2.07,
+          "p95": 29.42,
+          "p99": 83.14
+        },
+        "laterRefresh": {
+          "count": 319875,
+          "p50": 1.19,
+          "p95": 10.99,
+          "p99": 160.92
+        },
+        "restockToStock": {
+          "count": 191,
+          "p50": 1859.61,
+          "p95": 3534.32,
+          "p99": 3727.47
+        },
+        "refreshStarts": {
+          "all": 327875,
+          "initial": 8000,
+          "later": 319875
+        },
+        "refreshPeak1s": {
+          "all": 3234,
+          "initial": 2488,
+          "later": 3234
+        },
+        "minutes": [
+          {
+            "minute": 1,
+            "batches": 114500,
+            "confirmed": 400,
+            "added": 1600,
+            "notifications": 2400,
+            "followup": 8000,
+            "passed": true,
+            "base": {
+              "count": 48000,
+              "p50": 1.91,
+              "p95": 19.24,
+              "p99": 85.77
+            },
+            "refresh": {
+              "count": 114500,
+              "p50": 1.25,
+              "p95": 12.58,
+              "p99": 93.5
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 2,
+            "batches": 106375,
+            "confirmed": 400,
+            "added": 1600,
+            "notifications": 2400,
+            "followup": 8000,
+            "passed": true,
+            "base": {
+              "count": 48000,
+              "p50": 1.77,
+              "p95": 12.08,
+              "p99": 124.19
+            },
+            "refresh": {
+              "count": 106375,
+              "p50": 1.16,
+              "p95": 10.09,
+              "p99": 168.68
+            },
+            "evidence_passed": true
+          },
+          {
+            "minute": 3,
+            "batches": 107000,
+            "confirmed": 400,
+            "added": 1600,
+            "notifications": 2400,
+            "followup": 8000,
+            "passed": true,
+            "base": {
+              "count": 48000,
+              "p50": 1.81,
+              "p95": 15.46,
+              "p99": 260.47
+            },
+            "refresh": {
+              "count": 107000,
+              "p50": 1.2,
+              "p95": 11.73,
+              "p99": 279.04
+            },
+            "evidence_passed": true
+          }
+        ],
+        "reconciliation": {
+          "invalid_buyers": 0,
+          "invalid_carts": 0,
+          "reserve_rows": 1200,
+          "receipt_rows": 1200,
+          "passed": true,
+          "receipts_match": true,
+          "reconciled": true,
+          "expected": [
+            400,
+            1200,
+            1200,
+            6800,
+            1600
+          ],
+          "actual": [
+            400,
+            1200,
+            1200,
+            6800,
+            1600
+          ],
+          "buyers_payments_reserves_stock_carts": [
+            400,
+            1200,
+            1200,
+            6800,
+            1600
+          ]
+        },
+        "passed": true
+      },
+      "record": {
+        "file": "run07",
+        "commit": "6b4c4e3bc4eedc1e7977b3c39120eda5a5bb34cc",
+        "seconds": 180,
+        "users": 8000,
+        "passed": true,
+        "sha256": "b7681923269f2e69d38932008a218633defc92b3411aa7809c647d1ce130f924",
+        "serviceEndedUtc": "2026-12-21T14:35:04+00:00",
+        "loadEndedUtc": "2026-12-21T14:35:04+00:00",
+        "driverDataSha256": "93c0d637d17cd24fb641a026eb11b76306996a5e719087fcc162a70cd4106663"
+      },
+      "supplement": {
+        "serviceProcesses": {
+          "samples": 779,
+          "wallSeconds": 1563.79,
+          "interfaceReceivedMiB": 293.81,
+          "interfaceSentMiB": 2244.65,
+          "processCorePct": {
+            "sshd": [
+              0.024,
+              1.0
+            ],
+            "haproxy": [
+              2.883,
+              31.89
+            ],
+            "mysqld": [
+              4.588,
+              132.56
+            ],
+            "docker-proxy": [
+              4.423,
+              50.3
+            ],
+            "redis-server": [
+              0.495,
+              1.99
+            ],
+            "java": [
+              348.954,
+              394.47
+            ]
+          }
+        },
+        "loadProcesses": {
+          "samples": 779,
+          "wallSeconds": 1561.62,
+          "interfaceReceivedMiB": 2314.89,
+          "interfaceSentMiB": 293.66,
+          "processCorePct": {
+            "sshd": [
+              0.001,
+              0.5
+            ],
+            "ssh": [
+              0.003,
+              0.5
+            ],
+            "sshd-session": [
+              0.017,
+              0.5
+            ]
+          }
+        },
+        "nodeProcesses": {
+          "samples": 779,
+          "wallSeconds": 1561.73,
+          "interfaceReceivedMiB": 2314.91,
+          "interfaceSentMiB": 293.67,
+          "processCorePct": {
+            "node": [
+              6.973,
+              91.77
+            ]
+          }
+        },
+        "serviceGc": {
+          "gcPauses": 467,
+          "gcMaxMs": 61.58,
+          "gcP99Ms": 24.438
+        }
+      }
     }
   ]
 }
