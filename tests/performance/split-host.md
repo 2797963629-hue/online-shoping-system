@@ -97,3 +97,24 @@ check=(python3 -B tests/performance/split_preflight.py "${base[@]}")
 - `memory_guard=load_host_only` 表示驱动的 320 MiB 保护只覆盖负载机。服务机独立采集可用内存、交换、进程 CPU 和常驻内存，可另开终端运行 `python3 -B tests/performance/operations_probe.py --mode watch --port 18211 --isolated-test-db --seconds 1800` 观察 JVM 和连接池。探针只采样。服务机也要设置独立资源保护，触线、监控中断或 SSH 重连时中止并保存失败样本。
 - 分别记录拓扑、双端 CPU、网络和 SSH 进程开销。默认模式的单条加密连接承载所有通道，可能引入排队或丢包后的相互等待。单列每分钟门槛、通知覆盖、峰值和交易对账，结果只适用于该拓扑。
 - 在隧道保持期间用 `python3 -B tests/verify_database.py --client-config "$HOME/gougo-load.cnf"` 复核。中断时也要核验。完成后关闭隧道、停止临时服务，撤销私网端口发布、临时放行规则和测试账号，处置一次性库和配置。只归档脱敏指标。
+
+## 4. 第 19 轮的双端联停与证据
+
+控制机在本地运行 `split_control.py`。该工具不创建实例、不安装依赖、不修改 SSH 授权，也不自动销毁数据库。每次只执行一场。沿用前述私网直连、独立建库、SSH 对端核验和来源限制。
+
+- 控制机的两条管理连接分别绑定已核验的主机密钥。两端同一路径部署同一提交。`BASELINE` 是提交全号，`SHA256SUMS` 列出包内代码、资源及应用校验值。凭据留在包外。两端 `bin` 可放测试专用客户端。服务端 `service.cnf` 是独立库的本地管理配置，负载端 `load.cnf` 是上述最小权限配置，均仅当前用户可读写。
+- 独立取得数据库 UUID 和压测端隧道 PID。服务端每次采样校验 UUID，压测端做私网、身份和商品对照。控制端检查两端预装的校验清单，预检成功后才启动受保护的驱动。业务 HTTP 与 SSE 不经控制机。
+- 服务监控首次采样成功后才放行。每端独立守护，监控故障、心跳过期、隧道退出、控制通道断开或低内存时停止。负载端驱动需持续收到父进程许可，父进程失联时清理独立进程组。运行期间保持控制机在线。故障后两端各自尝试全库复核，无法验证时保留失败状态。未经授权不要重建失联连接继续原场。
+- 预读、两进程、384 个 HTTP 连接、4096 个在途请求，负载脚本按原逐分钟标准判定。控制器收集严格证据和两端摘要，保留进程退出结果。原始日志留在两端受保护目录，禁止上传。
+
+每场以全新目录与全新结果文件执行。控制机从本仓库运行以下示例，路径和 SSH 别名取自隔离环境。
+
+```bash
+python -B tests/performance/split_control.py --isolated-test-db \
+  --service service19 --load load19 --ssh-config "$SSH_CONFIG" \
+  --work-dir "$STAGE" --commit "$COMMIT" --app-host "$APP_HOST" \
+  --server-uuid "$DB_UUID" --ssh-pid "$SSH_PID" \
+  --run run-01 --users 200 --seconds 60 --output run-01.json
+```
+
+仅在本档通过后升档。第 19 轮另加 400、600 人旧瓶颈对照和 1,800 秒万人档。将同一提交下万人 180、900、1800 秒三场的控制器输出按原样放入 `runs` 数组，顶层 `topology` 为 `ecs-private-split`，`commit` 为相同 Git 提交全号。使用 `python -B tests/performance/verify_split_release.py 证据文件.json` 复核。该命令验证指标一致性，主机归属与拓扑需要在实际部署中另行核对。

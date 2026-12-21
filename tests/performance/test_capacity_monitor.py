@@ -1,6 +1,8 @@
 """Offline checks for the optional Linux capacity sampler."""
+from contextlib import redirect_stderr, redirect_stdout
 import json
-from io import BytesIO
+from io import BytesIO, StringIO
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -28,6 +30,16 @@ def sample(i, streams=10000):
     db = dict(uuid=UID, Uptime=18 + i, Innodb_row_lock_time=207 + i * 11,
               Innodb_row_lock_waits=15 + i * 2, Slow_queries=3, hidden='private')
     return app, db, (1000 + 100 * i, 300 + 65 * i, 600 - i)
+
+
+class Clock:
+    at = 0
+
+    def is_set(self):
+        return self.at >= 16
+
+    def wait(self, seconds):
+        self.at += seconds
 
 
 class MonitorData(unittest.TestCase):
@@ -161,15 +173,6 @@ class MonitorData(unittest.TestCase):
                 self.assertIsNone(agg.report()['mysqlDelta']['Innodb_row_lock_waits'])
 
     def test_burst_samples_once_then_reverts_to_three_seconds(self):
-        class Clock:
-            at = 0
-
-            def is_set(self):
-                return self.at >= 16
-
-            def wait(self, seconds):
-                self.at += seconds
-
         clock = Clock()
         seen = []
 
@@ -244,6 +247,203 @@ class ReadPath(unittest.TestCase):
 
 
 class MonitorCli(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.output = Path(directory.name) / 'report.json'
+        self.cnf = Path(directory.name) / 'client.cnf'
+        self.fault = Path(directory.name) / 'sample.fault'
+        self.pulse = Path(directory.name) / 'sample.fault.pulse'
+        self.base = ['--isolated-test-db', '--port', '18211', '--client-config', str(self.cnf),
+                     '--output', str(self.output)]
+
+    def simulate(self, read, *extra):
+        clock = Clock()
+        with patch.object(monitor, 'Event', return_value=clock), \
+                patch.object(monitor, 'monotonic', side_effect=lambda: clock.at), \
+                patch.object(monitor, 'make_reader', return_value=lambda: read(round(clock.at))):
+            return monitor.main(self.base + list(extra))
+
+    def test_stream_windows_and_cadence_follow_the_selected_population(self):
+        for users in (20, 200, 400, 600, 1000, 3000, 5000, 8000, 10000):
+            with self.subTest(users=users):
+                times = []
+
+                def read(i):
+                    times.append(i)
+                    return sample(i, users if 3 <= i < 16 else users - 1)
+
+                fault = self.fault.with_name(f'{users}.fault')
+                code = self.simulate(read, '--users', str(users), '--fault-file', str(fault))
+                self.assertEqual(code, 0)
+                self.assertFalse(fault.exists())
+                self.assertEqual(times, [0, *range(3, 14), 16])
+                report = json.loads(self.output.read_bytes())
+                self.assertEqual(report['readyAtMs'], 3000)
+                self.assertEqual(report['burstSamples'], 10)
+                self.assertEqual(report['burstStreams']['samples'], 10)
+                self.assertEqual(report['fullStreams']['samples'], 11)
+                self.assertEqual(report['fullStreams']['spanMs'], 10000)
+                self.assertEqual(report['burstPeaks']['activeStreams'], users)
+
+    def test_rejects_populations_outside_the_driver_contract(self):
+        for invalid in ('0', '-20', '19', '21', '10001', '10020'):
+            with self.subTest(users=invalid), redirect_stderr(StringIO()), \
+                    self.assertRaises(SystemExit) as stop:
+                monitor.main(self.base + ['--users', invalid])
+            self.assertEqual(stop.exception.code, 2)
+
+    def test_first_bad_sample_signals_immediately_and_keeps_the_final_audit(self):
+        seen = {}
+
+        def read(i):
+            seen[i] = self.fault.read_bytes() if self.fault.exists() else None
+            if i in (2, 3):
+                raise OSError('private')
+            return sample(i)
+
+        code = self.simulate(read, '--fault-file', str(self.fault))
+        self.assertEqual(code, 1)
+        self.assertIsNone(seen[2])
+        self.assertEqual(seen[3], b'sample-failed\n')
+        self.assertEqual(seen[16], b'sample-failed\n')
+        report = json.loads(self.output.read_bytes())
+        self.assertEqual(report['failedSamples'], 2)
+        self.assertFalse(report['ok'])
+        self.assertIsNone(report['poolDelta']['poolTimeouts'])
+        self.assertNotIn('private', json.dumps(report))
+
+    def test_only_successful_samples_create_and_refresh_the_pulse(self):
+        seen = {}
+        old = 946684800
+
+        def read(i):
+            seen[i] = self.pulse.stat().st_mtime if self.pulse.exists() else None
+            if i in (1, 2) and self.pulse.exists():
+                os.utime(self.pulse, (old, old))
+            if i == 2:
+                raise OSError('private')
+            return sample(i)
+
+        self.assertEqual(self.simulate(read, '--fault-file', str(self.fault)), 1)
+        self.assertIsNone(seen[0])
+        self.assertIsNotNone(seen[1])
+        self.assertGreater(seen[2], old)
+        self.assertEqual(seen[3], old)
+        self.assertGreater(seen[4], old)
+        self.assertEqual(self.pulse.read_bytes(), b'')
+
+    def test_subthreshold_memory_trips_even_before_ready_and_retains_minimum(self):
+        seen = {}
+
+        def read(i):
+            seen[i] = self.fault.exists(), self.pulse.exists()
+            app, db, host = sample(i)
+            available = {0: 319, 3: 317}.get(i, 320)
+            return app, db, (*host[:2], available)
+
+        self.assertEqual(self.simulate(read, '--fault-file', str(self.fault)), 1)
+        self.assertEqual(seen[3], (True, False))
+        self.assertEqual(self.fault.read_bytes(), b'sample-failed\n')
+        report = json.loads(self.output.read_bytes())
+        self.assertFalse(report['ok'])
+        self.assertEqual(report['failedSamples'], 2)
+        self.assertEqual(report['linux']['minAvailableMiB'], 317)
+
+    def test_rejects_stale_or_shared_pulse_before_sampling(self):
+        self.pulse.write_bytes(b'old')
+        with redirect_stderr(StringIO()):
+            self.assertEqual(self.simulate(sample, '--fault-file', str(self.fault)), 1)
+            self.assertEqual(self.pulse.read_bytes(), b'old')
+            self.pulse.unlink()
+            for option in ('--output', '--client-config'):
+                self.assertEqual(self.simulate(sample, '--fault-file', str(self.fault),
+                                               option, str(self.pulse)), 1)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.pulse.exists())
+
+    def test_first_pulse_creation_cannot_adopt_a_concurrent_file(self):
+        def read(i):
+            if i == 0:
+                self.pulse.write_bytes(b'other')
+                os.utime(self.pulse, (946684800, 946684800))
+            return sample(i)
+
+        self.assertEqual(self.simulate(read, '--fault-file', str(self.fault)), 1)
+        self.assertEqual(self.pulse.read_bytes(), b'other')
+        self.assertEqual(self.pulse.stat().st_mtime, 946684800)
+        self.assertTrue(self.fault.exists())
+
+    def test_expected_database_uuid_is_checked_from_the_first_sample_without_disclosure(self):
+        expected = 'ABCDEF01-0000-4444-8888-000000000002'
+        observed = {}
+
+        def read(i):
+            observed[i] = self.fault.exists(), self.pulse.exists()
+            app, db, host = sample(i)
+            if i >= 3:
+                db['uuid'] = expected.lower()
+            return app, db, host
+
+        with redirect_stderr(StringIO()) as errors, redirect_stdout(StringIO()) as out:
+            code = self.simulate(read, '--fault-file', str(self.fault), '--server-uuid', expected)
+        self.assertEqual(code, 1)
+        self.assertEqual(observed[3], (True, False))
+        self.assertEqual(observed[4], (True, True))
+        report = json.loads(self.output.read_bytes())
+        self.assertFalse(report['ok'])
+        self.assertEqual(report['failedSamples'], 1)
+        text = errors.getvalue() + out.getvalue() + ''.join(
+            path.read_text() for path in (self.output, self.fault, self.pulse))
+        for value in (UID, expected):
+            self.assertNotIn(value.lower(), text.lower())
+
+    def test_malformed_expected_uuid_is_rejected_without_echoing_input(self):
+        with redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit) as stop:
+            self.simulate(sample, '--server-uuid', UID + 'private')
+        self.assertEqual(stop.exception.code, 2)
+        self.assertNotIn(UID, errors.getvalue())
+        self.assertFalse(self.output.exists())
+
+    def test_rejects_existing_or_shared_fault_paths_before_sampling(self):
+        self.fault.write_bytes(b'private')
+        for conflict in (self.fault, self.output, self.cnf):
+            with self.subTest(path=conflict), redirect_stderr(StringIO()) as errors:
+                code = self.simulate(sample, '--fault-file', str(conflict))
+                self.assertEqual(code, 1)
+                self.assertFalse(self.output.exists())
+                self.assertEqual(self.fault.read_bytes(), b'private')
+                self.assertNotIn(str(conflict), errors.getvalue())
+
+    def test_late_file_collision_cannot_overwrite_or_suppress_the_audit(self):
+        def read(i):
+            if i == 1:
+                self.fault.write_bytes(b'created after startup')
+                raise OSError('private')
+            return sample(i)
+
+        self.assertEqual(self.simulate(read, '--fault-file', str(self.fault)), 1)
+        self.assertEqual(self.fault.read_bytes(), b'created after startup')
+        self.assertEqual(json.loads(self.output.read_bytes())['failedSamples'], 1)
+
+    def test_cannot_signal_fault_exits_with_incomplete_report(self):
+        directory = self.fault.parent / 'markers'
+        directory.mkdir()
+
+        def read(i):
+            if i == 2:
+                (directory / 'failed.pulse').unlink(missing_ok=True)
+                directory.rmdir()
+                raise OSError('private')
+            return sample(i)
+
+        code = self.simulate(read, '--fault-file', str(directory / 'failed'))
+        self.assertEqual(code, 1)
+        report = json.loads(self.output.read_bytes())
+        self.assertFalse(report['ok'])
+        self.assertEqual(report['failedSamples'], 1)
+        self.assertEqual(report['durationMs'], 2000)
+
     def test_refuses_nonisolated_or_default_targets_without_exposing_diagnostics(self):
         for switches in (['--port', '18211'], ['--isolated-test-db', '--port', '8080']):
             proc = subprocess.run([sys.executable, '-B', str(SCRIPT), *switches,
@@ -254,29 +454,24 @@ class MonitorCli(unittest.TestCase):
             self.assertNotIn('Traceback', proc.stderr)
 
     def test_signal_flushes_only_one_sanitized_json_document(self):
-        with TemporaryDirectory() as directory:
-            output = Path(directory) / 'report.json'
-            cnf = Path(directory) / 'client.cnf'
-            cnf.write_text('[client]\nhost=127.0.0.1\nport=13411\nuser=root\npassword=private\n')
-            cnf.chmod(0o600)
-            count = 0
+        self.cnf.write_text('[client]\nhost=127.0.0.1\nport=13411\nuser=root\npassword=private\n')
+        self.cnf.chmod(0o600)
+        count = 0
 
-            def read():
-                nonlocal count
-                self.assertFalse(output.exists())
-                count += 1
-                if count == 1:
-                    signal.raise_signal(signal.SIGTERM)
-                return sample(count)
+        def read():
+            nonlocal count
+            self.assertFalse(self.output.exists())
+            count += 1
+            if count == 1:
+                signal.raise_signal(signal.SIGTERM)
+            return sample(count)
 
-            args = ['--isolated-test-db', '--port', '18211', '--client-config', str(cnf),
-                    '--output', str(output)]
-            with patch.object(monitor, 'make_reader', return_value=read):
-                code = monitor.main(args)
-            self.assertEqual(code, 0)
-            self.assertEqual(json.loads(output.read_text())['samples'], 2)
-            self.assertNotIn('private', output.read_text())
-            self.assertEqual(set(Path(directory).iterdir()), {cnf, output})
+        with patch.object(monitor, 'make_reader', return_value=read):
+            code = monitor.main(self.base)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(self.output.read_text())['samples'], 2)
+        self.assertNotIn('private', self.output.read_text())
+        self.assertEqual(set(self.output.parent.iterdir()), {self.cnf, self.output})
 
 
 if __name__ == '__main__':

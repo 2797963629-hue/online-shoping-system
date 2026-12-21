@@ -164,7 +164,7 @@ def verify_evidence(proof, seconds):
     return summary
 
 
-def verify_monitor(data, seconds):
+def verify_monitor(data, seconds, users=10000):
     expect(data, ok=True, failedSamples=0)
     require(integer(data['burstSamples'], 1) <= integer(data['samples'], 2), 'burst size')
     require(integer(data['readyAtMs']) < integer(data['durationMs'], seconds * 1000), 'time span')
@@ -174,7 +174,7 @@ def verify_monitor(data, seconds):
                 'overdueGroups', 'poolAcquireMaxNanos'):
         require(integer(burst[key]) <= integer(peak[key]), 'resource peak')
     for record in (peak, burst):
-        expect(record, activeStreams=10000)
+        expect(record, activeStreams=users)
     expect(data['poolDelta'], poolTimeouts=0)
     integer(data['poolDelta']['poolAcquisitions'], 1)
     integer(data['poolDelta']['poolAcquireNanos'])
