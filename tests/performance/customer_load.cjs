@@ -41,6 +41,9 @@ const members = [], groups = new Set(), orderIds = new Set(), receiptProofs = []
 const subscriptions = new http.Agent({keepAlive:true,maxSockets:users,maxFreeSockets:1});
 const freeMiB = () => Math.floor(require('node:os').freemem()/1048576);
 let ready = 0, pulse = 0, disconnected = 0, notifications = 0, minFree = Infinity;
+let attempted = 0, firstStreamFailure, rejectHandshake;
+const streamCodes = new Set(['ECONNRESET','ECONNREFUSED','ETIMEDOUT','EPIPE','EADDRINUSE','EMFILE',
+    'EADDRNOTAVAIL','ENFILE','ENOBUFS','ENETUNREACH','EHOSTUNREACH','ECONNABORTED']);
 let begin, changeStart, orderMinute, deadline;
 const catalog = {events:0, covered:0, initial:0, followup:0, batches:0, pending:0, tail:0, tailDue:0,
     stockChecks:0};
@@ -73,20 +76,39 @@ function resources() {
 }
 
 function subscribe(member) {
+    attempted++;
     let closed = false, opened = false, heartbeat = false, tail = '';
-    const close = () => { if (!closed) disconnected++; closed = true; };
+    function close(cause) {
+        // An HTTP rejection can also emit error and close on both objects.
+        // Count the connection once and never overwrite its original cause.
+        if (closed) return;
+        closed = true;
+        disconnected++;
+        firstStreamFailure ??= {at:now(),error:'sse-'+cause};
+        if (rejectHandshake) rejectHandshake(new Error(firstStreamFailure.error));
+    }
+    const ended = ()=>close(opened ? 'closed-after-ready' : 'closed-before-ready');
+    const failed = e=>close(streamCodes.has(e?.code) ? e.code : 'socket-error');
     member.orders = member.cart = 0;
     const path = storefront ? '/api/events?scope=storefront&expectedUserId='+member.id :
         '/api/events?scope=customer';
     const headers = {Cookie:member.cookie};
     if (!storefront) headers['X-Expected-User'] = String(member.id);
-    const req = http.get({host, port, agent:subscriptions, path, headers},res=>{
-        if (res.statusCode!==200 || !res.headers['content-type']?.includes('text/event-stream'))
-            return req.destroy();
+    function receive(res) {
+        res.on('close',ended);
+        res.on('error',failed);
+        if (res.statusCode!==200) {
+            close(Number.isInteger(res.statusCode) && res.statusCode>=100 && res.statusCode<=599
+                ? 'HTTP-'+res.statusCode : 'invalid-status');
+            return res.destroy();
+        }
+        if (!/^text\/event-stream\s*(?:;|$)/i.test(res.headers['content-type']||'')) {
+            close('content-type');
+            return res.destroy();
+        }
         res.setEncoding('utf8');
-        res.on('close',close);
-        res.on('error',close);
         res.on('data',chunk=>{
+            if (closed) return;
             const records = (tail+chunk).split(/\r?\n\r?\n/);
             tail = records.pop();
             for (const record of records) {
@@ -123,25 +145,39 @@ function subscribe(member) {
                 } catch { fail('stream','invalid-event'); }
             }
         });
-    });
-    req.on('error',close);
-    req.on('close',close);
+    }
+    try {
+        const req = http.get({host,port,agent:subscriptions,path,headers},receive);
+        req.on('error',failed);
+        req.on('close',ended);
+    } catch (e) { failed(e); }
 }
 
 async function subscribeAll() {
-    const batch = budget(100);
-    for (let i=0; i<members.length; i+=batch) {
+    const {size,delay} = worker ? pool.streamBatch(users,workers) : {size:100,delay:150};
+    for (let i=0; i<members.length && !disconnected; i+=size) {
         resources();
-        check(!disconnected);
-        for (const member of members.slice(i,i+batch)) subscribe(member);
-        await sleep(150);
+        for (const member of members.slice(i,i+size)) {
+            subscribe(member);
+            if (disconnected) break;
+        }
+        await sleep(delay);
     }
     const end = now()+10000;
     while (ready<members.length && !disconnected && now()<end) await sleep(100);
-    if (!worker) {
-        report({ready,disconnected,minFree});
-        check(ready===users && !disconnected);
-    }
+    if (firstStreamFailure) throw new Error(firstStreamFailure.error);
+    if (ready!==members.length) throw new Error('sse-ready-timeout');
+    if (!worker) report({ready,disconnected,minFree});
+}
+
+// A ready shard must still fail immediately if a stream closes while
+// another shard is handshaking. Do not mask it with the later timeout.
+async function waitForStart() {
+    const failure = new Promise((_,reject)=>{rejectHandshake = reject;});
+    try {
+        if (streams) await Promise.race([failure,subscribeAll()]);
+        return await Promise.race([failure,worker.barrier('subscribed',{ready,disconnected,minFree})]);
+    } finally { rejectHandshake = undefined; }
 }
 const timings = new Map();
 const failures = {};
@@ -149,6 +185,8 @@ let active = 0, peak = 0, errors = 0, confirmed = 0, accounts = 0;
 function check(valid) { if (!valid) throw new Error('invalid-response'); }
 function validId(value) { return Number.isSafeInteger(value) && value>0; }
 function reason(e) {
+    if (/^sse-(?:HTTP-[1-5]\d\d|invalid-status|content-type|ready-timeout|closed-(?:before|after)-ready|socket-error)$/.test(e?.message) ||
+        (e?.message?.startsWith('sse-') && streamCodes.has(e.message.slice(4)))) return e.message;
     if (['ECONNRESET','ECONNREFUSED','ETIMEDOUT','EPIPE','EADDRINUSE','EMFILE'].includes(e?.code))
         return e.code;
     if (/^(HTTP-\d{3}|invalid-response|invalid-json|timeout|worker-exit|worker-timeout|free-memory-under-320-MiB)$/.test(e?.message))
@@ -512,6 +550,8 @@ async function coordinate() {
         ready += part.ready;
         pulse += part.pulse;
         disconnected += part.disconnected;
+        if (part.firstStreamFailure && (!firstStreamFailure || part.firstStreamFailure.at<firstStreamFailure.at))
+            firstStreamFailure = part.firstStreamFailure;
         notifications += part.notifications;
         mismatches += part.mismatches;
         minFree = Math.min(minFree,part.minFree);
@@ -519,7 +559,7 @@ async function coordinate() {
     }
     if (groups.size!==receiptProofs.length || orderIds.size!==receiptProofs.length)
         fail('order','invalid-response');
-    if (streams) report({ready,pulse,disconnected,notifications,mismatches,minFree});
+    if (streams) report({ready,pulse,disconnected,notifications,mismatches,minFree,streamError:firstStreamFailure?.error});
     finish(elapsed);
 }
 
@@ -545,10 +585,10 @@ async function run() {
     const start = now();
     await prepare();
     if (!worker) report({accounts,setup_seconds:+((now()-start)/1000).toFixed(2)});
-    if (streams) await subscribeAll();
+    if (streams && !worker) await subscribeAll();
     const planned = users*6*repeats;
     if (worker) {
-        ({begin} = await worker.barrier('subscribed',{ready,disconnected,minFree}));
+        ({begin} = await waitForStart());
         if (storefront) {
             process.once('message',msg=>{
                 changeStart = msg.changeStart;
@@ -561,6 +601,8 @@ async function run() {
     let probe = 0, local = 0;
     let cursor = 0;
     while (cursor < planned) {
+        // A ready connection can disappear while another shard is still opening.
+        if (cursor===0 && firstStreamFailure) throw new Error(firstStreamFailure.error);
         if (now()-begin>=probe) { resources(); trace?.flush(); probe+=500; }
         if (!worker && storefront && changeStart===undefined && now()-begin>=2000) {
             changeStart = now();
@@ -603,14 +645,15 @@ async function run() {
         }
         mismatches = members.filter(m=>m.orders!==(m.kind===0?2*repeats:0) ||
             m.cart!==(m.kind>=1 && m.kind<=4?repeats:0) || m.waiting).length;
-        if (!worker) report({ready,pulse,disconnected,notifications,mismatches,minFree});
+        if (!worker) report({ready,pulse,disconnected,notifications,mismatches,minFree,streamError:firstStreamFailure?.error});
         if (pulse!==members.length || disconnected || mismatches) errors++;
     }
     const elapsed = (now()-begin)/1000;
     if (worker) {
         trace.flush();
         return worker.done({type:'result',result:{elapsed,series,timings,catalog,minutes,groups,orderIds,
-            errors,failures,confirmed,receiptProofs,ready,pulse,disconnected,notifications,mismatches,minFree}});
+            errors,failures,confirmed,receiptProofs,ready,pulse,disconnected,firstStreamFailure,
+            notifications,mismatches,minFree}});
     }
     finish(elapsed);
 }
@@ -641,6 +684,11 @@ function finish(elapsed) {
 run().catch(e=>{
     const error = reason(e);
     const event = {error,accounts:e.accounts??accounts,passed:false};
+    if (error.startsWith('sse-')) {
+        const sample = worker || !pool ? {ready,disconnected,attempted,expected:members.length,minFree} : e;
+        Object.assign(event,{readyScope:pool ? 'worker' : 'all',ready:sample.ready,disconnected:sample.disconnected,
+            attempted:sample.attempted,expected:sample.expected,minFree:sample.minFree});
+    }
     if (error==='free-memory-under-320-MiB') {
         event.minFree = e.minFree??minFree;
         event.elapsed_seconds = e.elapsed_seconds??(begin===undefined || begin>now() ? null : +((now()-begin)/1000).toFixed(3));

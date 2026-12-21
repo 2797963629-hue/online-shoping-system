@@ -6,6 +6,7 @@ This offline check can only compare the aggregates emitted by the driver.
 import argparse
 import json
 import math
+import re
 import sys
 
 
@@ -15,6 +16,13 @@ ERROR_CLASSES = ('dropped', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 
 FAILURE_KEYS = ' '.join(f'{name}-{kind}' for name in (*OPERATIONS, 'refresh')
                         for kind in ERROR_CLASSES) + (
     ' stream-missing-private stream-unexpected-private stream-invalid-event')
+
+
+def stream_reason(error):
+    return isinstance(error, str) and re.fullmatch(
+        r'sse-(?:HTTP-[1-5][0-9]{2}|closed-(?:before|after)-ready|ready-timeout|invalid-status|'
+        r'content-type|socket-error|ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EADDRINUSE|'
+        r'EADDRNOTAVAIL|EMFILE|ENFILE|ENOBUFS|ENETUNREACH|EHOSTUNREACH|ECONNABORTED)', error)
 
 
 def invalid_number(_):
@@ -160,6 +168,11 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
     start = fields(rows.get('start'), 'ready disconnected minFree')
     stream = fields(rows.get('stream'), 'ready disconnected minFree pulse mismatches notifications')
     result.update(start=start, stream=stream, minFree=stream['minFree'])
+    if 'streamError' in rows.get('stream', {}):
+        check('sse.streamError', False)
+        error = rows['stream']['streamError']
+        if stream_reason(error):
+            stream['streamError'] = error
     for phase, values in (('start', start), ('end', stream)):
         check(f'sse.{phase}.ready', values['ready'] == users)
         check(f'sse.{phase}.disconnected', values['disconnected'] == 0)
@@ -198,6 +211,11 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
         abort = rows['abort']
         result.update(fields(abort, 'accounts minFree elapsed_seconds', ('elapsed_seconds',)))
         result['memory_guard_triggered'] = abort.get('error') == 'free-memory-under-320-MiB'
+        error = abort.get('error')
+        scope = abort.get('readyScope')
+        if scope in ('all', 'worker') and stream_reason(error):
+            result['handshake'] = dict(reason=error, scope=scope,
+                                       **fields(abort, 'attempted expected ready disconnected'))
 
     result['operations'] = {name: metric('operations.' + name, rows.get(name), count)
                             for name, count in operation_counts(users, n).items()}

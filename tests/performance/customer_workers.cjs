@@ -4,6 +4,12 @@ const {fork} = require('node:child_process');
 const now = () => Number(process.hrtime.bigint())/1e6;
 const share = (total,rank,n) => Math.floor(total/n)+(rank<total%n ? 1 : 0);
 
+// Both plans open 100 streams per 150 ms globally. Only smooth the dual
+// process 10k setup. No change to the timed base or refresh schedules.
+function streamBatch(users,n) {
+    return users===10000 && n===2 ? {size:10,delay:30} : {size:100/n,delay:150};
+}
+
 // Keep the original global time slots. Rotate owners so neither the buyer
 // role (every 20th) nor an individual buy wave (every 80th) hits one process.
 const owner = (i,n) => (i+Math.floor(i/20)+Math.floor(i/80))%n;
@@ -243,7 +249,7 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
     });
 }
 
-module.exports = {now,owner,share,coverage,recorder,timeline,mergeHistogram,coordinate};
+module.exports = {now,owner,share,streamBatch,coverage,recorder,timeline,mergeHistogram,coordinate};
 if (require.main===module) {
     // capacity.py can kill the coordinator on failure. No orphan may continue
     // issuing requests when that private IPC pipe disappears.

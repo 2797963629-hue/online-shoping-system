@@ -127,6 +127,8 @@ jobs:
           from pathlib import Path
           # Only the numeric allowlist from strict_evidence is published.
           proof = json.loads(Path(sys.argv[1]).read_bytes())
+          if proof.get('handshake'):
+              print('::notice title=Handshake issue::' + json.dumps(proof['handshake']))
           raw = json.dumps(proof, separators=(',', ':'), allow_nan=False).encode()
           print('::notice title=Aggregate evidence::gougo-v1-' + base64.b64encode(zlib.compress(raw, 9)).decode())
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as page:

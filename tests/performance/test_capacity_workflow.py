@@ -58,3 +58,7 @@ class WorkflowCheck(unittest.TestCase):
         self.assertIn('GOUGO_LOAD_LIMIT: "4096"', self.flow)
         self.assertIn('--warm-reads', self.flow.split('strict_evidence.py')[1])
         self.assertIn('::notice title=Runner data::gougo-runner-', self.flow)
+
+    def test_publish_only_allowlisted_handshake_failures(self):
+        self.assertIn("proof.get('handshake')", self.flow)
+        self.assertIn("::notice title=Handshake issue::", self.flow)

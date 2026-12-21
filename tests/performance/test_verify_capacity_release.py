@@ -105,6 +105,32 @@ def public_responses(data):
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_export_only_published_three_window_evidence(self):
+        from verify_capacity_release import export_run
+        valid = release()
+        for job_record in valid['jobs']:
+            job_record['runner'] = dict(cores=4, memoryMiB=15800)
+        api = public_responses(valid)
+        for job_record in valid['jobs']:
+            api[f"check-runs/{job_record['id']}/annotations"].append(
+                dict(message=json.dumps(job_record['summary'][0])))
+        calls = []
+
+        def fetch(path):
+            calls.append(path)
+            return api[path]
+
+        self.assertEqual(export_run(321, fetch), valid)
+        self.assertEqual(len(calls), 4)
+        api['check-runs/910/annotations'].pop()
+        with self.assertRaises(ValueError):
+            export_run(321, fetch)
+        api['actions/runs/321/jobs']['jobs'][0]['conclusion'] = 'failure'
+        with self.assertRaises(ValueError):
+            export_run(321, fetch)
+        with self.assertRaises(ValueError):
+            export_run(-1, fetch)
+
     def test_every_job_must_prove_preparation_and_use_the_new_inflight_budget(self):
         from verify_capacity_release import verify
         valid = release()

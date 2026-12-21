@@ -165,6 +165,14 @@ test('20-person blocks rotate order, cart and read slots across workers without 
     assert.deepEqual([0,1,2,3].map(i=>share(193,i,4)),[49,48,48,48]);
 });
 
+test('only dual-process ten-thousand-user handshakes smooth the original connection rate',()=>{
+    const {streamBatch} = require(modulePath);
+    for (const [users,n,size,delay] of [[10000,2,10,30],[10000,4,25,150],[10000,1,100,150],[20,2,50,150]]) {
+        assert.deepEqual(streamBatch(users,n),{size,delay});
+        assert.equal(size*n*150,100*delay);
+    }
+});
+
 test('peak is taken across overlapping intervals and writes in global chronological order',()=>{
     const {timeline} = require(modulePath);
     const events = [];
@@ -275,6 +283,11 @@ for (const fault of ['none','identity','stock','category','page']) {
         const setup = reports.find(r=>r.setup_seconds!==undefined);
         if (fault==='none') {
             assert.ok(streams>0);
+            assert.equal(summary.error,'sse-HTTP-503');
+            assert.equal(summary.readyScope,'worker');
+            assert.equal(summary.expected,10);
+            assert.equal(summary.ready,0);
+            assert.ok(summary.disconnected>0 && summary.disconnected<=summary.attempted);
             assert.deepEqual(firstStream,[20,20,0]);
             assert.deepEqual([new Set(profiles).size,new Set(pages).size],[20,20]);
             assert.deepEqual([setup.warmProfiles,setup.warmPages],[20,20]);

@@ -278,20 +278,56 @@ def verify(data, fetch=None):
         raise ValueError('invalid release') from error
 
 
+def export_run(run, fetch=github):
+    """Fetch all the evidence for one run. Reuse the public checks before writing."""
+    run = integer(run, 1)
+    endpoint = f'actions/runs/{run}/jobs'
+    source = fetch(endpoint)
+    expect(source, total_count=3)
+    require(len(source['jobs']) == 3, 'incomplete run')
+    cache = {endpoint: source}
+    data = dict(run=run, commit=source['jobs'][0]['head_sha'], jobs=[])
+    for official in source['jobs']:
+        expect(official, status='completed', conclusion='success', head_sha=data['commit'])
+        job = {k: official[k] for k in ('name', 'id', 'html_url', 'started_at', 'completed_at', 'conclusion')}
+        job['steps'] = steps(official)
+        path = f"check-runs/{integer(job['id'], 1)}/annotations"
+        rows = cache[path] = fetch(path)
+        for key, prefix in (('evidence', 'gougo-v1-'), ('monitor', 'gougo-monitor-'),
+                            ('runner', 'gougo-runner-')):
+            job[key] = annotation(rows, prefix)
+        job['summary'] = [decode(row['message']) for row in rows if row['message'].startswith('{')]
+        data['jobs'].append(job)
+    verify(data, fetch=cache.__getitem__)
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('path', type=Path)
-    parser.add_argument('--online', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--online', action='store_true')
+    mode.add_argument('--export-run', type=int, help='write a verified public run to a new JSON file')
     args = parser.parse_args()
+    online = args.online or args.export_run is not None
     try:
-        with args.path.open('rb') as source:
-            data = decode(source.read(MAX_BYTES + 1))
-        verify(data, fetch=github if args.online else None)
-    except (ValueError, OSError, HTTPException, RecursionError) as error:
+        if args.export_run is not None:
+            require(args.path.suffix.lower() == '.json', 'expected .json file')
+            data = export_run(args.export_run)
+            output = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + '\n'
+            require(len(output.encode('utf8')) <= MAX_BYTES, 'oversized export')
+            with args.path.open('x', encoding='utf8', newline='\n') as target:
+                target.write(output)
+        else:
+            with args.path.open('rb') as source:
+                data = decode(source.read(MAX_BYTES + 1))
+            verify(data, fetch=github if online else None)
+    except (ValueError, OSError, HTTPException, RecursionError, OverflowError,
+            KeyError, IndexError, TypeError, AttributeError, zlib.error) as error:
         reason = str(error) if isinstance(error, Rejected) else 'invalid or inaccessible evidence'
-        print(json.dumps(dict(ok=False, online=args.online, reason=reason)))
+        print(json.dumps(dict(ok=False, online=online, reason=reason)))
         return 1
-    print(json.dumps(dict(ok=True, online=args.online, run=data['run'], commit=data['commit'],
+    print(json.dumps(dict(ok=True, online=online, run=data['run'], commit=data['commit'],
                           seconds=sorted(WINDOWS.values()))))
     return 0
 

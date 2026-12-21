@@ -14,7 +14,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     duplicateCartEvent=false, delayStock=0, secretError=false, slowMiddle=false, refreshDelay=0,
     failPayment=false, lateInitial=false, readyName='ready', changeName='change', receipt={},
     freeMiB=()=>1024, firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0,
-    orderSendDelay=0, beforeOrderPush=7960, env={}, configOverrides={}}={}) {
+    orderSendDelay=0, beforeOrderPush=7960, env={}, configOverrides={},streamFaults=[],closeAtBarrier=false}={}) {
     const ids = Array.from({length:1001}, (_,i)=>i+1);
     const config = {port:18121, users:20, rps:2, seconds, productId:2000, keyword:'sample', ids,
         streams:true, storefront, categoryIds:[10,20], triggerId:801,...configOverrides};
@@ -60,13 +60,27 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     const http = {
         Agent:class { destroy(){} },
         get({path,headers}, receive) {
+            const fault = streamFaults[connections.length];
             connections.push({path,headers});
             const res = response();
+            const req = new EventEmitter();
+            res.destroy = req.destroy = ()=>{res.emit('close');req.emit('close');};
             sessions.get(headers.Cookie).stream = res;
             res.headers['content-type'] = 'text/event-stream';
+            if (typeof fault==='number') res.statusCode = fault;
+            if (fault==='content-type') res.headers['content-type'] = 'private-secret/text/event-stream';
+            if (fault?.code) {
+                later(()=>{
+                    req.emit('error',Object.assign(new Error('private-secret'),fault));
+                    req.emit('close');
+                },1);
+                return req;
+            }
             receive(res);
+            if (fault==='before') { res.destroy(); return req; }
             res.emit('data','event:'+readyName+'\ndata:{}\n\n:keepalive\n\n');
-            return new EventEmitter();
+            if (fault==='after') res.destroy();
+            return req;
         },
         request({path,headers},receive) {
             const req = new EventEmitter();
@@ -163,6 +177,19 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     const modules = {'node:http':http, 'node:timers/promises':{setTimeout:sleep},
         'node:perf_hooks':{performance:{now:()=>clock}}, 'node:fs':{readFileSync:()=>JSON.stringify(config)},
         'node:os':{freemem:()=>freeMiB(trigger!==undefined)*1048576}, 'node:crypto':require('node:crypto')};
+    if (closeAtBarrier) {
+        proc.send = ()=>{};
+        proc.env.GOUGO_LOAD_WORKERS = '2';
+        const worker = {rank:0,config,done:msg=>report(JSON.stringify(msg)),
+            async barrier(type) {
+                if (type==='subscribed') {
+                    sessions.get('id=1').stream.destroy();
+                    await Promise.resolve();
+                    throw new Error('worker-timeout');
+                }
+            }};
+        modules['./customer_workers.cjs'] = {...require('./customer_workers.cjs'),worker,now:()=>clock};
+    }
     await vm.runInNewContext(script,{require:key=>modules[key],console:{log:report},process:proc,
         Math:Object.assign(Object.create(Math),{random:()=>random}),setTimeout:later,clearTimeout:t=>timers.delete(t)});
     return {reports,reads,connections,summary:reports.at(-1),orders,payments,accounts:sessions.size,
@@ -223,9 +250,48 @@ test('one fixed deadline per batch, one follow-up after in-flight changes, no lo
     assert.equal(summary.passed,true);
 });
 
+test('first handshake failure is classified once, never retried and never includes response details',async ()=>{
+    for (const [fault,expected] of [[401,'HTTP-401'],[503,'HTTP-503'],['content-type','content-type'],
+        ['before','closed-before-ready'],['after','closed-after-ready'],
+        [{code:'ECONNRESET'},'ECONNRESET'],[{code:'EMFILE'},'EMFILE'],
+        [{code:'private-secret'},'socket-error']]) {
+        const {reports,summary,exitCode,connections} = await scenario({streamFaults:[null,null,fault]});
+        assert.equal(summary.error,'sse-'+expected);
+        assert.equal(summary.readyScope,'all');
+        assert.equal(summary.expected,20);
+        assert.equal(summary.attempted,connections.length);
+        assert.equal(summary.disconnected,1);
+        assert.equal(summary.ready,summary.attempted-(fault==='after' ? 0 : 1));
+        assert.equal(new Set(connections.map(c=>c.headers.Cookie)).size,connections.length);
+        assert.equal(exitCode,1);
+        assert.equal(summary.passed,false);
+        assert.ok(!reports.some(r=>r.phase==='change'));
+        assert.doesNotMatch(JSON.stringify(reports),/private-secret|sample|qa72_|id=|keyword/i);
+    }
+});
+
+test('handshake failure in an early batch is not overwritten by a generic next-batch failure',async ()=>{
+    const {summary,connections} = await scenario({configOverrides:{users:200,rps:20},
+        streamFaults:[{code:'EADDRNOTAVAIL'},{code:'ECONNRESET'}]});
+    assert.equal(summary.error,'sse-EADDRNOTAVAIL');
+    assert.equal(summary.attempted,100);
+    assert.equal(connections.length,100);
+    assert.equal(summary.ready,98);
+    assert.equal(summary.disconnected,2);
+    assert.equal(summary.expected,200);
+});
+
+test('a ready shard dropping while awaiting other shards reports the close before the barrier timeout',async ()=>{
+    const {summary} = await scenario({closeAtBarrier:true});
+    assert.equal(summary.error,'sse-closed-after-ready');
+    assert.deepEqual([summary.readyScope,summary.ready,summary.expected,summary.disconnected],['worker',10,10,1]);
+});
+
 test('event names must match exactly, even when a suffix or comment contains a familiar name',async () => {
     const handshake = await scenario({readyName:'ready-later'});
     assert.equal(handshake.reports.find(r=>r.ready!==undefined).ready,0);
+    assert.equal(handshake.summary.error,'sse-ready-timeout');
+    assert.equal(handshake.summary.attempted,20);
     assert.equal(handshake.summary.passed,false);
     for (const changeName of ['changed','other\n:event:change']) {
         const {summary,reads} = await scenario({changeName});

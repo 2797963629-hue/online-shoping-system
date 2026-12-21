@@ -170,6 +170,29 @@ class StrictEvidence(unittest.TestCase):
             self.cli('', 2, users, seconds)
         self.cli(lines(sample()), 1, 10000, 900)
 
+    def test_early_sse_failure_keeps_only_safe_handshake_diagnostics(self):
+        for error in ('sse-HTTP-503', 'sse-closed-before-ready', 'sse-ECONNRESET', 'sse-ENETUNREACH',
+                      'sse-invalid-status', 'sse-private-secret'):
+            rows = [dict(error=error, attempted=50, expected=5000, ready=49, readyScope='worker',
+                         disconnected=1, raw='private-secret', accounts=10000)]
+            data = self.cli(lines(rows), 1, 10000, 180)
+            self.assertIn('driver.interrupted', data['issues'])
+            if 'secret' in error:
+                self.assertNotIn('handshake', data)
+            else:
+                self.assertEqual(data['handshake'], dict(reason=error, scope='worker',
+                                                       ready=49, attempted=50, disconnected=1, expected=5000))
+
+    def test_live_sse_error_can_never_pass_as_healthy(self):
+        rows = sample()
+        stream = next(r for r in rows if 'pulse' in r)
+        stream['streamError'] = 'sse-EHOSTUNREACH'
+        data = self.cli(lines(rows), 1)
+        self.assertIn('sse.streamError', data['issues'])
+        self.assertEqual(data['stream']['streamError'], 'sse-EHOSTUNREACH')
+        stream['streamError'] = 'private-secret'
+        self.assertNotIn('streamError', self.cli(lines(rows), 1)['stream'])
+
     def test_resource_abort_preserves_stop_measurement_without_success(self):
         rows = sample(10000, 900)
         rows[14:-3] = [dict(error='free-memory-under-320-MiB', minFree=317, accounts=10000,
