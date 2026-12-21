@@ -284,42 +284,45 @@ test('three complete minutes reuse sessions and issue distinct orders on the ori
     assert.equal(exitCode,0);
 });
 
-test('fifteen minutes reuse every session and reconcile the final tail and every minute',async () => {
-    const {reports,accounts,connections,orders,payments,summary,exitCode} =
-        await scenario({seconds:900,refreshDelay:40});
-    assert.equal(accounts,20);
-    assert.equal(connections.length,20);
-    assert.equal(reports.filter(r=>r.phase==='change').length,1);
-    assert.equal(reports.find(r=>r.notifications)?.notifications,90);
-    assert.equal(orders.at(-1).at,848000);
-    assert.equal(new Set(orders.map(o=>o.requestId)).size,15);
-    assert.equal(payments.length,15);
-    assert.equal(summary.receiptProofs.length,15);
-    assert.equal(summary.overall.count,1800);
-    assert.equal(summary.minutes.length,15);
-    for (const m of summary.minutes) {
-        assert.deepEqual([m.base.count,m.confirmed,m.added,m.notifications,m.followup],[120,1,4,6,20]);
-        assert.equal(m.refresh.count,m.batches);
-        assert.equal(m.passed,true);
-    }
-    assert.equal(summary.catalog.tailDue,1);
-    assert.equal(summary.catalog.tail,1);
-    assert.equal(summary.catalog.pending,0);
-    assert.deepEqual(summary.refreshStarts,{all:323,initial:20,later:303});
-    assert.equal(summary.refresh.count,323);
-    assert.equal(summary.passed,true);
-    assert.equal(exitCode,0);
-});
+for (const [seconds,repeats,lastOrder,reads] of [[900,15,848000,323],[1800,30,1748000,623]]) {
+    test(repeats+' minutes reuse every session and reconcile the final tail and every minute',async () => {
+        const {reports,accounts,connections,orders,payments,summary,exitCode} =
+            await scenario({seconds,refreshDelay:40});
+        assert.equal(accounts,20);
+        assert.equal(connections.length,20);
+        assert.equal(reports.filter(r=>r.phase==='change').length,1);
+        assert.equal(reports.find(r=>r.notifications)?.notifications,6*repeats);
+        assert.equal(orders.at(-1).at,lastOrder);
+        assert.equal(new Set(orders.map(o=>o.requestId)).size,repeats);
+        assert.equal(payments.length,repeats);
+        assert.equal(summary.receiptProofs.length,repeats);
+        assert.equal(summary.overall.count,120*repeats);
+        assert.equal(summary.minutes.length,repeats);
+        for (const m of summary.minutes) {
+            assert.deepEqual([m.base.count,m.confirmed,m.added,m.notifications,m.followup],[120,1,4,6,20]);
+            assert.equal(m.refresh.count,m.batches);
+            assert.equal(m.passed,true);
+        }
+        assert.equal(summary.catalog.tailDue,1);
+        assert.equal(summary.catalog.tail,1);
+        assert.equal(summary.catalog.pending,0);
+        assert.deepEqual(summary.refreshStarts,{all:reads,initial:20,later:reads-20});
+        assert.equal(summary.refresh.count,reads);
+        assert.equal(summary.passed,true);
+        assert.equal(exitCode,0);
+    });
 
-test('one missing order broadcast in minute 14 fails the long run',async () => {
-    const {summary,exitCode} = await scenario({seconds:900,missingMinute:14});
-    assert.equal(summary.overall.count,1800);
-    assert.deepEqual(summary.minutes.filter(m=>!m.passed).map(m=>m.minute),[14]);
-    assert.equal(summary.minutes[13].followup,19);
-    assert.equal(summary.failures['minute-14-target'],1);
-    assert.equal(summary.passed,false);
-    assert.equal(exitCode,1);
-});
+    test('one missing order broadcast in minute '+(repeats-1)+' fails the long run',async () => {
+        const missingMinute = repeats-1;
+        const {summary,exitCode} = await scenario({seconds,missingMinute});
+        assert.equal(summary.overall.count,120*repeats);
+        assert.deepEqual(summary.minutes.filter(m=>!m.passed).map(m=>m.minute),[missingMinute]);
+        assert.equal(summary.minutes[missingMinute-1].followup,19);
+        assert.equal(summary.failures['minute-'+missingMinute+'-target'],1);
+        assert.equal(summary.passed,false);
+        assert.equal(exitCode,1);
+    });
+}
 
 test('default and explicit candidate timers use 120–599 ms, legacy still reaches 2919 ms',async () => {
     for (const [stagger,at] of [[undefined,600],['candidate',600],['legacy',2920]]) {
@@ -462,6 +465,7 @@ for (const fault of ['duplicate','resetCart','missingMinute','duplicateCartEvent
 test('invalid customer loads fail before creating accounts',async () => {
     for (const configOverrides of [{seconds:0},{seconds:120},{seconds:181},{seconds:180,storefront:false},
         {seconds:900,storefront:false},{seconds:900,streams:false},{seconds:901},{stagger:'invalid'},
+        {seconds:1800,storefront:false},{seconds:1800,streams:false},{seconds:1799},{seconds:1801},
         {streams:false},{rps:3},{users:0},{users:21},{users:10020},{port:8080},{triggerId:2000},
         {productId:-1},{ids:[801]},{categoryIds:null},{storefront:'false'}]) {
         const {summary,exitCode,accounts} = await scenario({configOverrides});
@@ -502,6 +506,8 @@ storefront = ['--streams','--storefront']
 for flags, expected in [([],60),(['--streams'],60),
     (storefront+['--seconds','180'],180),(['--seconds','180'],None),
     (storefront+['--seconds','900'],900),(['--streams','--seconds','900'],None),
+    (storefront+['--seconds','1800'],1800),(['--streams','--seconds','1800'],None),
+    (storefront+['--seconds','1799'],None),(storefront+['--seconds','1801'],None),
     (storefront+['--seconds','120'],None),(storefront+['--seconds','901'],None),
     (storefront+['--stagger','legacy'],60),(storefront+['--stagger','candidate'],60),
     (storefront+['--stagger','unknown'],None),(['--stagger','candidate'],None)]:
@@ -565,6 +571,10 @@ verify(180,'8500 1500 2000 0',['3 3 3']*498+['2 2 2','4 4 4'],expected,False)
 verify(180,'8500 1500 2000 1',['3 3 3']*500,expected,False)
 verify(180,'8500 1501 2000 0',['3 3 3']*500,expected,False)
 verify(900,'2500 7500 2000 0',['15 15 15']*500,[500,7500,7500,2500,2000],True)
+expected=[500,15000,15000,5000,2000]
+verify(1800,'5000 15000 2000 0',['30 30 30']*500,expected,True)
+verify(1800,'5000 15000 2000 1',['30 30 30']*500,expected,False)
+verify(1800,'5000 15000 2000 0',['30 30 30']*498+['29 29 29','31 31 31'],expected,False)
 `],{cwd:__dirname,encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);
 });

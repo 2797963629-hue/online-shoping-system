@@ -807,6 +807,164 @@ test('商品图和名称可独立打开详情，快速查看与旧链接保留�
 
 const productRoute = {route:'/product.html',query:'?productId=1'};
 const storeRoute = {route:'/store.html',query:'?shopId=10'};
+const storeWithDetail = {...storeRoute,query:'?shopId=10&page=2&detail=1',customer:true};
+
+test('GG-038 店铺资料持续挂起时，页外详情收到全量售罄通知仍及时关闭购买入口',async t=>{
+    const m=await shop(t,76,storeWithDetail);
+    const dialog=m.get('dialog');
+    assert.deepEqual(m.ids(),[73,76]);
+    m.data.respond=url=>url.pathname==='/products/shops/10' && new Promise(()=>{});
+    m.data.items[0].stockQty=3;
+    m.source().changeStock([1]);
+    await m.tick();
+    assert.match(dialog.textContent,/库存 3 件/);
+    m.data.items[0].stockQty=0;
+    await m.change();
+    const immediate=dialog.textContent;
+    await m.tick(100500);
+    assert.match(dialog.textContent,/暂时缺货/);
+    assert.match(immediate,/暂时缺货/);
+    assert.equal(dialog.querySelector('.add'),null);
+    assert.ok(m.calls.every(c=>(c.options.method || 'GET')==='GET'));
+});
+
+test('GG-038 店铺资料每次都比超时上限慢，全量回查仍独立显示当前页售罄',async t=>{
+    const m=await shop(t,76,storeWithDetail);
+    m.data.respond=url=>url.pathname==='/products/shops/10' && new Promise(resolve=>
+        m.context.setTimeout(()=>resolve(json({shopId:10,shopName:'迟到店名'})),6000));
+    m.data.items[72].stockQty=0;
+    await m.change();
+    const immediate=m.results.textContent;
+    await m.tick(20000);
+    assert.match(m.results.textContent,/已售罄/);
+    assert.match(immediate,/已售罄/);
+    assert.deepEqual(m.ids(),[76,73]);
+    assert.equal(m.results.querySelectorAll('.add')[1].disabled,true);
+    assert.ok(m.paths('/products/shops/10').length>2);
+    assert.equal(m.get('store-name').textContent,'店铺0');
+});
+
+test('GG-038 店铺确认停业时取消未完成的分页，迟到数据不得恢复店铺和购买入口',async t=>{
+    const m=await shop(t,76,storeWithDetail);
+    let release,signal;
+    m.data.respond=(url,options)=>{
+        if (url.pathname==='/products/shops/10') return json({},404);
+        if (url.pathname==='/products/page') {
+            signal=options.signal;
+            return new Promise(resolve=>{ release=()=>resolve(productApi(m.data.items,url)); });
+        }
+    };
+    await m.change();
+    assert.equal(signal.aborted,true);
+    release();
+    await settle();
+    assert.deepEqual(m.ids(),[]);
+    assert.match(m.results.textContent,/暂停营业/);
+    assert.equal(m.get('dialog').open,false);
+    assert.equal(m.get('store-intro').textContent,'');
+});
+
+test('GG-038 首屏店铺资料挂起也不能永久阻塞后续全量校准',async t=>{
+    let signal;
+    const m=await shop(t,76,{...storeWithDetail,respond:(url,options)=>{
+        if (url.pathname==='/products/shops/10' && !signal) {
+            signal=options.signal;
+            return new Promise(()=>{});
+        }
+    }});
+    assert.equal(signal.aborted,false);
+    m.data.items[0].stockQty=0;
+    m.source().change();
+    await m.tick(20000);
+    assert.equal(signal.aborted,true);
+    assert.equal(m.get('store-name').textContent,'店铺0');
+    assert.match(m.get('dialog').textContent,/暂时缺货/);
+    assert.equal(m.get('dialog').querySelector('.add'),null);
+});
+
+test('GG-038 关闭挂起的快速查看会立即释放队列，下一次分页变化不用等超时',async t=>{
+    const m=await shop(t,76,storeWithDetail);
+    let signal;
+    m.data.respond=(url,options)=>{
+        if (url.pathname==='/products/1') {
+            signal=options.signal;
+            return new Promise(()=>{});
+        }
+    };
+    m.source().changeStock([1]);
+    await m.tick();
+    m.get('close').click();
+    assert.equal(signal.aborted,true);
+    await settle();
+    m.data.items[72].stockQty=2;
+    m.source().changeStock([73]);
+    await m.tick();
+    assert.match(m.results.textContent,/库存 2 件/);
+    assert.equal(m.get('dialog').open,false);
+});
+
+test('GG-038 纯库存按店铺分页和页外详情分别读取，分类与店铺资料只随全量通知更新',async t=>{
+    const m=await shop(t,76,storeWithDetail);
+    const reads=()=>[m.pages().length,m.paths('/products/1').length,m.paths('/products/shops/10').length];
+    assert.deepEqual(reads(),[1,1,1]);
+    m.data.items[0].stockQty=3;
+    m.source().changeStock([1]);
+    await m.tick();
+    assert.deepEqual(reads(),[1,2,1]);
+    m.data.items[72].stockQty=2;
+    m.source().changeStock([73]);
+    await m.tick();
+    assert.deepEqual(reads(),[2,2,1]);
+    assert.match(m.results.textContent,/库存 2 件/);
+    assert.equal(m.pages().at(-1).shopId,'10');
+    assert.equal(m.pages().at(-1).includeCategories,undefined);
+    assert.ok(m.find('礼品'));
+    m.source().changeStock([1,73]);
+    await m.tick();
+    assert.deepEqual(reads(),[3,3,1]);
+    await m.change();
+    assert.deepEqual(reads(),[4,4,2]);
+    assert.equal(m.pages().at(-1).includeCategories,'true');
+    assert.equal(m.paths('/products/categories').length,0);
+});
+
+for (const path of ['/products/page','/products/1','/products/shops/10','/products/categories']) {
+    test('GG-038 静默读取 '+path+' 超时可取消，保留原范围重试并丢弃迟到结果',async t=>{
+        const m=await shop(t,76,path==='/products/categories' ? {} : storeWithDetail);
+        let release,signal;
+        m.data.respond=(url,options)=>{
+            if (path==='/products/categories' && url.pathname==='/products/page' && !signal)
+                return json({items:products(24),total:76,page:1,pageSize:24});
+            if (url.pathname!==path || signal) return;
+            signal=options.signal;
+            return {ok:true,json:()=>new Promise(resolve=>{ release=resolve; })};
+        };
+        const before=m.paths(path).length;
+        m.data.items[72].stockQty=2;
+        m.data.items[0].stockQty=1;
+        if (path==='/products/page') m.source().changeStock([73]);
+        else if (path==='/products/1') m.source().changeStock([1]);
+        else m.source().change();
+        await m.tick();
+        assert.ok(signal && !signal.aborted);
+        await m.tick(10000);
+        assert.equal(signal.aborted,true);
+        if (path==='/products/categories') {
+            assert.equal(m.pages().length,3);
+            assert.ok(m.find('礼品'));
+        } else assert.equal(m.paths(path).length,before+2);
+        if (path==='/products/page' || path==='/products/1') assert.equal(m.paths('/products/shops/10').length,1);
+        release(path==='/products/page' ? {items:[products(73)[72]],page:2,pageSize:24,total:25} :
+            path==='/products/shops/10' ? {shopId:10,shopName:'旧店名'} :
+            path==='/products/categories' ? [] : products(1)[0]);
+        await settle();
+        if (path==='/products/1') assert.match(m.get('dialog').textContent,/仅剩 1 件/);
+        if (path==='/products/page') assert.match(m.results.textContent,/库存 2 件/);
+        if (path==='/products/shops/10') assert.equal(m.get('store-name').textContent,'店铺0');
+        if (path==='/products/categories') assert.ok(m.find('礼品'));
+        assert.ok(m.calls.every(c=>(c.options.method || 'GET')==='GET'));
+    });
+}
 
 test('GG-038 商城只跳过整页无关的库存通知，合并中命中最后一张卡片仍回读',async t=>{
     const m=await shop(t,26);
@@ -953,8 +1111,13 @@ test('GG-038 加购中暂缓的命中通知不会被后来的无关变更挤掉�
     await settle();
     m.data.items[0].stockQty=1;
     m.source().changeStock([1]);
-    await m.tick();
+    // 模拟加购请求跨过前台和静默目录的超时上限，目录保护不能取消或重发 POST。
+    await m.tick(16000);
     assert.equal(m.pages().length,1);
+    assert.equal(m.paths('/api/me/cart/1').length,1);
+    assert.equal(m.paths('/api/me/cart/1')[0].options.method,'POST');
+    assert.ok(!m.paths('/api/me/cart/1')[0].options.signal?.aborted);
+    assert.equal(m.results.querySelector('.add').disabled,true);
     m.data.cart=[{productId:1,quantity:1}];
     finish();
     await pending;

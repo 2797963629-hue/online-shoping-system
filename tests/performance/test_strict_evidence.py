@@ -21,7 +21,7 @@ def sample(users=200, seconds=60):
     }[users]
     n = seconds // 60
     paid = buyers * n
-    expected = [buyers, paid, paid, users - paid, adds]
+    expected = [buyers, paid, paid, users // 2 if seconds == 1800 else users - paid, adds]
     minutes = [dict(minute=m, base=metric(users * 6), refresh=metric(users * (2 if m == 1 else 1)),
                     batches=users * (2 if m == 1 else 1), confirmed=buyers, added=adds,
                     notifications=buyers * 6, followup=users, passed=True)
@@ -75,7 +75,7 @@ class StrictEvidence(unittest.TestCase):
             return result
 
     def test_boundary_pass_and_safe_output(self):
-        for users, seconds in ((200, 60), (10000, 180), (10000, 900)):
+        for users, seconds in ((200, 60), (10000, 180), (10000, 900), (10000, 1800)):
             with self.subTest(users=users, seconds=seconds):
                 rows = sample(users, seconds)
                 rows[-4]['overall']['untrusted'] = rows[-2]['unknown'] = 'private-secret'
@@ -89,6 +89,22 @@ class StrictEvidence(unittest.TestCase):
                 self.assertEqual(data['minutes'][-1]['minute'], seconds // 60)
                 self.assertEqual(data['restockToRead']['p99'], 1500)
                 self.assertEqual(data['reconciliation']['actual'], rows[-2]['actual'])
+
+    def test_half_hour_checks_late_minutes_and_positive_stock_independently(self):
+        rows = sample(10000, 1800)
+        rows[-4].update(workers=2, sockets=384, limit=2048)
+        options = ('--workers', '2', '--sockets', '384', '--limit', '2048')
+        proof = self.cli(lines(rows), 0, 10000, 1800, *options)
+        self.assertEqual(proof['reconciliation']['actual'], [500, 15000, 15000, 5000, 2000])
+        self.assertEqual(proof['stream']['notifications'], 90000)
+        self.assertEqual(proof['catalog']['followup'], 300000)
+        rows[-4]['minutes'][28]['followup'] -= 1
+        rows[-4]['minutes'][29]['refresh']['p99'] = 1001
+        for field in ('expected', 'actual', 'buyers_payments_reserves_stock_carts'):
+            rows[-2][field][3] = -5000
+        proof = self.cli(lines(rows), 1, 10000, 1800, *options)
+        for path in ('minutes.29.followup', 'minutes.30.refresh.p99', 'reconciliation.actual'):
+            self.assertIn(path, proof['issues'])
 
     def test_keeps_numeric_evidence_when_latency_hides_a_drop(self):
         rows = sample()
@@ -119,7 +135,7 @@ class StrictEvidence(unittest.TestCase):
         self.cli(lines(rows), 1)
 
     def test_invalid_workload_is_rejected(self):
-        for users, seconds in ((180, 60), (201, 60), (10020, 60), (200, 120)):
+        for users, seconds in ((180, 60), (201, 60), (10020, 60), (200, 120), (10000, 1799), (10000, 1801)):
             self.cli('', 2, users, seconds)
         self.cli(lines(sample()), 1, 10000, 900)
 

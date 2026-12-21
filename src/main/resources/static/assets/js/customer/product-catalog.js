@@ -28,7 +28,7 @@ const latestStock = new Map();
 let categoryId = params.get('categoryId') || '';
 let keyword = params.get('keyword')?.trim() || '';
 let rows = [], categories, activeRequest, detailRequest, toastTimer;
-let storeInfo;
+let storeInfo, storeRequest;
 let identity, user, identityToken = 0, cartQuantities, detail, latestCart, catalogStream;
 let identityRetry, identityFailures = 0, identityReady = false;
 const limitMessage = '已达库存上限，请到购物车查看';
@@ -70,6 +70,27 @@ async function read(path, signal, headers) {
     const response = await fetch(path, {signal,headers,cache:'no-store'});
     if (!response.ok) throw Object.assign(new Error(), {status:response.status});
     return response.json();
+}
+
+// 只限制公开目录 GET，包含响应正文。超时取消本次网络读取，保留外层请求的身份，
+// 让静默失败回到原队列重试；切页、关弹窗和离页则由外层主动取消。
+async function readCatalog(request, silent, start) {
+    const network = new AbortController();
+    const cancel = () => network.abort();
+    request.signal.addEventListener('abort',cancel,{once:true});
+    const timer = setTimeout(cancel,silent ? 5000 : 15000);
+    try {
+        const cancelled = new Promise((_,reject) => {
+            network.signal.addEventListener('abort',() => reject(network.signal.reason),{once:true});
+        });
+        return await Promise.race([start(network.signal),cancelled]);
+    } catch (error) {
+        cancel(); // 并行读取分页和店铺资料时，同时结束仍在等待的另一项。
+        throw error;
+    } finally {
+        clearTimeout(timer);
+        request.signal.removeEventListener('abort',cancel);
+    }
 }
 
 // 角标、可加数量和库存使用同一次读取。过期响应不会覆盖较新的账户或购物车。
@@ -432,7 +453,7 @@ async function readCategories(silent=false) {
     if (categoryRequest) return false;
     const request = categoryRequest = new AbortController();
     try {
-        const found = await read('/products/categories',request.signal);
+        const found = await readCatalog(request,silent,signal => read('/products/categories',signal));
         if (request.signal.aborted) return;
         if (!Array.isArray(found)) throw new Error();
         categories = found;
@@ -494,6 +515,8 @@ function showStore(info) {
     byId('filters').hidden = false;
 }
 function unavailableStore(message) {
+    activeRequest?.abort();
+    storeRequest?.abort();
     storeInfo = null;
     pageReady = false;
     rows = [];
@@ -509,20 +532,38 @@ function unavailableStore(message) {
     drawPages();
 }
 
-async function load(target, {silent=false,scroll=false,includeCategories=false}={}) {
+// 已核实店铺的资料与商品各自更新。资料慢时先展示本店分页，明确停业时撤下所有入口。
+async function refreshStore() {
+    if (storeRequest) return false;
+    const request = storeRequest = new AbortController();
+    try {
+        const info = await readCatalog(request,true,signal => read('/products/shops/' + shopId,signal));
+        if (!request.signal.aborted) showStore(info);
+    } catch (error) {
+        if (request.signal.aborted) return;
+        if (error.status !== 404) return false;
+        unavailableStore('店铺暂停营业或不存在，请返回商城看看其他商品。');
+    } finally {
+        if (storeRequest === request) storeRequest = null;
+    }
+}
+
+async function load(target, {silent=false,scroll=false,includeCategories=false,stockOnly=false}={}) {
     if (storePage && !validId(shopId)) return unavailableStore('店铺编号无效，请返回商城。');
     if (silent && (busy.size || activeRequest)) return false;
     activeRequest?.abort();
     const request = activeRequest = new AbortController();
-    pageReady = false;
     const before = purchaseVersion;
     const query = filters();
     // 店内分类与本店分页使用同一范围，不能回退到全站分类。
-    if (storePage) includeCategories = true;
+    if (storePage && !stockOnly) includeCategories = true;
+    // 店铺停业时主动撤销分页，下一次营业通知应立即生效。仅商城合并读取的分类需要补读。
+    const cancelled = () => includeCategories && !storePage ? false : undefined;
     query.set('pageSize',pageSize);
     query.set('sort',sort.value);
     if (includeCategories) query.set('includeCategories','true');
     if (!silent) {
+        pageReady = false;
         loading = true;
         // 请求完成前离开商城，返回时也能继续用户刚选择的页码和筛选。
         pageNumber = target;
@@ -535,15 +576,15 @@ async function load(target, {silent=false,scroll=false,includeCategories=false}=
     }
     try {
         let number = target;
-        let readStore = storePage && (silent || !storeInfo);
+        let readStore = storePage && !storeInfo;
         for (;;) {
             const sequence = ++stockSequence;
             query.set('page',number);
-            const [data,info] = await Promise.all([
-                read('/products/page?' + query,request.signal),
-                readStore ? read('/products/shops/' + shopId,request.signal) : null
-            ]);
-            if (request.signal.aborted) return includeCategories ? false : undefined;
+            const [data,info] = await readCatalog(request,silent,signal => Promise.all([
+                read('/products/page?' + query,signal),
+                readStore ? read('/products/shops/' + shopId,signal) : null
+            ]));
+            if (request.signal.aborted) return cancelled();
             if (silent && (busy.size || before !== purchaseVersion)) return false;
             if (readStore) {
                 showStore(info);
@@ -591,7 +632,7 @@ async function load(target, {silent=false,scroll=false,includeCategories=false}=
             return;
         }
     } catch (error) {
-        if (request.signal.aborted) return includeCategories ? false : undefined;
+        if (request.signal.aborted) return cancelled();
         if (storePage && error.status === 404)
             return unavailableStore('店铺暂停营业或不存在，请返回商城看看其他商品。');
         // 用户改正查询条件前，重试 400 只会产生相同的错误。
@@ -641,7 +682,7 @@ async function readDetail(silent) {
     const editing = () => silent && (busy.size || before !== purchaseVersion);
     if (!silent) body.setAttribute('aria-busy','true');
     try {
-        const p = await read('/products/' + id,request.signal);
+        const p = await readCatalog(request,silent,signal => read('/products/' + id,signal));
         if (stale()) return;
         if (editing()) return false;
         if (p.productId !== Number(id) || (storePage && p.shopId !== Number(shopId)))
@@ -762,25 +803,36 @@ if (byId('slides')) slides.forEach(([title,text],index) => {
 });
 let away = false, started = false;
 // 只对正库存之间的数量变化判断相关性。错峰等待期间可能已经翻页或打开了另一件商品。
-function unrelatedStock(stockIds) {
-    if (!stockIds?.size || detailRequest) return false;
+function stockTargets(stockIds) {
+    if (!stockIds?.size || detailRequest) return;
+    let list = false;
     if (!standalone) {
-        if (!pageReady || loading || activeRequest || categoryRequest || !categories) return false;
+        if (!pageReady || loading || activeRequest || categoryRequest || !categories) return;
         for (const {productId:id} of rows) {
-            if (!Number.isSafeInteger(id) || id <= 0 || stockIds.has(id)) return false;
+            if (!Number.isSafeInteger(id) || id <= 0) return;
+            if (stockIds.has(id)) list = true;
         }
-        if (!dialog.open) return true;
+        if (!dialog.open) return {list,detail:false};
     }
     // 从旧链接恢复的快速查看可能不在当前页。
     const id = detailId();
-    return validId(id) && detail?.productId === Number(id) && !stockIds.has(detail.productId);
+    if (validId(id) && detail?.productId === Number(id)) return {list,detail:stockIds.has(detail.productId)};
 }
 async function syncCatalog(topics, stockIds) {
     if (away || busy.size) return false;
     const first = !started;
     started = true;
     const catalogOnly = !first && topics?.size === 1 && topics.has('catalog');
-    if (catalogOnly && unrelatedStock(stockIds)) return;
+    const targets = catalogOnly && stockTargets(stockIds);
+    if (targets) {
+        // 库存仍为正数时，店铺资料、分类及排序范围不变。列表和详情各自按命中情况读取。
+        const updates = await Promise.all([
+            targets.list ? load(pageNumber,{silent:true,stockOnly:true}) : null,
+            targets.detail ? readDetail(true) : null
+        ]);
+        if (updates.includes(false)) return false;
+        return;
+    }
     if (standalone) return readDetail(!first);
     const interrupted = loading && !activeRequest;
     const combined = catalogOnly && !interrupted && !categoryRequest;
@@ -788,6 +840,7 @@ async function syncCatalog(topics, stockIds) {
     const restore = first && validId(resume) && (!storePage || validId(shopId));
     const updates = await Promise.all([
         combined || storePage ? null : readCategories(!first),
+        storePage && storeInfo ? refreshStore() : null,
         load(pageNumber,{silent:!first && !interrupted,includeCategories:combined}),
         restore ? openDetail(resume) : dialog.open ? readDetail(true) : null
     ]);
@@ -803,8 +856,8 @@ function suspendCatalog() {
 window.addEventListener('pagehide', () => {
     away = true;
     suspendCatalog();
-    for (const pending of [activeRequest,categoryRequest,detailRequest]) pending?.abort();
-    activeRequest = categoryRequest = detailRequest = null;
+    for (const pending of [activeRequest,categoryRequest,detailRequest,storeRequest]) pending?.abort();
+    activeRequest = categoryRequest = detailRequest = storeRequest = null;
 });
 window.addEventListener('pageshow', event => {
     away = false;

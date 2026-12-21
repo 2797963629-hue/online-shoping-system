@@ -13,7 +13,7 @@ def extract(rows, seconds):
     start, end = (r for r in rows if 'ready' in r)
     load, = (r for r in rows if 'overall' in r)
     audit, = (r for r in rows if r.get('phase') == 'reconciliation')
-    if (seconds not in (180, 900) or start['ready'] != 10000 or start['disconnected']
+    if (seconds not in (180, 900, 1800) or start['ready'] != 10000 or start['disconnected']
             or end['ready'] != 10000 or end['disconnected'] or end['mismatches']
             or load['errors'] or load['passed'] is not True or load['planned'] != seconds * 1000
             or load['push']['count'] != 10000 or load['restockToRead']['count'] != 10000

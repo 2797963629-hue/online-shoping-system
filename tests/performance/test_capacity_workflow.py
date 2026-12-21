@@ -16,7 +16,7 @@ class WorkflowCheck(unittest.TestCase):
         self.assertIn('docker compose down -v', self.flow)
 
     def test_keep_both_windows_and_no_retry(self):
-        self.assertIn('["180","900"]', self.flow)
+        self.assertIn('["180","900",', self.flow)
         self.assertIn('set -o pipefail', self.flow)
         self.assertIn('--customers --streams --storefront', self.flow)
         self.assertIn('ulimit -Sn 32768', self.flow)
@@ -45,3 +45,10 @@ class WorkflowCheck(unittest.TestCase):
         self.assertIn('gougo-monitor-', check)
         self.assertIn("['poolTimeouts']", check)
         self.assertIn("['activeStreams']", check)
+
+    def test_continuous_half_hour(self):
+        self.assertIn('["180","900","1800"]', self.flow)
+        self.assertIn('options: ["180", "900", "1800"]', self.flow)
+        self.assertIn('timeout-minutes: 65', self.flow)
+        self.assertIn('fail-fast: false', self.flow)
+        self.assertEqual(self.flow.count('tests/performance/capacity.py --port'), 1)

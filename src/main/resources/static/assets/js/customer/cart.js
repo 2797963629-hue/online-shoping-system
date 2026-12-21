@@ -1,5 +1,5 @@
-import {$, el, api, customer, feedback} from '../common/request.js?v=202612211601';
-import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612211601';
+import {$, el, api, customer, feedback} from '../common/request.js?v=202612211602';
+import {photo, groupByShop, money, unit, sum, cents} from '../common/shopping.js?v=202612211602';
 
 let items = [], busy = false, revision = 0;
 let cartStream, expired = false, recovering = false, reads = 0, applied = 0;

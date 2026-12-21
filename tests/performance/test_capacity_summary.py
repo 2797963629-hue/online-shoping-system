@@ -30,6 +30,20 @@ class TestSummary(unittest.TestCase):
         with self.assertRaises(ValueError):
             summary.extract(self.rows, 900)
 
+    def test_half_hour_needs_a_single_complete_window_and_all_receipts(self):
+        load, audit = self.rows[-2:]
+        load.update(planned=1800000, confirmed=15000, minutes=[dict(passed=True) for _ in range(30)])
+        load['overall']['count'] = 1800000
+        audit['receipt_rows'] = 15000
+        self.assertEqual(summary.extract(self.rows, 1800)['paid'], 15000)
+        audit['receipt_rows'] -= 1
+        with self.assertRaises(ValueError):
+            summary.extract(self.rows, 1800)
+        audit['receipt_rows'] += 1
+        load['minutes'].pop()
+        with self.assertRaises(ValueError):
+            summary.extract(self.rows, 1800)
+
     def test_no_strings(self):
         self.rows[2]["overall"]["p99"] = "private"
         with self.assertRaises(ValueError):

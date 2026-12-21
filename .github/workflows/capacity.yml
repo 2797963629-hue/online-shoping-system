@@ -5,7 +5,7 @@ name: Isolated storefront capacity
       seconds:
         description: Measured seconds after 10k registrations and streams
         type: choice
-        options: ["180", "900"]
+        options: ["180", "900", "1800"]
         default: "180"
   push:
     branches: [codex/multi-shop]
@@ -17,11 +17,11 @@ permissions:
 jobs:
   capacity:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
-        seconds: ${{ fromJSON(github.event_name == 'push' && '["180","900"]' || format('["{0}"]', inputs.seconds)) }}
+        seconds: ${{ fromJSON(github.event_name == 'push' && '["180","900","1800"]' || format('["{0}"]', inputs.seconds)) }}
     env:
       COMPOSE_PROJECT_NAME: gougo-load-${{ github.run_id }}-${{ github.run_attempt }}
       COMPOSE_FILE: compose.yaml:compose.redis.yaml:compose.capacity-ci.yaml
@@ -63,7 +63,7 @@ jobs:
               environment:
                 SPRING_DATASOURCE_URL: jdbc:mysql://db:13411/shopping_lab?allowPublicKeyRetrieval=true&sslMode=DISABLED
                 SHOP_EVENTS_CATALOG_DELAY_MS: "50"
-                JAVA_TOOL_OPTIONS: "-Xms1024m -Xmx2048m -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:CICompilerCount=2"
+                JAVA_TOOL_OPTIONS: "-Xms1024m -Xmx2048m -XX:+UseG1GC -XX:MaxGCPauseMillis=40 -XX:CICompilerCount=2"
               ulimits:
                 nofile: 65536
           YAML

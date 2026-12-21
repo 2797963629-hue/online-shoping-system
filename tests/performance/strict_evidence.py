@@ -272,7 +272,8 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None):
     for key in ('receipts_match', 'reconciled'):
         receipt[key] = flag(audit, key)
         check('reconciliation.' + key, receipt[key] is True)
-    target = [buyers, payments, payments, users - payments, adds]
+    initial_stock = users * 2 if seconds == 1800 else users
+    target = [buyers, payments, payments, initial_stock - payments, adds]
     for key in ('expected', 'actual', 'buyers_payments_reserves_stock_carts'):
         values = audit.get(key)
         receipt[key] = values if (isinstance(values, list) and len(values) == 5
@@ -284,7 +285,7 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--seconds', type=int, choices=(60, 180, 900), required=True)
+    parser.add_argument('--seconds', type=int, choices=(60, 180, 900, 1800), required=True)
     parser.add_argument('--users', type=int, required=True)
     parser.add_argument('--limit', type=int, default=384)
     parser.add_argument('--workers', type=int, choices=(1, 2, 4),

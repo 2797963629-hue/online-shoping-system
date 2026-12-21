@@ -64,15 +64,21 @@ jobs:
           echo "GOUGO_SESSION_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
       - name: Cross-node sessions, notifications, task races and failover
         id: cluster
-        env:
-          COMPOSE_FILE: compose.yaml:compose.cluster.yaml
         run: |
+          # Only this runner's gateway exposes the read route for the recovery check.
+          sed '/^[[:space:]]*location \/ {[[:space:]]*$/a\            add_header X-Gougo-Test-Upstream $upstream_addr;' \
+            deploy/cluster.conf > "$RUNNER_TEMP/cluster-ci.conf"
+          test "$(grep -Fc 'add_header X-Gougo-Test-Upstream $upstream_addr;' "$RUNNER_TEMP/cluster-ci.conf")" -eq 1
+          sed 's|\./deploy/cluster\.conf:|${RUNNER_TEMP:?}/cluster-ci.conf:|' \
+            compose.cluster.yaml > "$RUNNER_TEMP/compose.cluster-ci.yaml"
+          test "$(grep -Fc '${RUNNER_TEMP:?}/cluster-ci.conf:/etc/nginx/nginx.conf:ro' "$RUNNER_TEMP/compose.cluster-ci.yaml")" -eq 1
+          export COMPOSE_FILE="compose.yaml:$RUNNER_TEMP/compose.cluster-ci.yaml"
           docker compose pull sessions gateway
           docker compose up -d --no-build --pull never --wait --wait-timeout 240
           python -B tests/performance/cluster_probe.py --port "$GOUGO_PORT" --peer 18089 --gateway 18090 --isolated-test-db
           python -B tests/performance/cluster_jobs.py --port "$GOUGO_PORT" --peer 18089 --isolated-test-db --compose
           python -B tests/verify_database.py --compose
-          coproc SESSION { python -B -u tests/performance/cluster_failover.py --port "$GOUGO_PORT" --peer 18089 --gateway 18090 --isolated-test-db; }
+          coproc SESSION { python -B -u tests/performance/cluster_failover.py --port "$GOUGO_PORT" --peer 18089 --gateway 18090 --isolated-test-db --verify-upstreams; }
           probe_pid=$SESSION_PID
           for name in app peer sessions; do
             for direction in down up; do

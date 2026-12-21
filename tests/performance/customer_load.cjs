@@ -503,7 +503,7 @@ async function run() {
         typeof streams==='boolean' && typeof storefront==='boolean' &&
         validId(productId) && typeof keyword==='string' && keyword.length>0 &&
         Array.isArray(ids) && ids.length>=100 && ids.every(validId) &&
-        (seconds===60 || (storefront && (seconds===180 || seconds===900))) &&
+        (seconds===60 || (storefront && [180,900,1800].includes(seconds))) &&
         (stagger==='legacy' || stagger==='candidate') &&
         (!storefront || (streams && ids.includes(triggerId) && triggerId!==productId &&
             Array.isArray(categoryIds) && categoryIds.every(validId))));

@@ -96,6 +96,11 @@ class PrivateCapacityTest(unittest.TestCase):
         self.assertEqual(destinations, [(HOST, 18211), (HOST, 18211)])
 
     def test_batch_registration_stock_refresh_and_driver_share_the_verified_origin(self):
+        for seconds, stock in ((60, 20), (180, 20), (900, 20), (1800, 40)):
+            with self.subTest(seconds=seconds):
+                self.check_batch(seconds, stock)
+
+    def check_batch(self, seconds, stock):
         tag = 'qa71abcdef012345'
         items = [dict(productId=i, productName=tag+' sample', stockQty=1) for i in range(1, 1001)]
         products, stocks = [], []
@@ -130,7 +135,7 @@ class PrivateCapacityTest(unittest.TestCase):
             conn.sock = SimpleNamespace(sendall=raw.extend, makefile=makefile, close=lambda: None)
 
         args = SimpleNamespace(app_host=HOST, port=18211, customers=True, streams=True, storefront=True,
-                               burst=False, combined=False, users=20, seconds=60, rps=2, stagger='candidate')
+                               burst=False, combined=False, users=20, seconds=seconds, rps=2, stagger='candidate')
         out = io.StringIO()
         with patch.object(HTTPConnection, 'connect', connect), \
              patch.object(capacity, 'sql', return_value=' '.join(map(str, range(1, 1001)))), \
@@ -144,7 +149,8 @@ class PrivateCapacityTest(unittest.TestCase):
             config = json.loads(child.stdin.write.call_args.args[0])
         self.assertEqual((config['appHost'], config['port'], config['triggerId']), (HOST, 18211, 1002))
         self.assertTrue(config['streams'])
-        self.assertEqual(stocks, [('/api/merchant/products/1001/stock', 20),
+        self.assertEqual(config['seconds'], seconds)
+        self.assertEqual(stocks, [('/api/merchant/products/1001/stock', stock),
                                   ('/api/merchant/products/1002/stock', 1),
                                   ('/api/merchant/products/1002/stock', 1)])
         self.assertNotIn(HOST, out.getvalue())
