@@ -72,7 +72,7 @@ function simulatedWorkers(warm=false) {
         setTimeout(fn,ms){timers.set(fn,ms);return fn;},
         clearTimeout(fn){timers.delete(fn);}
     });
-    const result = mod.exports.coordinate({config:{users:2,seconds:900,storefront:true},n:2,warm,
+    const result = mod.exports.coordinate({config:{users:2,seconds:900,streams:true,storefront:true},n:2,warm,
         resources(){},onStart(){},write(){},report:msg=>reports.push(msg)});
     const send = (type,data={})=>children.forEach((c,i)=>c.emit('message',{type,ids:[i],cookies:[i],...data}));
     return {result,children,reports,timers,send};
@@ -91,6 +91,13 @@ test('warm phase has a separate timeout and releases subscriptions only after bo
         assert.deepEqual([...timers.values()],[60000]);
         assert.equal(reports.length,1);
         assert.deepEqual([reports[0].warmProfiles,reports[0].warmPages],[2,2]);
+        assert.equal(children[0].sent.at(-1).first,true);
+        assert.equal(children[1].sent.length,2); // initial config and warm phase only
+        const [timer] = timers.keys();
+        children[0].emit('message',{type:'firstReady',ready:1,attempted:1,disconnected:0});
+        assert.equal(children[1].sent.length,3);
+        assert.ok(timers.has(timer),'first connection must not reset the overall handshake timeout');
+        assert.ok(!reports.some(r=>r.ready));
     } finally {
         children[0].emit('exit',1);
         await result.catch(()=>{});
@@ -101,7 +108,11 @@ test('restock waits for every armed worker and successful results are acknowledg
     const {result,children,reports,timers,send} = simulatedWorkers();
     try {
         send('prepared');
-        send('subscribed');
+        assert.equal(children[0].sent.at(-1).first,true);
+        assert.equal(children[1].sent.length,1);
+        children[0].emit('message',{type:'firstReady',ready:1,attempted:1,disconnected:0});
+        send('subscribed',{ready:1,disconnected:0,minFree:640});
+        assert.equal(reports.find(r=>r.ready).ready,2);
         const [change] = [...timers].find(([,ms])=>ms===2250);
         change();
         const changes = ()=>reports.filter(r=>r.phase==='change').length;
@@ -122,6 +133,14 @@ test('restock waits for every armed worker and successful results are acknowledg
         children[0].emit('exit',1);
         await result.catch(()=>{});
     }
+});
+
+test('another shard cannot release the first real stream barrier',async ()=>{
+    const {result,children,send} = simulatedWorkers();
+    send('prepared');
+    children[1].emit('message',{type:'firstReady',ready:1,attempted:1,disconnected:0});
+    await assert.rejects(result,/invalid-response/);
+    assert.ok(children.every(c=>c.killed));
 });
 
 test('registration watchdog stops all workers if a barrier is never reached',async ()=>{
@@ -254,7 +273,7 @@ for (const fault of ['none','identity','stock','category','page']) {
             if (url.pathname==='/api/events') {
                 streams++;
                 firstStream ??= [profiles.length,pages.length,active];
-                res.writeHead(503);
+                res.writeHead(500);
                 return res.end();
             }
             assert.equal(sessions.size,20);
@@ -282,8 +301,9 @@ for (const fault of ['none','identity','stock','category','page']) {
         assert.ok(peak>0 && peak<=16);
         const setup = reports.find(r=>r.setup_seconds!==undefined);
         if (fault==='none') {
-            assert.ok(streams>0);
-            assert.equal(summary.error,'sse-HTTP-503');
+            assert.equal(streams,1);
+            assert.equal(summary.attempted,1);
+            assert.equal(summary.error,'sse-HTTP-500');
             assert.equal(summary.readyScope,'worker');
             assert.equal(summary.expected,10);
             assert.equal(summary.ready,0);
@@ -298,6 +318,41 @@ for (const fault of ['none','identity','stock','category','page']) {
         }
     });
 }
+
+test('two shards wait for one complete ready frame and reuse that same connection',{timeout:10000},async t=>{
+    const subscriptions = new Set();
+    let accounts = 0, first, premature = 0, released = false, requests = 0;
+    const {code,summary,reports} = await runDriver(t,async (req,res)=>{
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        if (req.url==='/api/accounts') {
+            const userId = ++accounts;
+            res.setHeader('Set-Cookie','id='+userId);
+            return res.end(JSON.stringify({userId,loginName:JSON.parse(body).loginName,roleCode:'customer'}));
+        }
+        if (req.url==='/api/me/addresses') return res.end('[{"addressId":1,"revision":1}]');
+        assert.ok(req.url.startsWith('/api/events?scope=storefront'));
+        requests++;
+        subscriptions.add(req.headers.cookie);
+        res.setHeader('Content-Type','text/event-stream');
+        if (!first) {
+            first = res;
+            res.write(':keepalive\n\nevent:ready\ndata:{}\n');
+            // Only the server delays here, to model a split SSE frame.
+            setTimeout(()=>{released=true;res.write('\n');},40);
+        } else {
+            if (!released) premature++;
+            res.write('event:ready\ndata:{}\n\n');
+            if (requests===20) first.end();
+        }
+    },{options:storefront});
+    assert.equal(premature,0);
+    assert.deepEqual([accounts,requests,subscriptions.size],[20,20,20]);
+    assert.equal(code,1);
+    assert.equal(summary.error,'sse-closed-after-ready');
+    assert.equal(summary.disconnected,1);
+    assert.ok(!reports.some(r=>r.phase==='change'));
+});
 
 test('distinct registrations across processes cannot reuse the same authenticated cookie', {timeout:10000},async t=>{
     let registrations = 0;

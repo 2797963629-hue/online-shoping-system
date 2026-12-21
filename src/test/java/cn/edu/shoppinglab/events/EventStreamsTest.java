@@ -18,15 +18,21 @@ import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.ParameterNameDiscoverer;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class EventStreamsTest {
     private static final Map<Audience, Set<String>> CHANGE = Map.of(Audience.CATALOG, Set.of("catalog"));
@@ -239,6 +245,22 @@ class EventStreamsTest {
         streams.sessionDestroyed(new HttpSessionEvent(session));
         streams.sessionDestroyed(new HttpSessionEvent(session));
         assertEquals(1, streams.activeStreams());
+    }
+
+    @Test
+    void storefrontHandshakeDoesNotDependOnParameterNameDiscovery() throws Exception {
+        var accounts = mock(AccountMapper.class);
+        when(accounts.profile(7)).thenReturn(Optional.of(new AccountMapper.Profile(7, "buyer", "customer")));
+        when(accounts.hasRole(7, "customer")).thenReturn(true);
+        var controller = new EventController(new SessionAccess(accounts), null, new EventStreams());
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        var adapter = mvc.getDispatcherServlet().getWebApplicationContext().getBean(RequestMappingHandlerAdapter.class);
+        adapter.setParameterNameDiscoverer(mock(ParameterNameDiscoverer.class));
+        var result = mvc.perform(get("/api/events").param("scope", "storefront")
+                        .param("expectedUserId", "7").sessionAttr(SessionAccess.USER_ID, 7L))
+                .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();
+        assertTrue(result.getResponse().getContentAsString().contains("event:ready"));
+        result.getRequest().getAsyncContext().complete();
     }
 
     @Test

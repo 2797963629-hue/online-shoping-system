@@ -237,6 +237,19 @@ class ReleaseChecks(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify(valid, fetch=altered.__getitem__)
 
+    def test_long_evidence_uses_bounded_numbered_annotations(self):
+        from verify_capacity_release import annotation, public_messages
+        import random
+        obj = {'samples': [random.Random(i).random() for i in range(900)]}
+        raw = json.dumps(obj).encode()
+        rows = [dict(message=m) for m in public_messages(raw)]
+        self.assertGreater(len(rows), 1)
+        self.assertTrue(all(len(r['message']) < 4096 for r in rows))
+        self.assertEqual(annotation(rows[::-1], 'gougo-v1-'), obj)
+        for incomplete in (rows[1:], rows + rows[:1], rows + [dict(message='gougo-v1-other')]):
+            with self.assertRaises(ValueError):
+                annotation(incomplete, 'gougo-v1-')
+
     def test_compressed_annotations_must_end_exactly_once_and_have_bounded_output(self):
         from verify_capacity_release import annotation
         compressed = zlib.compress(b'{}')

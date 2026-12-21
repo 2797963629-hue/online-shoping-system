@@ -14,7 +14,8 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     duplicateCartEvent=false, delayStock=0, secretError=false, slowMiddle=false, refreshDelay=0,
     failPayment=false, lateInitial=false, readyName='ready', changeName='change', receipt={},
     freeMiB=()=>1024, firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0,
-    orderSendDelay=0, beforeOrderPush=7960, env={}, configOverrides={},streamFaults=[],closeAtBarrier=false}={}) {
+    orderSendDelay=0, beforeOrderPush=7960, env={}, configOverrides={},streamFaults=[],closeAtBarrier=false,
+    firstTimeout=false}={}) {
     const ids = Array.from({length:1001}, (_,i)=>i+1);
     const config = {port:18121, users:20, rps:2, seconds, productId:2000, keyword:'sample', ids,
         streams:true, storefront, categoryIds:[10,20], triggerId:801,...configOverrides};
@@ -24,6 +25,9 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     function later(fn, delay) {
         const timer = {fn, due:clock+delay};
         timers.add(timer);
+        if (firstTimeout && delay===10000) queueMicrotask(()=>{
+            if (timers.delete(timer)) { clock=timer.due; fn(); }
+        });
         return timer;
     }
     async function sleep(ms) {
@@ -177,11 +181,12 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     const modules = {'node:http':http, 'node:timers/promises':{setTimeout:sleep},
         'node:perf_hooks':{performance:{now:()=>clock}}, 'node:fs':{readFileSync:()=>JSON.stringify(config)},
         'node:os':{freemem:()=>freeMiB(trigger!==undefined)*1048576}, 'node:crypto':require('node:crypto')};
-    if (closeAtBarrier) {
+    if (closeAtBarrier || firstTimeout) {
         proc.send = ()=>{};
         proc.env.GOUGO_LOAD_WORKERS = '2';
         const worker = {rank:0,config,done:msg=>report(JSON.stringify(msg)),
             async barrier(type) {
+                if (type==='prepared') return {first:true};
                 if (type==='subscribed') {
                     sessions.get('id=1').stream.destroy();
                     await Promise.resolve();
@@ -285,6 +290,14 @@ test('a ready shard dropping while awaiting other shards reports the close befor
     const {summary} = await scenario({closeAtBarrier:true});
     assert.equal(summary.error,'sse-closed-after-ready');
     assert.deepEqual([summary.readyScope,summary.ready,summary.expected,summary.disconnected],['worker',10,10,1]);
+});
+
+test('a missing first ready times out before opening any other session',async ()=>{
+    const {summary,connections,exitCode} = await scenario({firstTimeout:true,readyName:'ready-later'});
+    assert.equal(exitCode,1);
+    assert.equal(summary.error,'sse-ready-timeout');
+    assert.deepEqual([summary.readyScope,summary.attempted,summary.ready,summary.expected],['worker',1,0,10]);
+    assert.equal(connections.length,1);
 });
 
 test('event names must match exactly, even when a suffix or comment contains a familiar name',async () => {

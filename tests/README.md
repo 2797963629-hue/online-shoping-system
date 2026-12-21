@@ -71,6 +71,28 @@ python tests/verify_database.py --compose --fault-test 18088 --isolated-test-db 
 
 ## 独立性能复测
 
+### 第 18 轮复核方法
+
+工作流在隔离的 Linux runner 内先注册 10000 个不同账号。预读开启时，每个账号完成 1 次身份读取及 1 次带分类分页读取，20,000 次额外操作单独核验。首位顾客 SSE 就绪后，其余连接按全局每 30 毫秒 20 条建立，全部就绪后才开始正式窗口，失败不重试。工作流配置如下。应用使用容量模式与两级缓存，CI 的 Hikari 连接池上限为 20，G1 暂停目标为 40 ms。
+
+```text
+GOUGO_LOAD_WORKERS=2
+GOUGO_LOAD_SOCKETS=384
+GOUGO_LOAD_LIMIT=4096
+GOUGO_WARM_READS=1
+```
+
+从 GitHub 公开运行下载证据时，将 RUN_ID 换成同一次包含三档的运行编号。导出路径必须是新文件。无需令牌，公共 API 不可达或限额用完时可先运行本地核验，联网核验失败不得标为已复核。
+
+```shell
+python -B tests/performance/verify_capacity_release.py --export-run RUN_ID proof.json
+python -B tests/performance/verify_capacity_release.py proof.json
+python -B tests/performance/verify_capacity_release.py proof.json --online
+python -B tests/performance/render_capacity_report.py proof.json report.html
+```
+
+只接受三档全部成功且归属于同一提交的记录。离线脚本核对分钟、各类计数、交易、库存、连接与步骤，无法凭汇总重建每次请求或每个订单。在线模式另外核对公开任务、来源提交、关键步骤与汇总注解。全库检查由独立的 verify_database.py 执行，单独核对其步骤结论。HTML 仅从已通过离线核验的 JSON 生成，图表不依赖网络。
+
 ### 第十一轮 长连接与数据库采样
 
 [隔离压测工作流](../.github/workflows/capacity.yml) 在开发分支仅随工作流文件变更自动并行检查 180、900 和 1800 秒，也可在 Actions 手动选择其中一档。Linux 持续负载配置使用默认 50 ms 调度，JVM 初始堆 1024 MiB、上限 2048 MiB、两个 JIT 编译线程。与 28 ms 小堆试验分开报告。第 15 轮 CI 对照采用两个进程，合计 384 条 HTTP 连接，2048 个请求在途。第 18 轮另测预读版，将在途上限调至 4096，设置 GOUGO_WARM_READS=1 并用 strict_evidence.py --warm-reads 核实额外的一万次身份查询和一万次分类分页查询，不计入正式窗口。命令行也可用 GOUGO_LOAD_WORKERS（1、2、4）、GOUGO_LOAD_SOCKETS、GOUGO_LOAD_LIMIT 指定，默认仍为 1、192、384。进程间静态分配额度，单分片超过预算照常判失败。使用一次性 Linux runner 上的回环地址、专用非默认端口、随机口令与空卷。压测端和服务同机。仅完整通过逐分钟和对账校验的数字可写入摘要。
@@ -136,7 +158,7 @@ python -B tests/performance/capacity.py @options --customers --streams --storefr
 
 每次库存预占还会引发目录通知。旧版按 120–2,919 ms、候选按 120–599 ms 错峰调度合并通知，回读时同时核对分页、分类和商品顺序。每人还须成功处理下单阶段的目录变化。记录目录事件数、合并回查次数及尾批。以计划发出时刻为起点，基础与额外回读分别要求 P95 ≤ 300 ms、P99 ≤ 1 s。定时等待单独看待，计时包括压测端排队。所有请求须成功，心跳齐全，零断开，私有主题数及数据库对账一致。身份隔离另由 HTTP 多会话测试验证。模拟的是协议和首页的目录刷新，不含所有页面的私有附加请求、渲染和图片传输。
 
-**如何读结果**　`overall.count` 是成功完成的基础请求数，`catalog.batches` 是计划回读批数，`refresh.count` 是成功回读数。两类请求共享 192 个 HTTP 连接和 384 个在途名额。超过名额的 `*-dropped` 表示发出前漏掉的请求，验收失败。技术错误、校验失败和验收项均可计入 `errors`。检查最后的 `reconciliation` 及退出码，对应数组依次列出有付款与预占匹配的买家数、付款组数、预占记录数、剩余库存、购物车行数。目录 SQL 统计限于脚本匹配的公开商品视图查询。复测失败批次请换独立库，避免遗留未付订单在下一次测量中到期。
+**如何读结果**　`overall.count` 是成功完成的基础请求数，`catalog.batches` 是计划回读批数，`refresh.count` 是成功回读数。命令行默认两类请求共享 192 个 HTTP 连接和 384 个在途名额。第 18 轮预读版工作流改为合计 384 条连接和 4096 个在途名额，两个进程静态平分。超过名额的 `*-dropped` 表示发出前漏掉的请求，验收失败。技术错误、校验失败和验收项均可计入 `errors`。检查最后的 `reconciliation` 及退出码，对应数组依次列出有付款与预占匹配的买家数、付款组数、预占记录数、剩余库存、购物车行数。目录 SQL 统计限于脚本匹配的公开商品视图查询。复测失败批次请换独立库，避免遗留未付订单在下一次测量中到期。
 
 **关单对照**　同样的脚本先测基线 `cbeecb8`，再测当前版本。通过 HTTP 下单，核对当前实例的临时账号，只为这些结算组设置共同截止时间。按数据库时钟统计到期至状态日志写入的分位数，每约 100 ms 采样已提交的剩余组数。300 组目标是 10 秒内清空，逐单核对预占、释放、超时状态和零付款。用 `--lead 8` 可在打印 `armed` 后单独停下测试应用，保持隔离 MySQL 运行，到期后重启同一测试应用，验证积压自动恢复。采样包含停机和重启等待，超过目标会返回非零状态。
 
@@ -233,7 +255,7 @@ python -B tests/performance/cache_fault.py @options --timeout 150
 python -B tests/integration/test_cache_access.py --port 18121 --expect online
 ```
 
-3. 按第八轮组合负载准备新的独立库。对照时每次重建，旧节奏显式传 `--stagger legacy`，候选为 `--stagger candidate`。每轮单独监控内存，保留 320 MiB 保护线。将 180 改为 900 可做 15 分钟扩展测试，每分钟需独立达标。内存保护中止时记录 `minFree`（MiB）和 `elapsed_seconds`，正式计时前中止则耗时为 `null`。按失败样本保存并另做逐单核验，不要在内存不足的机器上反复加压。
+3. 按第八轮组合负载准备新的独立库。对照时每次重建，旧节奏显式传 `--stagger legacy`，候选为 `--stagger candidate`。每轮单独监控内存，保留 320 MiB 保护线。将 180 改为 900 可做 15 分钟扩展测试，1800 是单段 30 分钟，每分钟需独立达标。半小时仅将测试商品初始库存加倍以满足 15000 笔订单，必须剩余 5000 件。内存保护中止时记录 `minFree`（MiB）和 `elapsed_seconds`，正式计时前中止则耗时为 `null`。按失败样本保存并另做逐单核验，不要在内存不足的机器上反复加压。
 
 ```powershell
 python -B tests/performance/capacity.py @options --customers --streams --storefront --seconds 180 --stagger legacy

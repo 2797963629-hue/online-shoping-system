@@ -75,7 +75,7 @@ function resources() {
     if (minFree<320) throw new Error('free-memory-under-320-MiB');
 }
 
-function subscribe(member) {
+function subscribe(member,onReady) {
     attempted++;
     let closed = false, opened = false, heartbeat = false, tail = '';
     function close(cause) {
@@ -121,7 +121,11 @@ function subscribe(member) {
                         pulse++;
                     }
                 }
-                if (!opened && event==='ready') { opened=true; ready++; }
+                if (!opened && event==='ready') {
+                    opened = true;
+                    ready++;
+                    onReady?.();
+                }
                 if (event!=='change') continue;
                 try {
                     const {topics} = JSON.parse(data);
@@ -155,7 +159,8 @@ function subscribe(member) {
 
 async function subscribeAll() {
     const {size,delay} = worker ? pool.streamBatch(users,workers) : {size:100,delay:150};
-    for (let i=0; i<members.length && !disconnected; i+=size) {
+    // The first real subscriber remains open. Never send its cookie twice.
+    for (let i=attempted; i<members.length && !disconnected; i+=size) {
         resources();
         for (const member of members.slice(i,i+size)) {
             subscribe(member);
@@ -172,9 +177,21 @@ async function subscribeAll() {
 
 // A ready shard must still fail immediately if a stream closes while
 // another shard is handshaking. Do not mask it with the later timeout.
-async function waitForStart() {
+async function waitForStart(first) {
     const failure = new Promise((_,reject)=>{rejectHandshake = reject;});
     try {
+        if (first) {
+            resources();
+            let timer;
+            try {
+                await Promise.race([failure,new Promise((resolve,reject)=>{
+                    timer = setTimeout(()=>reject(new Error('sse-ready-timeout')),10000);
+                    subscribe(members[0],resolve);
+                })]);
+            } finally { clearTimeout(timer); }
+            if (firstStreamFailure) throw new Error(firstStreamFailure.error);
+            await Promise.race([failure,worker.barrier('firstReady',{ready,attempted,disconnected})]);
+        }
         if (streams) await Promise.race([failure,subscribeAll()]);
         return await Promise.race([failure,worker.barrier('subscribed',{ready,disconnected,minFree})]);
     } finally { rejectHandshake = undefined; }
@@ -256,8 +273,8 @@ async function prepare() {
     const ids = members.map(m=>m.id);
     if (worker) {
         const cookies = members.map(m=>createHash('sha256').update(m.cookie).digest('hex'));
-        await worker.barrier('prepared',{ids,cookies});
-        if (warm) await warmReads();
+        const release = await worker.barrier('prepared',{ids,cookies});
+        return warm ? warmReads() : release;
     } else check(new Set(ids).size===users && new Set(members.map(m=>m.cookie)).size===users);
 }
 
@@ -281,7 +298,7 @@ async function warmReads() {
         cursor = members.length;
         throw e;
     }
-    await worker.barrier('warmed',{warmProfiles,warmPages});
+    return worker.barrier('warmed',{warmProfiles,warmPages});
 }
 
 function action(m, cycle, i) {
@@ -583,12 +600,12 @@ async function run() {
     }
     if (pool && !worker) return coordinate();
     const start = now();
-    await prepare();
+    const release = await prepare();
     if (!worker) report({accounts,setup_seconds:+((now()-start)/1000).toFixed(2)});
     if (streams && !worker) await subscribeAll();
     const planned = users*6*repeats;
     if (worker) {
-        ({begin} = await waitForStart());
+        ({begin} = await waitForStart(release?.first));
         if (storefront) {
             process.once('message',msg=>{
                 changeStart = msg.changeStart;

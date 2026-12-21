@@ -64,6 +64,7 @@ jobs:
               environment:
                 SPRING_DATASOURCE_URL: jdbc:mysql://db:13411/shopping_lab?allowPublicKeyRetrieval=true&sslMode=DISABLED
                 SHOP_EVENTS_CATALOG_DELAY_MS: "50"
+                SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "20"
                 JAVA_TOOL_OPTIONS: "-Xms1024m -Xmx2048m -XX:+UseG1GC -Xlog:gc -XX:MaxGCPauseMillis=40 -XX:CICompilerCount=2"
               ulimits:
                 nofile: 65536
@@ -110,6 +111,7 @@ jobs:
                       totals['failedMinutes'] = [i for i, entry in enumerate(row['minutes'], 1) if entry.get('passed') is not True]
                   print('::notice title=Incomplete run::' + json.dumps(totals))
           PY
+              docker compose logs --no-color app | python -B tests/performance/stream_startup.py --stack
               exit 1
             }
           report=$(python -B tests/performance/capacity_summary.py "$DURATION" < "$RUNNER_TEMP/results.jsonl")
@@ -123,14 +125,17 @@ jobs:
             --workers "$GOUGO_LOAD_WORKERS" --sockets "$GOUGO_LOAD_SOCKETS" --limit "$GOUGO_LOAD_LIMIT" \
             < "$RUNNER_TEMP/results.jsonl" > "$RUNNER_TEMP/evidence.json" || rc=$?
           python - "$RUNNER_TEMP/evidence.json" <<'PY'
-          import base64, json, os, sys, zlib
+          import json, os, sys
+          sys.path.insert(0, 'tests/performance')
+          from verify_capacity_release import public_messages
           from pathlib import Path
           # Only the numeric allowlist from strict_evidence is published.
           proof = json.loads(Path(sys.argv[1]).read_bytes())
           if proof.get('handshake'):
               print('::notice title=Handshake issue::' + json.dumps(proof['handshake']))
           raw = json.dumps(proof, separators=(',', ':'), allow_nan=False).encode()
-          print('::notice title=Aggregate evidence::gougo-v1-' + base64.b64encode(zlib.compress(raw, 9)).decode())
+          for message in public_messages(raw):
+              print('::notice title=Aggregate evidence::' + message)
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as page:
               print('### Measured minutes\n\n|Minute|Base|P95 / P99 ms|Refresh|P95 / P99 ms|Paid|Cart adds|Covered|Passed|', file=page)
               print('|---|---|---|---|---|---|---|---|---|', file=page)

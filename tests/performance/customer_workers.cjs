@@ -119,7 +119,7 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
     const prepared = [], subscribed = [], orders = [], results = [];
     const totals = Array(n).fill(0);
     const setup = {accounts:config.users}, warmed = new Set();
-    let warmStart;
+    let warmStart, waitingFirst = false;
     const armed = new Set(), duration = (config.seconds??60)*1000;
     let change, guard, watchdog, begin, stopped = false, exited = 0;
     return new Promise((resolve,reject)=>{
@@ -146,7 +146,11 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
         function subscribe() {
             report(setup);
             watch(60000); // 100 global SSE handshakes per 150 ms plus readiness checks.
-            broadcast({});
+            // Rank zero owns user zero. Keep its peer behind the existing
+            // setup barrier until the first real stream receives ready.
+            waitingFirst = n===2 && config.storefront && config.streams;
+            if (waitingFirst) children[0].send({first:true});
+            else broadcast({});
         }
         function handle(rank,msg) {
             switch (msg.type) {
@@ -184,8 +188,13 @@ function coordinate({config,n,warm,report,write,resources,onStart}) {
                     }
                     return;
                 }
+                case 'firstReady':
+                    if (!waitingFirst || rank!==0 || msg.ready!==1 || msg.attempted!==1 || msg.disconnected!==0)
+                        throw new Error('invalid-response');
+                    waitingFirst = false;
+                    return broadcast({});
                 case 'subscribed': {
-                    if (warm && warmed.size!==n) throw new Error('invalid-response');
+                    if (waitingFirst || (warm && warmed.size!==n)) throw new Error('invalid-response');
                     subscribed.push(msg);
                     if (subscribed.length<n) return;
                     if (config.streams) {

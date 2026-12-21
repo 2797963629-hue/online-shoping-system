@@ -226,8 +226,27 @@ def github(path):
         return decode(response.read(MAX_BYTES + 1))
 
 
+def public_messages(raw):
+    # GitHub truncated a half-hour result to 4096 characters. Keep a margin.
+    encoded = base64.b64encode(zlib.compress(raw, 9)).decode()
+    pieces = [encoded[i:i + 3200] for i in range(0, len(encoded), 3200)]
+    require(len(pieces) <= 24, 'too many parts')
+    for number, part in enumerate(pieces, 1):
+        yield f'gougo-v1-{number}.{len(pieces)}.{part}'
+
+
 def annotation(rows, prefix):
     matches = [r['message'][len(prefix):] for r in rows if r['message'].startswith(prefix)]
+    if prefix == 'gougo-v1-' and any('.' in m for m in matches):
+        pieces = {}
+        require(1 <= len(matches) <= 24, 'part count')
+        for message in matches:
+            part = re.fullmatch(r'([1-9][0-9]?)\.([1-9][0-9]?)\.([A-Za-z0-9+/=]{1,3200})', message)
+            require(part is not None and int(part[2]) == len(matches), 'invalid part')
+            index = int(part[1])
+            require(index <= len(matches) and index not in pieces, 'duplicate or missing part')
+            pieces[index] = part[3]
+        matches = [''.join(pieces[key] for key in sorted(pieces))]
     require(len(matches) == 1, 'missing or duplicate annotation')
     raw = matches[0]
     if prefix == 'gougo-v1-':

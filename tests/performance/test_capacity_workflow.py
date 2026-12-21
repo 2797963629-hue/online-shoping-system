@@ -62,3 +62,8 @@ class WorkflowCheck(unittest.TestCase):
     def test_publish_only_allowlisted_handshake_failures(self):
         self.assertIn("proof.get('handshake')", self.flow)
         self.assertIn("::notice title=Handshake issue::", self.flow)
+
+    def test_bound_the_ci_pool_and_preserve_stack_diagnostics(self):
+        self.assertIn('SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "20"', self.flow)
+        self.assertIn("tests/performance/stream_startup.py --stack", self.flow)
+        self.assertIn("for message in public_messages(raw):", self.flow)

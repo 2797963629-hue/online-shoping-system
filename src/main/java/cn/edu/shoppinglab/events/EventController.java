@@ -25,7 +25,7 @@ public class EventController {
     }
 
     @GetMapping(value="/api/events", produces=MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter subscribe(@RequestParam String scope, HttpServletRequest request,
+    public SseEmitter subscribe(@RequestParam(name = "scope") String scope, HttpServletRequest request,
                                 HttpServletResponse response) throws IOException {
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Accel-Buffering", "no");
