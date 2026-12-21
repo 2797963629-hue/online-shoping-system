@@ -124,7 +124,7 @@ final class CatalogL2 {
     }
 
     List<Category> categories(long shopId, Supplier<List<Category>> loader) {
-        return read("c:" + shopId, CATEGORIES, loader);
+        return List.copyOf(read("c:" + shopId, CATEGORIES, loader));
     }
 
     private static String digest(CatalogCache.PageKey key) {

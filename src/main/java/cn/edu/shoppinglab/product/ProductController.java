@@ -1,6 +1,7 @@
 package cn.edu.shoppinglab.product;
 
 import cn.edu.shoppinglab.category.CategoryMapper.Category;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.List;
 
 import org.springframework.http.CacheControl;
@@ -30,7 +31,9 @@ public class ProductController {
     }
 
     // 目录广播下，浏览器可一次取回当页和同一范围的可见分类。普通翻页保持原响应。
-    public record CatalogPage(List<Product> items, long total, int page, int pageSize, List<Category> categories) {}
+    public record CatalogPage(@JsonUnwrapped ProductService.Page result, List<Category> categories) {
+        public CatalogPage { categories = List.copyOf(categories); }
+    }
 
     @GetMapping("/page")
     public ResponseEntity<?> page(
@@ -43,8 +46,7 @@ public class ProductController {
         var result = products.page(keyword, categoryId, inStock, sort, page, pageSize, shop);
         var response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
         if (!includeCategories) return response.body(result);
-        return response.body(new CatalogPage(result.items(), result.total(), result.page(),
-                result.pageSize(), products.categories(shop)));
+        return response.body(new CatalogPage(result, products.categories(shop)));
     }
 
     @GetMapping("/categories")

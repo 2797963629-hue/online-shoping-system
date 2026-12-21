@@ -31,7 +31,9 @@ public class ProductService {
         return products.search(new ProductMapper.Filter(keyword, categoryId, false));
     }
 
-    public record Page(List<Product> items, long total, int page, int pageSize) {}
+    public record Page(List<Product> items, long total, int page, int pageSize) {
+        public Page { items = List.copyOf(items); }
+    }
 
     public Page page(String keyword, String categoryId, String inStock, String sort, String page, String pageSize) {
         return page(keyword, categoryId, inStock, sort, page, pageSize, null);

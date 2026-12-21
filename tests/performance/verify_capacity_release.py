@@ -1,0 +1,300 @@
+"""Recheck a three-job capacity export. --online also compares public GitHub records."""
+import argparse
+import base64
+from datetime import datetime
+from http.client import HTTPException
+import json
+import math
+from pathlib import Path
+import re
+import sys
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+import zlib
+
+
+REPO = '2797963629-hue/online-shoping-system'
+API = 'https://api.github.com/repos/' + REPO
+WINDOWS = {f'capacity ({s})': s for s in (180, 900, 1800)}
+STEPS = ('Isolate MySQL and configure a private client',
+         'Build and start only the throwaway services',
+         'Exercise authenticated storefront with real streams',
+         'Verify the measured minutes', 'Check isolated resource samples',
+         'Reconcile the entire disposable database', 'Remove disposable services')
+CHECKS = ('format', 'fixture', 'sql', 'registration', 'sse', 'catalog', 'driver',
+          'operations', 'overall', 'refresh', 'refreshStarts', 'refreshPeak1s', 'minutes',
+          'reconciliation')
+MAX_BYTES = 1024 * 1024
+
+
+class Rejected(ValueError):
+    """Diagnostics are fixed labels and validated indices, never raw input."""
+
+
+def require(condition, reason):
+    if not condition:
+        raise Rejected(reason)
+
+
+def unique(pairs):
+    data = dict(pairs)
+    require(len(data) == len(pairs), 'duplicate field')
+    return data
+
+
+def decode(raw):
+    require(len(raw) <= MAX_BYTES, 'oversized document')
+    data = json.loads(raw, object_pairs_hook=unique)
+    json.dumps(data, allow_nan=False)  # Reject NaN, Infinity and overflowed exponents.
+    return data
+
+
+def same(first, second):
+    # JSON booleans and integers must remain distinct even in nested lists.
+    return json.dumps(first, sort_keys=True, allow_nan=False) == json.dumps(
+        second, sort_keys=True, allow_nan=False)
+
+
+def integer(value, minimum=0):
+    require(type(value) is int and value >= minimum, 'counter')
+    return value
+
+
+def number(value):
+    require(type(value) in (int, float) and math.isfinite(value) and value >= 0, 'measurement')
+    return value
+
+
+def expect(row, **expected):
+    for key, value in expected.items():
+        require(same(row[key], value), key)
+
+
+def metric(row, count, timed=False):
+    require(integer(row['count'], 1) == count, 'sample count')
+    p50, p95, p99 = (number(row[k]) for k in ('p50', 'p95', 'p99'))
+    require(p50 <= p95 <= p99, 'percentile order')
+    if timed:
+        require(p95 <= 300 and p99 <= 1000, 'latency')
+
+
+def verify_minutes(proof, n):
+    minutes = proof['minutes']
+    require(type(minutes) is list and len(minutes) == n, 'minute count')
+    batches = 0
+    for i, minute in enumerate(minutes, 1):
+        try:
+            expect(minute, minute=i, confirmed=500, added=2000, notifications=3000,
+                   followup=10000, passed=True, evidence_passed=True)
+            count = integer(minute['batches'], 10000 if i == 1 else 1)
+            metric(minute['base'], 60000, timed=True)
+            metric(minute['refresh'], count, timed=True)
+        except Rejected as error:
+            raise Rejected(f'minute {i} {error}') from error
+        batches += count
+    for field, group in (('base', 'overall'), ('refresh', 'refresh')):
+        for rank in ('p50', 'p95', 'p99'):
+            parts = [minute[field][rank] for minute in minutes]
+            require(min(parts) <= proof[group][rank] <= max(parts), 'partition percentile')
+    require(batches >= 10000 * (n + 1), 'initial and follow-up batches')
+    return batches
+
+
+def verify_evidence(proof, seconds):
+    n = seconds // 60
+    paid = 500 * n
+    expect(proof, users=10000, seconds=seconds, limit=4096, stagger='candidate', accounts=10000,
+           planned=60000 * n, confirmed=paid, errors=0, failures={}, passed=True, driver_passed=True,
+           database_verification='external_required', issues=[],
+           driver_config=dict(workers=2, sockets=384, limit=4096))
+    require(set(proof['checks']) == set(CHECKS) and
+            all(v is True for v in proof['checks'].values()), 'checks')
+    require(0 < integer(proof['peak']) <= 4096 and number(proof['elapsed_seconds']) >= seconds,
+            'load bounds')
+    expect(proof['fixture'], visible=1000, inserted=1003, cleaned=1003)
+    integer(proof['fixture']['image_storage_bytes'], 1)
+    integer(proof['sql']['db_queries'])
+    integer(proof['sql']['rows_examined'])
+    number(proof['sql']['db_ms'])
+    expect(proof['setup'], accounts=10000, warmProfiles=10000, warmPages=10000)
+    require(number(proof['setup']['setup_seconds']) > 0, 'registration')
+    require(number(proof['setup']['warmSeconds']) > 0, 'preparatory reads')
+    for stage in ('start', 'stream'):
+        expect(proof[stage], ready=10000, disconnected=0)
+        integer(proof[stage]['minFree'], 320)
+    expect(proof['stream'], pulse=10000, mismatches=0, notifications=3000 * n)
+    expect(proof, minFree=proof['stream']['minFree'])
+
+    # Per-minute counts for 500 groups, including the 125 final-slot groups.
+    counts = dict(profile=19375, page=17875, detail=17750, order=500, pay=500, add=2000, cart=2000)
+    require(proof['operations'].keys() == counts.keys(), 'operation set')
+    for key, amount in counts.items():
+        metric(proof['operations'][key], amount * n)
+    metric(proof['overall'], 60000 * n, timed=True)
+    batches = verify_minutes(proof, n)
+    metric(proof['refresh'], batches, timed=True)
+    catalog = proof['catalog']
+    integer(catalog['events'], batches)
+    expect(catalog, initial=10000, followup=10000 * n, pending=0, batches=batches,
+           covered=catalog['events'])
+    require(integer(catalog['tailDue']) <= integer(catalog['tail']) <= batches, 'tail')
+    require(integer(catalog['stockChecks'], 1) <= batches, 'verified stock pages')
+    for key in ('push', 'pushToStart', 'startToRead', 'restockToRead', 'initialRefresh'):
+        metric(proof[key], 10000)
+    change = number(proof['change_at_ms'])
+    require(0 < change < 10000 and proof['restockToRead']['p99'] <= round(10000 - change, 2),
+            'first read window')
+    stock = proof['restockToStock']
+    metric(stock, integer(stock['count'], 1))
+    require(stock['count'] <= min(10000, catalog['stockChecks']), 'stock subset')
+    metric(proof['laterRefresh'], batches - 10000)
+    expect(proof['refreshStarts'], all=batches, initial=10000, later=batches - 10000)
+    for phase in ('all', 'initial', 'later'):
+        require(integer(proof['refreshPeak1s'][phase], 1) <=
+                min(proof['refreshStarts'][phase], proof['refreshPeak1s']['all']), 'refresh peak')
+
+    # The half-hour run starts with double stock. Buyer/cart populations stay fixed.
+    actual = [500, paid, paid, (20000 if seconds == 1800 else 10000) - paid, 2000]
+    expect(proof['reconciliation'], expected=actual, actual=actual,
+           buyers_payments_reserves_stock_carts=actual, invalid_buyers=0, invalid_carts=0,
+           receipt_rows=paid, reserve_rows=paid, receipts_match=True, reconciled=True, passed=True)
+    summary = dict(seconds=seconds, ready=10000, paid=paid, minFree=proof['minFree'],
+                   peak=proof['refreshPeak1s']['all'])
+    for key in ('overall', 'refresh', 'push', 'restockToRead'):
+        summary[key] = {k: proof[key][k] for k in ('count', 'p95', 'p99')}
+    return summary
+
+
+def verify_monitor(data, seconds):
+    expect(data, ok=True, failedSamples=0)
+    require(integer(data['burstSamples'], 1) <= integer(data['samples'], 2), 'burst size')
+    require(integer(data['readyAtMs']) < integer(data['durationMs'], seconds * 1000), 'time span')
+    peak, burst = data['peaks'], data['burstPeaks']
+    for key in ('poolPending', 'poolActive', 'poolMax', 'heapUsedBytes', 'heapMaxBytes',
+                'activeStreams', 'requests60s', 'errors60s', 'slowRequests60s', 'slowSql60s',
+                'overdueGroups', 'poolAcquireMaxNanos'):
+        require(integer(burst[key]) <= integer(peak[key]), 'resource peak')
+    for record in (peak, burst):
+        expect(record, activeStreams=10000)
+    expect(data['poolDelta'], poolTimeouts=0)
+    integer(data['poolDelta']['poolAcquisitions'], 1)
+    integer(data['poolDelta']['poolAcquireNanos'])
+    for key in ('Innodb_row_lock_time', 'Innodb_row_lock_waits', 'Slow_queries'):
+        integer(data['mysqlDelta'][key])
+    integer(data['linux']['minAvailableMiB'], 320)
+    require(number(data['linux']['peakCpuBusyPct']) <= 100, 'cpu')
+
+
+def timestamp(value):
+    parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    require(parsed.tzinfo is not None, 'timezone')
+    return parsed
+
+
+def steps(job):
+    return [dict(name=step['name'], conclusion=step['conclusion']) for step in job['steps']]
+
+
+def verify_job(job, run, commit):
+    seconds = WINDOWS[job['name']]
+    job_id = integer(job['id'], 1)
+    expect(job, conclusion='success',
+           html_url=f'https://github.com/{REPO}/actions/runs/{run}/job/{job_id}')
+    require(job.get('head_sha', commit) == job.get('commit', commit) == commit
+            and same(job.get('run_id', run), run), 'provenance')
+    span = timestamp(job['completed_at']) - timestamp(job['started_at'])
+    require(span.total_seconds() >= seconds, 'job duration')
+    names = []
+    for step in steps(job):
+        require(step['conclusion'] == 'success' and type(step['name']) is str, 'step failed')
+        if step['name'] in STEPS:
+            names.append(step['name'])
+    require(tuple(names) == STEPS, 'missing, reordered or duplicated step')
+    summary = verify_evidence(job['evidence'], seconds)
+    require(same(job['summary'], [summary]), 'summary mismatch')
+    verify_monitor(job['monitor'], seconds)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def github(path):
+    # No supplied URL, redirects, proxy credentials or token lookup.
+    request = Request(f'{API}/{path}?per_page=100', headers={'Accept': 'application/vnd.github+json'})
+    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=15) as response:
+        return decode(response.read(MAX_BYTES + 1))
+
+
+def annotation(rows, prefix):
+    matches = [r['message'][len(prefix):] for r in rows if r['message'].startswith(prefix)]
+    require(len(matches) == 1, 'missing or duplicate annotation')
+    raw = matches[0]
+    if prefix == 'gougo-v1-':
+        inflater = zlib.decompressobj()
+        raw = inflater.decompress(base64.b64decode(raw, validate=True), MAX_BYTES + 1)
+        require(inflater.eof and not inflater.unused_data, 'incomplete or oversized zlib stream')
+    return decode(raw)
+
+
+def verify_remote(data, fetch):
+    run = data['run']
+    response = fetch(f'actions/runs/{run}/jobs')
+    expect(response, total_count=3)
+    remote = {integer(job['id'], 1): job for job in response['jobs']}
+    require(len(response['jobs']) == len(remote) == 3, 'remote jobs')
+    for job in data['jobs']:
+        job_id = job['id']
+        official = remote[job_id]
+        expect(official, run_id=run, head_sha=data['commit'], status='completed')
+        for key in ('name', 'html_url', 'started_at', 'completed_at', 'conclusion'):
+            require(official[key] == job[key], 'remote job mismatch')
+        require(steps(official) == steps(job), 'remote steps')
+        rows = fetch(f'check-runs/{job_id}/annotations')
+        require(type(rows) is list and len(rows) < 100, 'annotation page')
+        for key, prefix in (('evidence', 'gougo-v1-'), ('monitor', 'gougo-monitor-')):
+            require(same(job[key], annotation(rows, prefix)), 'remote annotation mismatch')
+        if 'runner' in job:
+            require(same(job['runner'], annotation(rows, 'gougo-runner-')), 'remote runner mismatch')
+
+
+def verify(data, fetch=None):
+    try:
+        run = integer(data['run'], 1)
+        commit = data['commit']
+        require(re.fullmatch('[0-9a-f]{40}', commit), 'commit')
+        jobs = data['jobs']
+        require(type(jobs) is list and len(jobs) == 3 and
+                {job['name'] for job in jobs} == WINDOWS.keys() and
+                len({job['id'] for job in jobs}) == 3, 'three distinct windows')
+        for job in jobs:
+            try:
+                verify_job(job, run, commit)
+            except Rejected as error:
+                raise Rejected(f"{job['name']} {error}") from error
+        if fetch is not None:
+            verify_remote(data, fetch)
+    except (AttributeError, TypeError, KeyError, OverflowError, zlib.error) as error:
+        raise ValueError('invalid release') from error
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('path', type=Path)
+    parser.add_argument('--online', action='store_true')
+    args = parser.parse_args()
+    try:
+        with args.path.open('rb') as source:
+            data = decode(source.read(MAX_BYTES + 1))
+        verify(data, fetch=github if args.online else None)
+    except (ValueError, OSError, HTTPException, RecursionError) as error:
+        reason = str(error) if isinstance(error, Rejected) else 'invalid or inaccessible evidence'
+        print(json.dumps(dict(ok=False, online=args.online, reason=reason)))
+        return 1
+    print(json.dumps(dict(ok=True, online=args.online, run=data['run'], commit=data['commit'],
+                          seconds=sorted(WINDOWS.values()))))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

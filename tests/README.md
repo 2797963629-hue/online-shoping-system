@@ -73,7 +73,7 @@ python tests/verify_database.py --compose --fault-test 18088 --isolated-test-db 
 
 ### 第十一轮 长连接与数据库采样
 
-[隔离压测工作流](../.github/workflows/capacity.yml) 在开发分支仅随工作流文件变更自动并行检查 180、900 和 1800 秒，也可在 Actions 手动选择其中一档。Linux 持续负载配置使用默认 50 ms 调度，JVM 初始堆 1024 MiB、上限 2048 MiB、两个 JIT 编译线程。与 28 ms 小堆试验分开报告。第 15 轮起 CI 对照采用两个进程，合计 384 条 HTTP 连接，2048 个请求在途。命令行也可用 GOUGO_LOAD_WORKERS（1、2、4）、GOUGO_LOAD_SOCKETS、GOUGO_LOAD_LIMIT 指定，默认仍为 1、192、384。进程间静态分配额度，单分片超过预算照常判失败。使用一次性 Linux runner 上的回环地址、专用非默认端口、随机口令与空卷。压测端和服务同机。仅完整通过逐分钟和对账校验的数字可写入摘要。
+[隔离压测工作流](../.github/workflows/capacity.yml) 在开发分支仅随工作流文件变更自动并行检查 180、900 和 1800 秒，也可在 Actions 手动选择其中一档。Linux 持续负载配置使用默认 50 ms 调度，JVM 初始堆 1024 MiB、上限 2048 MiB、两个 JIT 编译线程。与 28 ms 小堆试验分开报告。第 15 轮 CI 对照采用两个进程，合计 384 条 HTTP 连接，2048 个请求在途。第 18 轮另测预读版，将在途上限调至 4096，设置 GOUGO_WARM_READS=1 并用 strict_evidence.py --warm-reads 核实额外的一万次身份查询和一万次分类分页查询，不计入正式窗口。命令行也可用 GOUGO_LOAD_WORKERS（1、2、4）、GOUGO_LOAD_SOCKETS、GOUGO_LOAD_LIMIT 指定，默认仍为 1、192、384。进程间静态分配额度，单分片超过预算照常判失败。使用一次性 Linux runner 上的回环地址、专用非默认端口、随机口令与空卷。压测端和服务同机。仅完整通过逐分钟和对账校验的数字可写入摘要。
 
 先按下节准备独立环境。[双机预检](performance/split-host.md)适用于独立 Linux 负载机。同机测试须单独标出，保留 320 MiB 保护。容量模式的 Tomcat NIO 和 Servlet 响应缓冲均为 2048，普通模式不变。公开广播等待默认 50 ms，容量模式可用 `--shop.events.catalog-delay-ms=28` 试验，边界 25–50 ms。间隔缩短可能提高回查峰值，比较滑动一秒请求数和补货至首次正确回查 P99。使用第九轮的多级缓存参数，记录 Redis 错误与回退。
 

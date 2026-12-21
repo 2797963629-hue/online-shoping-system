@@ -52,3 +52,9 @@ class WorkflowCheck(unittest.TestCase):
         self.assertIn('timeout-minutes: 65', self.flow)
         self.assertIn('fail-fast: false', self.flow)
         self.assertEqual(self.flow.count('tests/performance/capacity.py --port'), 1)
+
+    def test_record_preparation_and_inflight_budget(self):
+        self.assertIn('GOUGO_WARM_READS: "1"', self.flow)
+        self.assertIn('GOUGO_LOAD_LIMIT: "4096"', self.flow)
+        self.assertIn('--warm-reads', self.flow.split('strict_evidence.py')[1])
+        self.assertIn('::notice title=Runner data::gougo-runner-', self.flow)

@@ -131,14 +131,20 @@ public final class CatalogCache {
         return "off".equals(mode) || TransactionSynchronizationManager.isActualTransactionActive();
     }
 
+    boolean retainsPages() { return "local".equals(mode) || "tiered".equals(mode); }
+
+    static boolean bypassPage(String keyword, int size) {
+        return size > 24 || (keyword != null && keyword.length() > 120)
+                || TransactionSynchronizationManager.isActualTransactionActive();
+    }
+
     private <V> V database(Supplier<V> loader) {
         dbLoads.increment();
         return loader.get();
     }
 
     ProductService.Page page(PageKey key, Supplier<ProductService.Page> loader) {
-        String keyword = key.filter().keyword();
-        if (bypass() || key.size() > 24 || (keyword != null && keyword.length() > 120))
+        if ("off".equals(mode) || bypassPage(key.filter().keyword(), key.size()))
             return database(loader);
         return current.pages.read(key, () -> redis == null ? database(loader)
                 : redis.page(key, () -> database(loader)));

@@ -20,6 +20,8 @@ function option(name, fallback) {
 }
 const workers = option('GOUGO_LOAD_WORKERS',1);
 const sockets = option('GOUGO_LOAD_SOCKETS',192), limit = option('GOUGO_LOAD_LIMIT',384);
+const warmMode = process.env?.GOUGO_WARM_READS ?? '0';
+const warm = warmMode==='1';
 function allowedHost(host) {
     if (host==='127.0.0.1') return true;
     if (typeof host!=='string' || !require('node:net').isIPv4(host)) return false;
@@ -217,7 +219,31 @@ async function prepare() {
     if (worker) {
         const cookies = members.map(m=>createHash('sha256').update(m.cookie).digest('hex'));
         await worker.barrier('prepared',{ids,cookies});
+        if (warm) await warmReads();
     } else check(new Set(ids).size===users && new Set(members.map(m=>m.cookie)).size===users);
+}
+
+// Only run after global identity checks. Reuse the real HTTP session and
+// response checks, bypassing the timed scheduler and its counters entirely.
+async function warmReads() {
+    let cursor = 0, warmProfiles = 0, warmPages = 0;
+    async function read() {
+        while (cursor<members.length) {
+            const member = members[cursor++];
+            await operate(member,member.index,'profile');
+            warmProfiles++;
+            await operate(member,member.index,'warm-page');
+            warmPages++;
+        }
+    }
+    const parallel = Math.min(budget(16),maxSockets,inFlightLimit);
+    try {
+        await Promise.all(Array.from({length:parallel},read));
+    } catch (e) {
+        cursor = members.length;
+        throw e;
+    }
+    await worker.barrier('warmed',{warmProfiles,warmPages});
 }
 
 function action(m, cycle, i) {
@@ -238,9 +264,10 @@ async function operate(m, i, name, period, onSent) {
             break;
         }
         case 'page':
+        case 'warm-page':
         case 'refresh': {
             // Include the restock page even in a 20-user smoke test.
-            const refresh = name==='refresh';
+            const refresh = name!=='page';
             const page = refresh && !i ? Math.floor(ids.indexOf(triggerId)/24)+1 :
                 i%Math.ceil(ids.length/24)+1;
             const data = await api(m,'/products/page?keyword='+keyword+'&page='+page+
@@ -253,8 +280,8 @@ async function operate(m, i, name, period, onSent) {
                     data.categories.every((c,j)=>c.categoryId===categoryIds[j]));
                 const trigger = data.items.find(p=>p.productId===triggerId);
                 if (trigger) {
-                    check(trigger.stockQty===2);
-                    catalog.stockChecks++;
+                    check(trigger.stockQty===(name==='warm-page' ? 1 : 2));
+                    if (name==='refresh') catalog.stockChecks++;
                 }
                 return Boolean(trigger);
             }
@@ -448,7 +475,7 @@ const series = {baseTimes,refreshTimes,firstReads,laterReads,pushes,pushToStart,
     restockToRead,restockToStock};
 async function coordinate() {
     const {mergeHistogram} = pool;
-    const load = await pool.coordinate({config,n:workers,resources,
+    const load = await pool.coordinate({config,n:workers,warm,resources,
         onStart:at=>{begin = at;},
         report:event=>{
             if (event.accounts) accounts = event.accounts;
@@ -498,6 +525,7 @@ async function coordinate() {
 
 async function run() {
     check(allowedHost(host) && [1,2,4].includes(workers) && sockets>=workers && limit>=workers &&
+        (warmMode==='0' || (warm && storefront && workers===2)) &&
         Number.isInteger(port) && port>=1024 && port<=65535 && port!==8080 &&
         Number.isInteger(users) && users>=20 && users<=10000 && users%20===0 && rps===users/10 &&
         typeof streams==='boolean' && typeof storefront==='boolean' &&

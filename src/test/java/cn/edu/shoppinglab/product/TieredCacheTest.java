@@ -85,6 +85,10 @@ class TieredCacheTest {
         assertTrue(cache.detail(99, () -> fail("空值回源")).isEmpty());
         assertEquals(page(1, 2), cache.page(key(1), () -> fail("分页回源")));
         assertEquals(page(2, 8), cache.page(key(2), () -> fail("分页串店")));
+        assertThrows(UnsupportedOperationException.class,
+                () -> cache.page(key(2), () -> fail("分页重新加载")).items().clear());
+        assertThrows(UnsupportedOperationException.class,
+                () -> cache.categories(1L, () -> fail("分类重新加载")).clear());
         assertEquals(12, store.reads);
         assertTrue(store.data.keySet().stream().noneMatch(key -> key.contains("笔")));
     }

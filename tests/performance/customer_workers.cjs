@@ -108,10 +108,12 @@ function timeline(n,write) {
 
 // All barriers are fail-closed. In particular, never start the timed window
 // until every distinct account and every subscribed connection is ready.
-function coordinate({config,n,report,write,resources,onStart}) {
+function coordinate({config,n,warm,report,write,resources,onStart}) {
     const start = now(), clock = timeline(n,write), children = [];
     const prepared = [], subscribed = [], orders = [], results = [];
     const totals = Array(n).fill(0);
+    const setup = {accounts:config.users}, warmed = new Set();
+    let warmStart;
     const armed = new Set(), duration = (config.seconds??60)*1000;
     let change, guard, watchdog, begin, stopped = false, exited = 0;
     return new Promise((resolve,reject)=>{
@@ -135,6 +137,11 @@ function coordinate({config,n,report,write,resources,onStart}) {
         function broadcast(data) {
             for (const child of children) child.send(data);
         }
+        function subscribe() {
+            report(setup);
+            watch(60000); // 100 global SSE handshakes per 150 ms plus readiness checks.
+            broadcast({});
+        }
         function handle(rank,msg) {
             switch (msg.type) {
                 case 'error':
@@ -151,11 +158,28 @@ function coordinate({config,n,report,write,resources,onStart}) {
                     const ids = prepared.flatMap(m=>m.ids), cookies = prepared.flatMap(m=>m.cookies);
                     if (ids.length!==config.users || new Set(ids).size!==config.users ||
                         new Set(cookies).size!==config.users) throw new Error('invalid-response');
-                    report({accounts:config.users,setup_seconds:+((now()-start)/1000).toFixed(2)});
-                    watch(60000); // 100 global SSE handshakes per 150 ms plus readiness checks.
+                    setup.setup_seconds = +((now()-start)/1000).toFixed(2);
+                    if (!warm) return subscribe();
+                    warmStart = now();
+                    setup.warmProfiles = setup.warmPages = 0;
+                    watch(180000);
                     return broadcast({});
                 }
+                case 'warmed': {
+                    if (!warm || warmStart===undefined || warmed.has(rank) ||
+                        msg.warmProfiles!==totals[rank] || msg.warmPages!==totals[rank])
+                        throw new Error('invalid-response');
+                    warmed.add(rank);
+                    setup.warmProfiles += msg.warmProfiles;
+                    setup.warmPages += msg.warmPages;
+                    if (warmed.size===n) {
+                        setup.warmSeconds = +((now()-warmStart)/1000).toFixed(3);
+                        subscribe();
+                    }
+                    return;
+                }
                 case 'subscribed': {
+                    if (warm && warmed.size!==n) throw new Error('invalid-response');
                     subscribed.push(msg);
                     if (subscribed.length<n) return;
                     if (config.streams) {

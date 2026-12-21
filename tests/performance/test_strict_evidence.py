@@ -106,6 +106,37 @@ class StrictEvidence(unittest.TestCase):
         for path in ('minutes.29.followup', 'minutes.30.refresh.p99', 'reconciliation.actual'):
             self.assertIn(path, proof['issues'])
 
+    def test_warm_reads_are_opt_in_and_excluded_from_measured_counts(self):
+        rows = sample(10000, 1800)
+        setup = next(row for row in rows if 'setup_seconds' in row)
+        rows[-4].update(workers=2, sockets=384, limit=4096, peak=4096)
+        options = ('--workers', '2', '--sockets', '384', '--limit', '4096')
+        baseline = self.cli(lines(rows), 0, 10000, 1800, *options)
+        self.cli(lines(rows), 1, 10000, 1800, *options, '--warm-reads')
+        setup.update(warmProfiles=10000, warmPages=10000, warmSeconds=12.37)
+        self.assertEqual(self.cli(lines(rows), 0, 10000, 1800, *options), baseline)
+        warmed = self.cli(lines(rows), 0, 10000, 1800, *options, '--warm-reads')
+        self.assertEqual(warmed.pop('setup'), setup)
+        baseline.pop('setup')
+        self.assertEqual(warmed, baseline)
+        rows[-4]['overall']['count'] += 20000
+        self.cli(lines(rows), 1, 10000, 1800, *options, '--warm-reads')
+
+    def test_warm_setup_requires_one_profile_and_page_per_user_and_positive_duration(self):
+        rows = sample()
+        setup = rows[1]
+        setup.update(warmProfiles=200, warmPages=200, warmSeconds=.01)
+        self.cli(lines(rows), 0, 200, 60, '--warm-reads')
+        for key, bad in (('warmProfiles', 199), ('warmProfiles', True), ('warmPages', 201),
+                         ('warmPages', 200.0), ('warmSeconds', 0), ('warmSeconds', -1),
+                         ('warmSeconds', True), ('warmSeconds', 'private-secret')):
+            with self.subTest(key=key, bad=bad):
+                old = setup[key]
+                setup[key] = bad
+                proof = self.cli(lines(rows), 1, 200, 60, '--warm-reads')
+                self.assertIn('registration.' + key, proof['issues'])
+                setup[key] = old
+
     def test_keeps_numeric_evidence_when_latency_hides_a_drop(self):
         rows = sample()
         load = rows[-4]

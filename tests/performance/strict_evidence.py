@@ -111,7 +111,7 @@ def operation_counts(users, repeats):
     return {name: count * repeats for name, count in counts.items()}
 
 
-def assess(lines, users, seconds, limit=384, workers=None, sockets=None):
+def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_reads=False):
     checks, issues = {}, []
 
     def check(path, valid):
@@ -151,6 +151,12 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None):
     result['setup'] = setup
     check('registration.accounts', setup['accounts'] == users)
     check('registration.setup_seconds', setup['setup_seconds'])
+    if warm_reads:
+        # Preparatory reads are never credited to the timed operation counts.
+        setup.update(fields(rows.get('setup'), 'warmProfiles warmPages warmSeconds', ('warmSeconds',)))
+        for key in ('warmProfiles', 'warmPages'):
+            check('registration.' + key, setup[key] == users)
+        check('registration.warmSeconds', (setup['warmSeconds'] or 0) > 0)
     start = fields(rows.get('start'), 'ready disconnected minFree')
     stream = fields(rows.get('stream'), 'ready disconnected minFree pulse mismatches notifications')
     result.update(start=start, stream=stream, minFree=stream['minFree'])
@@ -291,6 +297,8 @@ def main():
     parser.add_argument('--workers', type=int, choices=(1, 2, 4),
                         help='with --sockets, require reported workers, sockets and limit to match')
     parser.add_argument('--sockets', type=int, help='total HTTP socket budget over all workers')
+    parser.add_argument('--warm-reads', action='store_true',
+                        help='require one preparatory profile and page read per customer')
     args = parser.parse_args()
     if not 200 <= args.users <= 10000 or args.users % 20:
         parser.error('users must be a multiple of 20 between 200 and 10000')
@@ -300,7 +308,8 @@ def main():
         parser.error('--workers and --sockets must be supplied together')
     if args.workers is not None and not (args.workers <= args.sockets <= 65535 and args.workers <= args.limit):
         parser.error('budgets must cover each worker and be at most 65535')
-    result = assess(sys.stdin.buffer, args.users, args.seconds, args.limit, args.workers, args.sockets)
+    result = assess(sys.stdin.buffer, args.users, args.seconds, args.limit, args.workers, args.sockets,
+                    warm_reads=args.warm_reads)
     print(json.dumps(result, allow_nan=False, separators=(',', ':')))
     return 0 if result['passed'] else 1
 
