@@ -98,7 +98,7 @@ class WatchTest(unittest.TestCase):
     @unittest.skipUnless(os.name == 'posix', 'Linux only')
     def test_live_group_stops_on_service_fault(self):
         with subprocess.Popen([sys.executable, '-B', '-c', 'import time; time.sleep(20)'],
-                              start_new_session=True) as child:
+                              stdin=subprocess.PIPE, start_new_session=True) as child:
             def disconnect():
                 (self.run / 'fault').touch()
                 return b'ok\n'
