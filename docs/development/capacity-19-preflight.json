@@ -1,0 +1,45 @@
+{
+  "task": "GG-021",
+  "round": 19,
+  "observationDate": "2026-12-21",
+  "version": "95e01bc72090e5953f16a60a32931b0813827f4f",
+  "stage": "inventory-only",
+  "hosts": {
+    "service": {
+      "vcpu": 4,
+      "memoryGiB": 8,
+      "os": "Ubuntu 22.04.5",
+      "memoryTotalMiB": 7522,
+      "memoryAvailableMiB": 6871,
+      "python": "3.10.12",
+      "docker": "29.10.2",
+      "compose": "5.8.1"
+    },
+    "load": {
+      "vcpu": 4,
+      "memoryGiB": 8,
+      "os": "Ubuntu 26.04.1",
+      "memoryTotalMiB": 7521,
+      "memoryAvailableMiB": 7030,
+      "python": "3.14.4",
+      "nodePresent": false,
+      "mysqlClientPresent": false
+    }
+  },
+  "localPackaging": {
+    "applicationSha256": "e1066b0aaf1747f25676d0c88dccc389fca88c6e9dd5826993fc170fd926d999",
+    "serviceFilesChecked": 31,
+    "loadFilesChecked": 23,
+    "deploymentTemplateVerified": true
+  },
+  "readiness": {
+    "hostKeysMatched": true,
+    "managementLoginEstablished": false,
+    "deploymentAttempted": false,
+    "isolatedDatabaseVerified": false,
+    "privateRouteValidated": false,
+    "loadStarted": false
+  },
+  "measuredRuns": [],
+  "verdict": "not-tested"
+}
