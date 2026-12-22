@@ -1,0 +1,32 @@
+{
+  "passed": true,
+  "measurements": [
+    {
+      "stock": 2,
+      "api": 20.91,
+      "dom": 588.65,
+      "twoFrames": 596.05
+    },
+    {
+      "stock": 3,
+      "api": 15.53,
+      "dom": 975.45,
+      "twoFrames": 982.15
+    },
+    {
+      "stock": 4,
+      "api": 19.83,
+      "dom": 534.14,
+      "twoFrames": 548.84
+    }
+  ],
+  "commit": "f64780ff754a95a00949e8d9062a7337ccfb948c",
+  "setup": "isolated-loopback-observer",
+  "unit": "ms",
+  "initialStock": 1,
+  "sha256": {
+    "browser.json": "7824f03dcfdb8021de4f4e8de023b4c169574780dc8514b07db56f18ec3cbab6",
+    "browser-load.log": "defc3ce1d802c90558645911323043d0a812223f97ae6dcd6494edba88d8917f",
+    "browser-service.log": "defc3ce1d802c90558645911323043d0a812223f97ae6dcd6494edba88d8917f"
+  }
+}

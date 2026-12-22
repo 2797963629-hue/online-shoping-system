@@ -18,9 +18,11 @@
 
 **第十三轮交易结果**　[10,000 个账号争抢 1,000 件商品](docs/development/capacity-13.json)，客户端峰值 9,877 个请求在途。1,000 笔成交并完成模拟付款，9,000 次售罄，库存和金额对账一致。下单 P99 从 9.04 秒降到 8.33 秒，含售罄响应，未计登录、预连接和付款。每档每版只跑一次。
 
-**第 19 轮 · 阿里云双机实测至 15 分钟**　[阶段报告](docs/development/第19轮双机验收报告.md) · [离线图表](docs/development/capacity-19-partial.html) · [逐分钟数据](docs/development/capacity-19-partial.json) · [七场阶梯记录](docs/development/capacity-19-stages.json)
+**第 19 轮 · 杭州双机私网万人持续 30 分钟通过**　[三场景报告](docs/development/第19轮三场景验收报告.md) · [交互图表（下载后打开）](docs/development/capacity-19b.html) · [七组逐分钟证据](docs/development/capacity-19b.json) · [失败场次](docs/development/capacity-19b-failed.json) · [前次 15 分钟未通过记录](docs/development/第19轮双机验收报告.md)
 
-10,000 个独立顾客会话的双机私网 3 分钟场通过，**15 分钟场未通过**。后者完成 899,893 / 900,000 次基础操作、2,003,029 / 2,003,294 次回查、7,498 / 7,500 笔模拟付款和 29,995 / 30,000 次加购。10,000 条 SSE 零断开。两端全库一致性检查通过，逐笔交易核对未达到计划。基础请求 P95 / P99 为 24.78 / 426.81 ms，回查为 27.41 / 454.58 ms。压测前完成注册、预读和建连，固定 500 名顾客循环付款。30 分钟场未运行，完整三档验收待完成。
+一台 4 核 8 GiB 应用服务机与一台同规格施压机。精准过滤、全员回查分别通过 3、15、30 分钟验收。两场 30 分钟各保持 10,000 个独立登录会话和 10,000 条 SSE 连接，完成 180 万次基础操作、15,000 笔模拟付款、60,000 次加购，零漏发和断连。精准过滤回查 96,693 次，全员回查 4,020,008 次。正式计时前完成注册与预读，固定 500 人循环付款。
+
+万人争购 1,000 件单品，1,000 笔成交并模拟付款，9,000 次售罄，库存对账通过。计入排队的下单 P99 为 **22.05 秒**。未覆盖真实公网、万人同时付款或多节点。可在根目录运行 `python -B tests/performance/verify_scenarios.py docs/development/capacity-19b.json` 复核。
 
 **第 18 轮 · 万人持续混合负载通过同机验收**　[成果与历史对照](docs/development/万人容量验收报告.md) · [交互图表（下载后打开）](docs/development/capacity-18.html) · [逐分钟数据](docs/development/capacity-18.json) · [GitHub 三档实测](https://github.com/2797963629-hue/online-shoping-system/actions/runs/50764345673)
 

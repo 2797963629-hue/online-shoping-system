@@ -1,0 +1,371 @@
+{
+  "commit": "f64780ff754a95a00949e8d9062a7337ccfb948c",
+  "files": [
+    {
+      "run": "run01",
+      "scenario": "precise",
+      "seconds": 180,
+      "passed": true,
+      "endUtc": "2026-12-22T06:07:43+00:00",
+      "proxy": "loopback-tcp",
+      "workers": [
+        {
+          "base": {
+            "peak": 161,
+            "maxQueued": 97,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 23,
+            "maxQueued": 0,
+            "drops": 0
+          }
+        },
+        {
+          "base": {
+            "peak": 170,
+            "maxQueued": 106,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 12,
+            "maxQueued": 0,
+            "drops": 0
+          }
+        }
+      ],
+      "sha256": {
+        "control.json": "8d4b77bcf12ea2e647ea242515e4548497af044c56a9e9822ce803a19d9f1d7e",
+        "service/guard.json": "42e78d0ed7eced351a32718d56f6050a178a4cc1175e657c767456f47e97f514",
+        "service/monitor.json": "bd53a136d9c84e85ad1d9bf2b3d3ffea7cfc0dcaae05eb67483ca7ca49449a7c",
+        "load/guard.json": "7732390f7ab2ed5c40ecc2f25dec50fe541cd9e3b300e32ae7c71748ec2c552c",
+        "service/fault.samples.jsonl": "ebe9cad8ef843e908258f6b7345506638cdcc98d24e146dfd938ac63fed63339",
+        "load/private.jsonl": "d9e449943e55232670f0d766b1bafbed68be24d3a02d935393a8be6538bd03e3",
+        "service/host-seconds.jsonl": "4e3bebbd7f4a15ffd78d8f1bd7aeb1da639db79d954e1e0776abfc415b043974",
+        "load/node-seconds.jsonl": "f7a80d97f3c6e39155447b83b74ddfd22a2572bfcee027eb0ebbc34032b6df57",
+        "load/worker-0.jsonl": "ec68b71c3b2d8e657f04b298acccfbe4e52bcb7e323d679b8d78421c51e21b6d",
+        "load/worker-1.jsonl": "41aad2c653b0d10a6cc07ce2cf15bde7faefd150f1d5b09cf38b2695aca2127a"
+      }
+    },
+    {
+      "run": "run02",
+      "scenario": "full",
+      "seconds": 180,
+      "passed": true,
+      "endUtc": "2026-12-22T06:41:06+00:00",
+      "proxy": "loopback-tcp",
+      "workers": [
+        {
+          "base": {
+            "peak": 331,
+            "maxQueued": 267,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 1209,
+            "maxQueued": 1081,
+            "drops": 0
+          }
+        },
+        {
+          "base": {
+            "peak": 333,
+            "maxQueued": 269,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 1210,
+            "maxQueued": 1082,
+            "drops": 0
+          }
+        }
+      ],
+      "sha256": {
+        "control.json": "aafd8c45833d459a4fb629654cc82700cc7158f6757565da1cc217e58b3f5267",
+        "service/guard.json": "b3b45a99da946593927de80cab320f9861bfcd1c717620d8eb835fe02ab7e46a",
+        "service/monitor.json": "24e707e050c30e7e6b7c1020e351776cb74fc9da9ab01808a52de1c0cda48a51",
+        "load/guard.json": "7d3c1b4603617df04fc71184186ec6628552a129266a756cb3a6907b96727cc4",
+        "service/fault.samples.jsonl": "b7f70e4913f9dea48170bd3089fc5654d3305fe003f70bdb0e95de9642988012",
+        "load/private.jsonl": "18f702c12e566d0f1724e3356e7fde95d1a9b9384f0a77ba3e0c1c92d43689d3",
+        "service/host-seconds.jsonl": "b671a6e4fab7d7860eb11ecc843850b0cdd3aa4659a126b2cf603e4e6154eb45",
+        "load/node-seconds.jsonl": "0f4b1ff78b5a9708ace0588fe517d4b097220adc3c47bb19b3391f2c53b510d5",
+        "load/worker-0.jsonl": "fa42a509be0b98334c5c91e60be882fe2e5bb388a28f9c77783caa237731ea86",
+        "load/worker-1.jsonl": "63a80a0f636f9f59c7b9a9f8fb55b9e8e6f85c408cd010a7ed107f75a6dcee99"
+      }
+    },
+    {
+      "run": "run03",
+      "scenario": "hot",
+      "seconds": null,
+      "passed": false,
+      "endUtc": null,
+      "proxy": "loopback-tcp",
+      "sha256": {
+        "control.json": "6b4b7b1996d3bde4a033c38e491a4c579dbe54d4ab8ad9c45d2ca35cf7d0642a",
+        "service/guard.json": "b2752ddc889fb3bfd2a55ccc6f3de0b3f59b7762daa932991681f71f4e9ec513",
+        "service/monitor.json": "144f0c7f06d76083a8b4ec30bca0716cab0cdbd148bf854d42f3373b63a28db3",
+        "load/guard.json": "4609a77aae70a3e4b7433356d503af2fd6ad81929f8c33414d7d0ddb8f86f96b",
+        "service/fault.samples.jsonl": "b20ffa4ad873cdc40a3caccae728aa79cbbe977700bf41af347b89d952cf3c12",
+        "load/private.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "service/host-seconds.jsonl": "443ad84c144c58edf8a5eda13b031c91b5a325f1798deaa706fb8581dc1cba64",
+        "load/node-seconds.jsonl": "71bd0d670823c4d81a3784700b4edd96a592475e9fef554184b1f5d9b048f8b6"
+      }
+    },
+    {
+      "run": "run04",
+      "scenario": "hot",
+      "seconds": null,
+      "passed": true,
+      "endUtc": "2026-12-22T07:46:03+00:00",
+      "proxy": "hot-http-16",
+      "proxyCounters": {
+        "maxClients": 10000,
+        "maxQueue": 9965,
+        "maxUpstream": 16,
+        "http5xx": 0,
+        "retries": 0
+      },
+      "sha256": {
+        "control.json": "dd6dd03032dd7961dc3846dc17699271f2f03c9b6668583555d497f74470679f",
+        "service/guard.json": "7a01874dadd65438c20129db95243c329a7418c8d3778293fca6da7d61261e0e",
+        "service/monitor.json": "a26386814696cbb1c2eaff1b8d16668c22a80197cf7083fc8fed52947cb34dde",
+        "load/guard.json": "309e16c188951ce7998e51536ea2945e66e44d3861274621bfd6c8ce7eafb402",
+        "service/fault.samples.jsonl": "eb84b9a4bd1a0524196fa253c70e32d2d743cd6da6aca9154e363467ff94e1e5",
+        "load/private.jsonl": "4e444ea7f2d83def6da5187d571f12af4c7ab61c342152267a949e65b63ebfce",
+        "service/host-seconds.jsonl": "92a610bd197541ce32cb920c771d9652d25f791ddb9d4f0dbd0e71c7a6a3795f",
+        "load/node-seconds.jsonl": "2afea49b48606f46b6b28324897356c0da5b0545765f554c24534b51f19d4d70",
+        "service/proxy.jsonl": "32f6ec67c58fe59295c8ba47000eb44e4049f73ccd9e8533fa747ba09902b7fd"
+      }
+    },
+    {
+      "run": "run05",
+      "scenario": "full",
+      "seconds": 900,
+      "passed": false,
+      "endUtc": "2026-12-22T08:33:33+00:00",
+      "proxy": "loopback-tcp",
+      "workers": [
+        {
+          "base": {
+            "peak": 481,
+            "maxQueued": 417,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 1343,
+            "maxQueued": 1215,
+            "drops": 0
+          }
+        },
+        {
+          "base": {
+            "peak": 480,
+            "maxQueued": 416,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 1407,
+            "maxQueued": 1279,
+            "drops": 0
+          }
+        }
+      ],
+      "sha256": {
+        "control.json": "d2d7581bce14d585dce2a965e1be8673c989cb6312ad03c004cbc0579ae61161",
+        "service/guard.json": "bf99c1bec09cca1fa7dc9e1517c17a774444de346dc553d87046dcca17584878",
+        "service/monitor.json": "b6a2a24f5929bc47c93a9f39a767ea1c06d4b08411d5c237eab2baeeaf4c19c2",
+        "load/guard.json": "4fa058e2910b685084660bfa5896f3bdb4453a6a03f55a2bc60da57445f894c3",
+        "service/fault.samples.jsonl": "e7cb9d97c63f3c12e1d9df0a9f98ffe3a2ad48404e24e04d33bc7dfacbb9c2ee",
+        "load/private.jsonl": "c296fcc42df63d9f8c77b4abb6f1b10fb93422a563928f46fca896c731eec980",
+        "service/host-seconds.jsonl": "4e46902f6456e7ad58f9cb3e9534cdbc605ae584d5771edcf60e0d675a17f467",
+        "load/node-seconds.jsonl": "a862ab4986956d2cc7f8c40f8241276075adbfe7e013cb98ca32e3348e582de4",
+        "load/worker-0.jsonl": "7da2f83396c72edd9d783bd46ba5564b9e4191b1e591ef3d452ea757a18e58e4",
+        "load/worker-1.jsonl": "4c120750a81d624e6c4b65f4620b096db49076497d1008216fe91b8ece4634fc"
+      }
+    },
+    {
+      "run": "run06",
+      "scenario": "precise",
+      "seconds": 900,
+      "passed": true,
+      "endUtc": "2026-12-22T09:20:48+00:00",
+      "proxy": "loopback-tcp",
+      "workers": [
+        {
+          "base": {
+            "peak": 225,
+            "maxQueued": 161,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 29,
+            "maxQueued": 0,
+            "drops": 0
+          }
+        },
+        {
+          "base": {
+            "peak": 226,
+            "maxQueued": 162,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 36,
+            "maxQueued": 0,
+            "drops": 0
+          }
+        }
+      ],
+      "sha256": {
+        "control.json": "200bce88e7bfcb1b3d1bf1aecfd9a67c85e49be9ec5b44772f359bbaabfcc6bf",
+        "service/guard.json": "0dd7de3717a60f080288a9c4f4f17208868ebdc9faf96bc1c76e0748463a0cbb",
+        "service/monitor.json": "a21bbb23712f1e21c3fb6bf1ce4563d3d87ad94fff01df897fad8973bebf36c6",
+        "load/guard.json": "0186b9d285589f80bac10360afa3f60ba0536cba3dd81b7a07342a9ae67369f1",
+        "service/fault.samples.jsonl": "5adefa480e1bd4f90a3d93458d7b13cb9b082c91c1f44c869e028ea801e3a0bf",
+        "load/private.jsonl": "815e1728979f473e4838dcc4bab21d6cbd9c82f5a27c2441bcc25f0ec1d38060",
+        "service/host-seconds.jsonl": "6a50b0bbaad48f31befc35819fd720a0c5a8ea0ac680044ba913a6bc48bb3457",
+        "load/node-seconds.jsonl": "11c9f4fb860cb62c0db91c057f02ad6e857fe24040c3acbd685b45fb849d5de5",
+        "load/worker-0.jsonl": "8cae8fcba73eb9779ea8f3ffaf45856bdb305c61714b33a1ce9f64ed94b6c51d",
+        "load/worker-1.jsonl": "0ee226a5ae9c89880f84953e815cac0623ca878e3b397fd27536fd11d3c654e0"
+      }
+    },
+    {
+      "run": "run07",
+      "scenario": "full",
+      "seconds": 900,
+      "passed": true,
+      "endUtc": "2026-12-22T10:06:38+00:00",
+      "proxy": "bridge-tcp",
+      "workers": [
+        {
+          "base": {
+            "peak": 323,
+            "maxQueued": 259,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 734,
+            "maxQueued": 606,
+            "drops": 0
+          }
+        },
+        {
+          "base": {
+            "peak": 329,
+            "maxQueued": 265,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 710,
+            "maxQueued": 582,
+            "drops": 0
+          }
+        }
+      ],
+      "sha256": {
+        "control.json": "11e915d8c3c7fb4bbe0769247bef57515ee4b10c6052e2357dcd6f0c4ddb05f4",
+        "service/guard.json": "29ff60a8740fcde7a4db1768a8ca587d229d0ef284d8263ca6b232ac1ef3e779",
+        "service/monitor.json": "4fe21da4c8b358e981034a266e6d5859369fe613bfdc7a16f9a684a87ca2e297",
+        "load/guard.json": "527852d6ed4800816e62f929aebf45fb72aacea2a769609f3119dbb5c339fe70",
+        "service/fault.samples.jsonl": "3d07d24ba535a11a4e7bedf14cf422b53e4b15019c3078fdc1ea8faa7f34a332",
+        "load/private.jsonl": "1df38ba8424dbd885425c2f9fb4a708b6a839bdbaf835ea585b25be1321e132f",
+        "service/host-seconds.jsonl": "0f1fff1a26b96bc94b8076a7e2d92893d24716488292e29780fad61c8adc50b3",
+        "load/node-seconds.jsonl": "d64dfdee2d12714d57e9298bad43ac306fcb067b58ff994cefe014c2991a58de",
+        "load/worker-0.jsonl": "dc27382642b43ff91167c0469302429a64478ae12b72ec23abb4c43c0b6a29ab",
+        "load/worker-1.jsonl": "af5875e6943bc762b78042e00889b44d9b0002fc819a0a7220412485b3454018"
+      }
+    },
+    {
+      "run": "run08",
+      "scenario": "full",
+      "seconds": 1800,
+      "passed": true,
+      "endUtc": "2026-12-22T11:08:10+00:00",
+      "proxy": "bridge-tcp",
+      "workers": [
+        {
+          "base": {
+            "peak": 341,
+            "maxQueued": 277,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 854,
+            "maxQueued": 726,
+            "drops": 0
+          }
+        },
+        {
+          "base": {
+            "peak": 351,
+            "maxQueued": 287,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 865,
+            "maxQueued": 737,
+            "drops": 0
+          }
+        }
+      ],
+      "sha256": {
+        "control.json": "4516887947672b3f93dcb6a6ca5dad3bc1071a83fbaee424a72ffb770acb9382",
+        "service/guard.json": "929673e57fc8d1b5d5814f927ff3304f41548a9b207c0faaeb15faf749d162b4",
+        "service/monitor.json": "8d97e9a1c0b378f39ee83a3c69414744419c6a3d080f780860121159f785ebd6",
+        "load/guard.json": "48dc1ce11c3600342d90baffb09112bcaabcd9103b0d935bbbae559f9103a7fe",
+        "service/fault.samples.jsonl": "2f4e6a35c9ae3e1038abea809f7306a8e31f204715a98be25270855c31c97ad4",
+        "load/private.jsonl": "428b5ce4675a9924c01832756627306b1a7c96fb6c566e200d28a60e3992e2a3",
+        "service/host-seconds.jsonl": "b4222a080f6c370887499d1838d5093da1cdf56386e409e13296bf94ccf62507",
+        "load/node-seconds.jsonl": "41b1146971060dfdd4416d91048016c81721c1ccd8d4c49e2ffc54f7221dc554",
+        "load/worker-0.jsonl": "2489b4e053eb0c8bca67787795e0f5f10ee5d2a678effeec36c06f648cf969f1",
+        "load/worker-1.jsonl": "4a1b0c94d70bff4ecafba8b80e74c27b13232a13632a8d1194cf8c01cec37854"
+      }
+    },
+    {
+      "run": "run09",
+      "scenario": "precise",
+      "seconds": 1800,
+      "passed": true,
+      "endUtc": "2026-12-22T12:12:12+00:00",
+      "proxy": "loopback-tcp",
+      "workers": [
+        {
+          "base": {
+            "peak": 311,
+            "maxQueued": 247,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 43,
+            "maxQueued": 0,
+            "drops": 0
+          }
+        },
+        {
+          "base": {
+            "peak": 310,
+            "maxQueued": 246,
+            "drops": 0
+          },
+          "refresh": {
+            "peak": 49,
+            "maxQueued": 0,
+            "drops": 0
+          }
+        }
+      ],
+      "sha256": {
+        "control.json": "65b91ec37abdc0dda98c4df5ace129651a971b9928c51508e09d981ad54bc92d",
+        "service/guard.json": "dd124b8cc70dcca72b716bfa892a2a60f9602205ea0c43112c6589bb6333b77c",
+        "service/monitor.json": "aff23017d70436d13820e1f3d03754ec94c453fb8d62749a54a1a6d43872ceaa",
+        "load/guard.json": "9e11bdcc583d308fa126506150a0781b688660a337277cdc7d3e68adf3b99955",
+        "service/fault.samples.jsonl": "06e4b2f44b7eaba5f63ef6676a3902c292c980fa9989ae7079d88aee3e00ce16",
+        "load/private.jsonl": "a3ddf465344ef222ab12cc2992ab605080f41a0b80c73fded24bd279ef310bb9",
+        "service/host-seconds.jsonl": "48a19fc0d17794f3226478d6328e5e3630684f930f11b961ace984d40c85ec99",
+        "load/node-seconds.jsonl": "5316955610e4066caee906bb133e20096b77063dfa16ca582a9f58d5bcb6edd1",
+        "load/worker-0.jsonl": "6a77fc6dd77b04f0e6ec2f8e1d9fb41a86096a0f70975cdc71726431c5386657",
+        "load/worker-1.jsonl": "38e9db12a68cbce1b759a5638721d7d4ba9201c69a11096d97f7032c18b91227"
+      }
+    }
+  ]
+}

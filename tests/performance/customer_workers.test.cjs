@@ -358,7 +358,8 @@ for (const fault of ['none','identity','stock','category','page']) {
         assert.ok(peak>0 && peak<=16);
         const setup = reports.find(r=>r.setup_seconds!==undefined);
         if (fault==='none') {
-            assert.equal(streams,1);
+            assert.equal(streams,1,`pre-SSE profiles=${profiles.length} pages=${pages.length} `+
+                `attempted=${summary.attempted} error=${summary.error}`);
             assert.equal(summary.attempted,1);
             assert.equal(summary.error,'sse-HTTP-500');
             assert.equal(summary.readyScope,'worker');
