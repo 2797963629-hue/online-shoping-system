@@ -15,8 +15,9 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     failPayment=false, lateInitial=false, readyName='ready', changeName='change', receipt={},
     freeMiB=()=>1024, firstPushTimes=[0], firstSendDelay=()=>0, failBeforeWrite=false, random=0,
     orderSendDelay=0, beforeOrderPush=7960, env={}, configOverrides={},streamFaults=[],closeAtBarrier=false,
-    firstTimeout=false,pageChunks,observeParse,split}={}) {
-    const ids = Array.from({length:1001}, (_,i)=>i+1);
+    firstTimeout=false,pageChunks,observeParse,split,catalogData=()=>({}),diagnostics,shard,parts,
+    itemStock=(at,qty)=>qty}={}) {
+    const ids = configOverrides.ids ?? Array.from({length:1001}, (_,i)=>i+1);
     const config = {port:18121, users:20, rps:2, seconds, productId:2000, keyword:'sample', ids,
         streams:true, storefront, categoryIds:[10,20], triggerId:801,...configOverrides};
     const reports = [], connections = [], sessions = new Map(), timers = new Set(), reads = [];
@@ -37,21 +38,27 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     }
     function notify(id,...topics) {
         const stream = sessions.get('id='+id).stream;
-        stream.emit('data','event:'+changeName+'\ndata:{"top');
-        stream.emit('data','ics":'+JSON.stringify(topics)+'}\n\n');
+        const extra = topics.includes('catalog') ? catalogData(id,clock-trigger,topics) : {};
+        const data = JSON.stringify({topics,...extra});
+        stream.emit('data','event:'+changeName+'\ndata:'+data.slice(0,5));
+        stream.emit('data',data.slice(5)+'\n\n');
     }
     function report(line) {
         const event = JSON.parse(line);
         reports.push(event);
         if (event.phase==='change') {
             trigger = clock;
-            for (let i=1; i<=20; i++) {
+            for (let i=1; i<=sessions.size; i++) {
                 if ((missFirst || lateInitial) && i===1) continue;
                 for (const delay of firstPushTimes) {
                     if (delay) later(()=>notify(i,'catalog'),delay);
                     else notify(i,'catalog');
                 }
             }
+            // The buyer lives on shard zero. His order also reaches shard one.
+            if (shard?.rank===1) later(()=>{
+                for (let i=1;i<=sessions.size;i++) notify(i,'catalog');
+            },8000);
             if (lateInitial) later(()=>notify(1,'catalog'),7980);
             if (missFollowup) later(()=>notify(2,'catalog'),beforeOrderPush);
             later(()=>notify(1,'catalog'),57960); // The read runs AFTER second 60.
@@ -62,7 +69,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
         return Object.assign(new EventEmitter(),{statusCode:200,headers:{},setEncoding(){}});
     }
     const http = {
-        Agent:class { destroy(){} },
+        Agent:class { constructor({maxSockets}) { this.maxSockets = maxSockets; this.requests = {}; } destroy(){} },
         get({path,headers}, receive) {
             const fault = streamFaults[connections.length];
             connections.push({path,headers});
@@ -86,9 +93,14 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
             if (fault==='after') res.destroy();
             return req;
         },
-        request({path,headers},receive) {
+        request({path,headers,agent},receive) {
             const req = new EventEmitter();
             req.end = body => {
+                const reread = path.startsWith('/products/page?') && req.listenerCount('finish')>0;
+                if (diagnostics) {
+                    diagnostics[reread ? 'refresh' : 'base'].add(agent);
+                    if (reread) agent.requests.test = [0,1,2];
+                }
                 const res = response(), user = sessions.get(headers.Cookie);
                 const id = user?.userId;
                 let data = {}, delay = 0, sendDelay = 0, onWrite;
@@ -123,7 +135,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                     onWrite = ()=>{
                         if (storefront) {
                             notify(id,'orders','catalog');
-                            for (let i=2; i<=20; i++) {
+                            for (let i=2; i<=sessions.size; i++) {
                                 if (i===2 && (missFollowup || orders.length===missingMinute)) continue;
                                 notify(i,'catalog');
                             }
@@ -147,17 +159,21 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                 else if (path.startsWith('/products/page?')) {
                     const params = new URL(path,'http://localhost').searchParams;
                     const page = +params.get('page'), start = (page-1)*24;
-                    data = {page, pageSize:24, total:1001,
+                    data = {page, pageSize:24, total:ids.length,
                         items:ids.slice(start,start+24).map(productId=>({productId,stockQty:stale ? 1 : 2}))};
-                    if (params.get('includeCategories')==='true') {
-                        data.categories = [{categoryId:10},{categoryId:20}];
+                    const categories = params.get('includeCategories')==='true';
+                    if (categories) data.categories = [{categoryId:10},{categoryId:20}];
+                    if (reread) {
+                        const item = data.items.find(p=>p.productId===2000);
+                        const sold = shard?.rank===1 ? Number(clock-trigger>=8000) : orders.length;
+                        if (item) item.stockQty = itemStock(clock-trigger,(seconds===1800 ? 40 : 20)-sold);
                         if (failBeforeWrite && id===1 && clock-trigger<8000) {
                             req.emit('error',Object.assign(new Error(),{code:'ECONNRESET'}));
                             req.emit('close');
                             return;
                         }
                         if (clock-trigger<8000) sendDelay = firstSendDelay(id);
-                        req.on('finish',()=>reads.push({id,at:clock-trigger}));
+                        req.on('finish',()=>reads.push({id,at:clock-trigger,categories}));
                         if (id===1 && !user.injected && clock-trigger>=8000) {
                             user.injected = true;
                             notify(id,'catalog');
@@ -171,7 +187,7 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
                 const finish = () => {
                     receive(res);
                     if (pageChunks && path.startsWith('/products/page?')) {
-                        for (const chunk of pageChunks(data)) res.emit('data',chunk);
+                        for (const chunk of pageChunks(data,reread)) res.emit('data',chunk);
                     } else res.emit('data',JSON.stringify(data));
                     res.emit('end');
                     req.emit('close');
@@ -195,7 +211,19 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     };
     const modules = {'node:http':http, 'node:timers/promises':{setTimeout:sleep},
         'node:perf_hooks':{performance:{now:()=>clock}}, 'node:fs':{readFileSync:()=>JSON.stringify(config)},
-        'node:os':{freemem:()=>freeMiB(trigger!==undefined)*1048576}, 'node:crypto':require('node:crypto')};
+        'node:os':{freemem:()=>freeMiB(trigger!==undefined)*1048576}, 'node:crypto':require('node:crypto'),
+        './customer_workers.cjs':require('./customer_workers.cjs'),'node:net':require('node:net'),
+        'node:path':require('node:path'),'node:events':require('node:events')};
+    if (diagnostics) modules['node:fs'].createWriteStream = (file,options)=>{
+        diagnostics.file = file;
+        diagnostics.options = options;
+        const stream = new (require('node:stream').Writable)({write(line,_,done) {
+            diagnostics.rows.push(JSON.parse(line));
+            done();
+        }});
+        queueMicrotask(()=>diagnostics.unavailable ? stream.destroy(new Error('private-secret')) : stream.emit('open'));
+        return stream;
+    };
     if (closeAtBarrier || firstTimeout || split) {
         proc.send = ()=>{};
         proc.env.GOUGO_LOAD_WORKERS = '2';
@@ -224,6 +252,33 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
             }};
         modules['./customer_workers.cjs'] = {...require('./customer_workers.cjs'),worker,now:()=>clock};
     }
+    if (shard || parts) {
+        // Replace just the IPC transport. Exercise both real worker schedules
+        // and the coordinator's merging and pass/fail logic without a network.
+        proc.env.GOUGO_LOAD_WORKERS = '2';
+        const pool = modules['./customer_workers.cjs'];
+        if (shard) {
+            proc.send = ()=>{};
+            proc.once = (_,arm)=>later(()=>{
+                arm({changeStart:clock});
+                report(JSON.stringify({phase:'change'}));
+            },2000);
+            const worker = {rank:shard.rank,config,done(msg){shard.result = msg.result;},
+                async barrier(type) {
+                    if (type==='subscribed') return {begin:shard.begin=clock};
+                    if (type==='orders') return {times:[shard.begin+10000]};
+                }};
+            const recorder = ()=>({flush(){},enter(){},leave(){},
+                write(at,initial){shard.starts.push([at,initial]);}});
+            modules['./customer_workers.cjs'] = {...pool,worker,recorder,now:()=>clock};
+        } else {
+            modules['./customer_workers.cjs'] = {...pool,async coordinate({report,write}) {
+                report({accounts:20});
+                for (const start of parts.flatMap(p=>p.starts).sort((a,b)=>a[0]-b[0])) write(...start);
+                return {results:parts.map(p=>p.result),peak:2};
+            }};
+        }
+    }
     const json = observeParse ? {stringify:JSON.stringify,parse(text) {
         const value = JSON.parse(text);
         observeParse(value);
@@ -234,6 +289,227 @@ async function scenario({storefront=true, stale=false, missFirst=false, missFoll
     return {reports,reads,connections,summary:reports.at(-1),orders,payments,accounts:sessions.size,
         exitCode:proc.exitCode||0};
 }
+
+function targeted(options={}, itemIndex=800) {
+    const ids = Array.from({length:1001},(_,i)=>i+1);
+    ids.splice(itemIndex,0,2000);
+    return scenario({configOverrides:{precise:true,ids},
+        catalogData:(_,at)=>({stockIds:[at<8000 ? 801 : 2000]}),...options});
+}
+
+test('precise reads keep the first notification timestamp across coalescing and in-flight events',async ()=>{
+    const {summary,reads} = await targeted({refreshDelay:40,firstPushTimes:[0,60]});
+    assert.deepEqual(reads.map(r=>r.id),[1,1,1,1]);
+    assert.deepEqual(summary.precise,{initialRequired:1,followupRequired:1,restockRecipients:20,
+        finalStockReaders:1,received:64,skipped:57,
+        fallbacks:1,updateMs:{count:4,p50:160,p95:200,p99:200}});
+    assert.deepEqual([summary.catalog.events,summary.catalog.covered,summary.catalog.initial,
+        summary.catalog.followup,summary.catalog.batches,summary.minutes[0].followup],[7,7,1,1,4,1]);
+    assert.deepEqual([summary.push.count,summary.initialRefresh.count,summary.laterRefresh.count,
+        summary.restockToStock.count,summary.overall.count],[1,1,3,1,120]);
+    assert.equal(summary.passed,true);
+});
+
+test('only pure precise batches omit categories, including updates arriving during an unscoped read',async ()=>{
+    const {summary,reads} = await targeted();
+    assert.deepEqual(reads.map(r=>r.categories),[false,true,false,false]);
+    assert.equal(summary.passed,true);
+    const fallback = await targeted({pageChunks(data) {
+        if (data.categories) delete data.categories;
+        return [JSON.stringify(data)];
+    }});
+    assert.equal(fallback.summary.failures['refresh-invalid-response'],1);
+    assert.equal(fallback.summary.passed,false);
+});
+
+test('a missing explicit restock notice on a skipped page cannot pass using a full fallback or duplicate',async ()=>{
+    const {summary} = await targeted({firstPushTimes:[0,60],catalogData:(id,at)=>
+        at>=8000 ? {stockIds:[2000]} : id===2 ? {} : {stockIds:[801]}});
+    assert.equal(summary.catalog.initial,1);
+    assert.equal(summary.precise.restockRecipients,19);
+    assert.equal(summary.passed,false);
+});
+
+test('the last item read decides final stock, including a stale tail after an earlier correct read',async ()=>{
+    const late = await targeted({itemStock:(at,qty)=>at>=57960 ? 20 : qty});
+    assert.equal(late.summary.catalog.followup,1);
+    assert.equal(late.summary.precise.finalStockReaders,0);
+    assert.equal(late.summary.passed,false);
+    const recovered = await targeted({itemStock:(at,qty)=>at<57960 ? 20 : qty});
+    assert.equal(recovered.summary.precise.finalStockReaders,1);
+    assert.equal(recovered.summary.passed,true);
+    for (const seconds of [180,900,1800]) {
+        const {summary} = await targeted({seconds});
+        assert.equal(summary.precise.finalStockReaders,1);
+        assert.equal(summary.passed,true);
+    }
+});
+
+test('unscoped broadcasts reread every page but cannot establish that filtering worked',async ()=>{
+    const {summary,reads} = await targeted({catalogData:()=>({})},24);
+    assert.equal(reads.length,42);
+    assert.deepEqual([summary.precise?.received,summary.precise?.skipped,summary.precise?.fallbacks],
+        [44,0,44]);
+    assert.deepEqual([summary.catalog.initial,summary.catalog.followup,summary.minutes[0].followup,
+        summary.push.count,summary.initialRefresh.count,summary.laterRefresh.count],[1,1,1,1,1,41]);
+    assert.deepEqual(summary.refreshStarts,{all:42,initial:1,later:41});
+    assert.equal(summary.passed,false);
+});
+
+test('only current pure catalog frames with 1–64 safe positive stock IDs may avoid reading',async ()=>{
+    const frames = [{stockIds:[]},{stockIds:null},{stockIds:[0]},{stockIds:[1,2.5]},
+        {stockIds:['801']},{stockIds:[2**53]},{stockIds:[801],version:2},{stockIds:Array(65).fill(801)}];
+    const {summary,reads} = await targeted({firstPushTimes:[0,60],
+        catalogData:(id,at)=>at===0 && frames[id-2] ? frames[id-2] :
+            at<8000 ? {stockIds:Array(64).fill(801)} : {stockIds:[2000]}
+    });
+    assert.deepEqual(reads.filter(r=>r.at<8000).map(r=>r.id),[1,2,3,4,5,6,7,8,9]);
+    assert.equal(summary.precise.fallbacks,9); // 8 malformed frames + mixed order/catalog.
+    assert.equal(summary.catalog.initial,1);
+    assert.equal(summary.passed,true);
+});
+
+test('an ambiguous frame counts once and a private topic with stock IDs falls back to a catalog read',async ()=>{
+    const {summary,reads} = await targeted({firstPushTimes:[0,60],catalogData:(id,at,topics)=>{
+        if (topics.includes('orders')) return {topics:['orders'],stockIds:[2000]};
+        if (id===2 && at===0) return {topics:['catalog','catalog'],stockIds:[801]};
+        return {stockIds:[at<8000 ? 801 : 2000]};
+    }});
+    assert.deepEqual([summary.precise.received,summary.precise.fallbacks],[64,2]);
+    assert.deepEqual(reads.map(r=>r.id),[1,2,1,1,1]);
+    assert.equal(reads[2].at,8120); // Private frame starts the batch, before the duplicate at 8060.
+    assert.equal(summary.passed,true);
+});
+
+test('a missed, stale or late restock cannot be replaced by another page or later product update',async ()=>{
+    for (const fault of [{missFirst:true},{stale:true},{lateInitial:true},
+        {catalogData:()=>({stockIds:[2000]})}]) {
+        const {summary,exitCode} = await targeted(fault);
+        assert.equal(summary.precise?.initialRequired,1);
+        assert.equal(summary.catalog.initial,0);
+        assert.equal(summary.passed,false);
+        assert.equal(exitCode,1);
+    }
+});
+
+test('a missing product-page reader fails just its minute despite mixed events on the restock page',async ()=>{
+    const {summary} = await targeted({seconds:180,missingMinute:2},24);
+    assert.deepEqual(summary.minutes.map(m=>[m.followup,m.passed]),[[1,true],[0,false],[1,true]]);
+    assert.equal(summary.precise.followupRequired,1);
+    assert.equal(summary.catalog.followup,2);
+    assert.equal(summary.passed,false);
+});
+
+test('a wrong product in an otherwise successful precise response never counts as coverage',async ()=>{
+    const {summary} = await targeted({pageChunks(data,reread) {
+        if (reread && data.page===2) data.items[0].productId = 1234;
+        return [JSON.stringify(data)];
+    }},24);
+    assert.equal(summary.catalog.followup,0);
+    assert.equal(summary.failures['refresh-invalid-response'],1);
+    assert.equal(summary.passed,false);
+});
+
+test('precise mode requires its entire distinct catalog and both products before registration',async ()=>{
+    const ids = Array.from({length:1002},(_,i)=>i+1);
+    for (const configOverrides of [{precise:'true'},{precise:true,ids},{precise:true,productId:2},
+        {precise:true,ids:[...ids.slice(1),2],productId:2},{precise:true,ids,productId:2,storefront:false}]) {
+        const {summary,accounts} = await scenario({configOverrides});
+        assert.equal(accounts,0);
+        assert.equal(summary.error,'invalid-response');
+    }
+});
+
+test('default all-user mode ignores stock targeting and adds no precise report',async ()=>{
+    const {summary,reads} = await scenario({catalogData:()=>({stockIds:[801]})});
+    assert.equal(reads.length,42);
+    assert.equal(summary.catalog.initial,20);
+    assert.equal(summary.catalog.followup,20);
+    assert.equal('precise' in summary,false);
+    assert.equal('isolated' in summary,false);
+    assert.ok(reads.every(r=>r.categories));
+    assert.equal(summary.passed,true);
+});
+
+async function isolated({sockets=384,limit=4096,unavailable=false,options={}}={}) {
+    const diagnostics = {base:new Set(),refresh:new Set(),rows:[],unavailable};
+    const result = await scenario({diagnostics,
+        env:{GOUGO_LOAD_SOCKETS:String(sockets),GOUGO_LOAD_LIMIT:String(limit),GOUGO_DIAGNOSTICS:'private-secret'},
+        configOverrides:{isolate:true,appHost:'10.0.0.4'},...options});
+    return {...result,...diagnostics};
+}
+
+test('private isolation keeps distinct socket pools under the configured global budget',async ()=>{
+    const {base,refresh,summary,rows,file,options,reports} = await isolated();
+    assert.deepEqual([...base].map(p=>p.maxSockets),[128]);
+    assert.deepEqual([...refresh].map(p=>p.maxSockets),[256]);
+    assert.deepEqual([summary.sockets,summary.limit,summary.passed],[384,4096,true]);
+    assert.equal(summary.isolated,true);
+    assert.equal(file,join('private-secret','worker-0.jsonl'));
+    assert.equal(options.mode,0o600);
+    assert.equal(options.flags,'wx');
+    assert.equal(rows.find(s=>s.second===2).refresh.queued,3);
+    assert.equal(rows.find(s=>s.second===2).refresh.peak,20);
+    assert.ok(rows.some(s=>s.base.peak>0));
+    assert.doesNotMatch(JSON.stringify([rows,reports]),/private-secret|sample|qa72_|id=|keyword|10\.0\.0\.4/i);
+});
+
+test('a saturated refresh budget preserves every base slot, records the drop time and fails the run',async ()=>{
+    const {summary,rows,exitCode} = await isolated({limit:8,options:{refreshDelay:600}});
+    assert.equal(summary.overall.count,120);
+    assert.equal(summary.confirmed,1);
+    assert.ok(summary.failures['refresh-dropped']>0);
+    const {refresh} = rows.find(s=>s.second===2);
+    assert.equal(refresh.peak,6);
+    assert.deepEqual(refresh.dropped.refresh,{count:14,firstMs:2120,lastMs:2120});
+    assert.equal(summary.passed,false);
+    assert.equal(exitCode,1);
+});
+
+test('private diagnostics include only the observed stock range on precise item reads',async ()=>{
+    const ids = Array.from({length:1001},(_,i)=>i+1);
+    ids.splice(800,0,2000);
+    const {summary,rows} = await isolated({options:{catalogData:(_,at)=>({stockIds:[at<8000 ? 801 : 2000]}),configOverrides:{
+        isolate:true,precise:true,ids,appHost:'10.0.0.4'
+    }}});
+    assert.deepEqual(rows.find(s=>s.second===2)?.stock,{min:20,max:20});
+    assert.equal(summary.precise.followupRequired,1);
+    assert.equal(summary.passed,true);
+});
+
+test('two isolated workers merge precise hits on separate pages, including a shard without buyers',async ()=>{
+    const ids = Array.from({length:1001},(_,i)=>i+1);
+    ids.splice(24,0,2000); // The restock is on shard zero, the purchased item on shard one.
+    const configOverrides = {isolate:true,precise:true,ids,appHost:'10.0.0.4'};
+    const parts = [0,1].map(rank=>({rank,starts:[]}));
+    for (const shard of parts) {
+        const {base,refresh,file} = await isolated({options:{shard,configOverrides,
+            catalogData:(_,at)=>({stockIds:[at<8000 ? 801 : 2000]})}});
+        assert.deepEqual([...base].map(p=>p.maxSockets),[64]);
+        assert.deepEqual([...refresh].map(p=>p.maxSockets),[128]);
+        assert.equal(file,join('private-secret','worker-'+shard.rank+'.jsonl'));
+    }
+    assert.deepEqual(parts.map(p=>[p.result.catalog.initial,p.result.catalog.followup]),[[1,0],[0,1]]);
+    const {summary} = await isolated({options:{configOverrides,parts}});
+    assert.equal(summary.passed,true);
+    assert.deepEqual([summary.workers,summary.overall.count,summary.catalog.initial,summary.minutes[0].followup],
+        [2,120,1,1]);
+    assert.deepEqual([summary.precise.initialRequired,summary.precise.followupRequired,
+        summary.precise.received,summary.precise.fallbacks],[1,1,47,1]);
+    assert.equal(summary.precise.updateMs.count,summary.refresh.count);
+    assert.equal(summary.isolated,true);
+    assert.deepEqual([summary.precise.restockRecipients,summary.precise.finalStockReaders],[20,1]);
+});
+
+test('bad isolation settings and unavailable private logs stop before account creation',async ()=>{
+    for (const options of [{unavailable:true},{sockets:2},{limit:3},
+        {options:{configOverrides:{isolate:true}}},{options:{configOverrides:{isolate:'false'}}}]) {
+        const {accounts,summary} = await isolated(options);
+        assert.equal(accounts,0);
+        assert.equal(summary.passed,false);
+        assert.doesNotMatch(JSON.stringify(summary),/private-secret/);
+    }
+});
 
 async function splitWorker(options={},overrides={}) {
     const split = {rank:1,active:0,peak:0,profiles:[],...options};

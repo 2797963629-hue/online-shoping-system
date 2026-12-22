@@ -14,6 +14,60 @@ function streamBatch(users,n) {
 // role (every 20th) nor an individual buy wave (every 80th) hits one process.
 const owner = (i,n) => (i+Math.floor(i/20)+Math.floor(i/80))%n;
 
+// This fixture stays in the same order while both changing items remain in stock.
+// Derive recipients before any events arrive, using the same page as warm reads.
+function catalogAudience({users,ids,triggerId,productId},rank,n) {
+    const pages = new Map(ids.map((id,i)=>[id,Math.floor(i/24)+1]));
+    const count = Math.ceil(ids.length/24), trigger = pages.get(triggerId), item = pages.get(productId);
+    const page = index=>index===0 ? trigger : index%count+1;
+    const initial = new Set(), followup = new Set();
+    for (let i=0;i<users;i++) {
+        if (rank!==undefined && owner(i,n)!==rank) continue;
+        if (page(i)===trigger) initial.add(i);
+        if (page(i)===item) followup.add(i);
+    }
+    return {page,pages,initial,followup};
+}
+
+// One aggregate per active second, with no identity, URL, request body or socket key.
+function queueSamples(write) {
+    let row;
+    function flush() {
+        if (row) write(row);
+        row = undefined;
+    }
+    function bucket(ms) {
+        const second = Math.floor(ms/1000);
+        if (row?.second!==second) {
+            flush();
+            const empty = ()=>({peak:0,queued:0,dropped:{}});
+            row = {second,base:empty(),refresh:empty()};
+        }
+        return row;
+    }
+    return {
+        flush,
+        request(ms,name,{active,agent},dropped=false) {
+            const group = bucket(ms)[name==='refresh' ? 'refresh' : 'base'];
+            group.peak = Math.max(group.peak,active);
+            let queued = 0;
+            for (const key in agent.requests) queued += agent.requests[key].length;
+            group.queued = Math.max(group.queued,queued);
+            if (dropped) {
+                const time = Math.floor(ms);
+                const drop = group.dropped[name] ??= {count:0,firstMs:time};
+                drop.count++;
+                drop.lastMs = time;
+            }
+        },
+        stock(ms,qty) {
+            const stock = bucket(ms).stock ??= {min:qty,max:qty};
+            stock.min = Math.min(stock.min,qty);
+            stock.max = Math.max(stock.max,qty);
+        }
+    };
+}
+
 function mergeHistogram(target,source) {
     target.count += source.count;
     source.blocks.forEach((bins,index)=>{
@@ -273,7 +327,7 @@ function coordinate({config,n,warm,splitSetup,report,write,resources,onStart}) {
     });
 }
 
-module.exports = {now,owner,share,streamBatch,coverage,recorder,timeline,mergeHistogram,coordinate};
+module.exports = {now,owner,share,streamBatch,catalogAudience,queueSamples,coverage,recorder,timeline,mergeHistogram,coordinate};
 if (require.main===module) {
     // capacity.py can kill the coordinator on failure. No orphan may continue
     // issuing requests when that private IPC pipe disappears.

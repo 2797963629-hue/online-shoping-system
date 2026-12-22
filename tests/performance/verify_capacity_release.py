@@ -77,15 +77,15 @@ def metric(row, count, timed=False):
         require(p95 <= 300 and p99 <= 1000, 'latency')
 
 
-def verify_minutes(proof, n):
+def verify_minutes(proof, n, audience=10000):
     minutes = proof['minutes']
     require(type(minutes) is list and len(minutes) == n, 'minute count')
     batches = 0
     for i, minute in enumerate(minutes, 1):
         try:
             expect(minute, minute=i, confirmed=500, added=2000, notifications=3000,
-                   followup=10000, passed=True, evidence_passed=True)
-            count = integer(minute['batches'], 10000 if i == 1 else 1)
+                   followup=audience, passed=True, evidence_passed=True)
+            count = integer(minute['batches'], audience if i == 1 else 1)
             metric(minute['base'], 60000, timed=True)
             metric(minute['refresh'], count, timed=True)
         except Rejected as error:
@@ -95,18 +95,56 @@ def verify_minutes(proof, n):
         for rank in ('p50', 'p95', 'p99'):
             parts = [minute[field][rank] for minute in minutes]
             require(min(parts) <= proof[group][rank] <= max(parts), 'partition percentile')
-    require(batches >= 10000 * (n + 1), 'initial and follow-up batches')
+    require(batches >= audience * (n + 1), 'initial and follow-up batches')
     return batches
 
 
-def verify_evidence(proof, seconds):
+def verify_precise_reads(proof, n, audience, batches):
+    require(proof.get('isolated') is True, 'isolated request budgets')
+    require('streamError' not in proof['stream'], 'stream error')
+    for key in ('keepAliveProfiles', 'sellerKeepAliveProfiles'):
+        require(integer(proof['setup'].get(key)) < 2**53, 'setup counter')
+    catalog = proof['catalog']
+    data = proof.get('precise')
+    require(type(data) is dict, 'precise coverage')
+    expect(data, initialRequired=audience, followupRequired=audience, restockRecipients=10000,
+           finalStockReaders=audience)
+    # The first broadcast alone reached all 10,000 subscribers. Coalescing
+    # changes the read count, never the number of broadcasts received.
+    received = integer(data['received'], 10000)
+    require(received == catalog['events'] + integer(data['skipped'], 1) < 2**53, 'catalog received')
+    require(integer(data['fallbacks']) <= catalog['events'], 'catalog fallbacks')
+    require(catalog['stockChecks'] >= audience * (n + 1), 'stock coverage')
+    require(proof['restockToStock'] == proof['restockToRead'], 'first stock latency')
+    require(proof['reconciliation'].get('finalCatalog') is True, 'final catalog')
+    # Includes client coalescing before HTTP begins. Keep the HTTP thresholds
+    # on refresh itself, and check the same percentile ranks for both series.
+    updates = data['updateMs']
+    metric(updates, batches)
+    for rank in ('p50', 'p95', 'p99'):
+        require(updates[rank] >= proof['refresh'][rank], 'notification latency')
+
+
+def verify_evidence(proof, seconds, *, precise=False):
+    """Reject incomplete remote documents without exposing untrusted fields."""
+    try:
+        return _verify_evidence(proof, seconds, precise)
+    except (AttributeError, KeyError, TypeError, OverflowError):
+        raise Rejected('malformed evidence') from None
+
+
+def _verify_evidence(proof, seconds, precise):
     n = seconds // 60
     paid = 500 * n
+    # The two changes concern page 34 of the fixed 42-page fixture. Customer
+    # zero watches that page in addition to indices 33, 75, ... below 10,000.
+    audience = 239 if precise else 10000
     expect(proof, users=10000, seconds=seconds, limit=4096, stagger='candidate', accounts=10000,
            planned=60000 * n, confirmed=paid, errors=0, failures={}, passed=True, driver_passed=True,
            database_verification='external_required', issues=[],
            driver_config=dict(workers=2, sockets=384, limit=4096))
-    require(set(proof['checks']) == set(CHECKS) and
+    checks = {*CHECKS, 'precise'} if precise else set(CHECKS)
+    require(set(proof['checks']) == checks and
             all(v is True for v in proof['checks'].values()), 'checks')
     require(0 < integer(proof['peak']) <= 4096 and number(proof['elapsed_seconds']) >= seconds,
             'load bounds')
@@ -130,24 +168,24 @@ def verify_evidence(proof, seconds):
     for key, amount in counts.items():
         metric(proof['operations'][key], amount * n)
     metric(proof['overall'], 60000 * n, timed=True)
-    batches = verify_minutes(proof, n)
+    batches = verify_minutes(proof, n, audience)
     metric(proof['refresh'], batches, timed=True)
     catalog = proof['catalog']
     integer(catalog['events'], batches)
-    expect(catalog, initial=10000, followup=10000 * n, pending=0, batches=batches,
+    expect(catalog, initial=audience, followup=audience * n, pending=0, batches=batches,
            covered=catalog['events'])
     require(integer(catalog['tailDue']) <= integer(catalog['tail']) <= batches, 'tail')
     require(integer(catalog['stockChecks'], 1) <= batches, 'verified stock pages')
     for key in ('push', 'pushToStart', 'startToRead', 'restockToRead', 'initialRefresh'):
-        metric(proof[key], 10000)
+        metric(proof[key], audience)
     change = number(proof['change_at_ms'])
     require(0 < change < 10000 and proof['restockToRead']['p99'] <= round(10000 - change, 2),
             'first read window')
     stock = proof['restockToStock']
     metric(stock, integer(stock['count'], 1))
-    require(stock['count'] <= min(10000, catalog['stockChecks']), 'stock subset')
-    metric(proof['laterRefresh'], batches - 10000)
-    expect(proof['refreshStarts'], all=batches, initial=10000, later=batches - 10000)
+    require(stock['count'] <= min(audience, catalog['stockChecks']), 'stock subset')
+    metric(proof['laterRefresh'], batches - audience)
+    expect(proof['refreshStarts'], all=batches, initial=audience, later=batches - audience)
     for phase in ('all', 'initial', 'later'):
         require(integer(proof['refreshPeak1s'][phase], 1) <=
                 min(proof['refreshStarts'][phase], proof['refreshPeak1s']['all']), 'refresh peak')
@@ -157,6 +195,8 @@ def verify_evidence(proof, seconds):
     expect(proof['reconciliation'], expected=actual, actual=actual,
            buyers_payments_reserves_stock_carts=actual, invalid_buyers=0, invalid_carts=0,
            receipt_rows=paid, reserve_rows=paid, receipts_match=True, reconciled=True, passed=True)
+    if precise:
+        verify_precise_reads(proof, n, audience, batches)
     summary = dict(seconds=seconds, ready=10000, paid=paid, minFree=proof['minFree'],
                    peak=proof['refreshPeak1s']['all'])
     for key in ('overall', 'refresh', 'push', 'restockToRead'):

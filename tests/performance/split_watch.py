@@ -17,10 +17,29 @@ from uuid import UUID
 
 
 HERE = Path(__file__).resolve().parent
+SCENARIOS = ('legacy', 'precise', 'full', 'hot')
 
 
 class Abort(Exception):
     pass
+
+
+def add_scale(parser):
+    parser.add_argument('--scenario', choices=SCENARIOS, default='legacy')
+    parser.add_argument('--users', type=int, required=True)
+    parser.add_argument('--seconds', type=int, choices=(60, 180, 900, 1800), required=True,
+                        help='mixed load duration, or 180 for the hot burst guard budget only')
+
+
+def validate_scale(parser, args):
+    if not 200 <= args.users <= 10000 or args.users % 20:
+        parser.error('invalid scale')
+    if args.scenario != 'legacy' and args.users != 10000:
+        parser.error('selected scenario requires 10000 users')
+    if args.scenario in ('precise', 'full') and args.seconds == 60:
+        parser.error('isolated mixed load requires 180, 900 or 1800 seconds')
+    if args.scenario == 'hot' and args.seconds != 180:
+        parser.error('hot uses --seconds 180 for scheduling only')
 
 
 def healthy(directory, processes):
@@ -62,9 +81,23 @@ def exchange(timeout=3):
     return receive(timeout=timeout)
 
 
-def start_driver(options, log, err):
-    return subprocess.Popen([sys.executable, '-B', '-u', HERE / 'split_watch.py', '--leased-driver', *options],
-                            start_new_session=True, stdin=subprocess.PIPE, stdout=log, stderr=err)
+def driver_command(scenario, options):
+    if scenario not in SCENARIOS:
+        raise Abort('invalid-scenario')
+    script = 'hot_product.py' if scenario == 'hot' else 'capacity.py'
+    return [sys.executable, '-B', '-u', HERE / script, *options]
+
+
+def start_driver(options, log, err, *, scenario='legacy', directory=None):
+    command = [sys.executable, '-B', '-u', HERE / 'split_watch.py', '--leased-driver', scenario, *options]
+    # The watch just created this private directory. Never inherit a journal
+    # destination from another run, or expose the worker journals over SSH.
+    env = os.environ.copy()
+    env.pop('GOUGO_DIAGNOSTICS', None)
+    if scenario in ('precise', 'full'):
+        env['GOUGO_DIAGNOSTICS'] = os.fspath(directory)
+    return subprocess.Popen(command, start_new_session=True, stdin=subprocess.PIPE,
+                            stdout=log, stderr=err, env=env)
 
 
 def leased(command):
@@ -165,10 +198,18 @@ def run(args):
                     raise Abort('missing-service')
                 check()
                 options = [*common, *users, '--ssh-pid', str(args.ssh_pid), '--app-host', args.app_host,
-                           '--server-uuid', str(args.server_uuid), '--customers', '--streams', '--storefront',
-                           '--stagger', 'candidate', '--rps', str(args.users // 10), '--seconds', str(args.seconds)]
+                           '--server-uuid', str(args.server_uuid)]
+                if args.scenario == 'hot':
+                    options.extend(['--stock', '1000', '--preconnect'])
+                else:
+                    options.extend(['--customers', '--streams', '--storefront', '--stagger', 'candidate',
+                                    '--rps', str(args.users // 10), '--seconds', str(args.seconds)])
+                    if args.scenario == 'precise':
+                        options.append('--precise')
+                    if args.scenario in ('precise', 'full'):
+                        options.append('--isolate')
                 with (directory / 'private.jsonl').open('xb') as data:
-                    driver = start_driver(options, data, err)
+                    driver = start_driver(options, data, err, scenario=args.scenario, directory=directory)
                     try:
                         success = follow(driver, check, exchange) == 0
                     finally:
@@ -201,14 +242,12 @@ def main():
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--client-config', type=Path, required=True)
     parser.add_argument('--isolated-test-db', action='store_true', required=True)
-    parser.add_argument('--users', type=int, required=True)
-    parser.add_argument('--seconds', type=int, choices=(60, 180, 900, 1800), required=True)
+    add_scale(parser)
     parser.add_argument('--app-host')
     parser.add_argument('--ssh-pid', type=int)
     parser.add_argument('--server-uuid', type=UUID, required=True)
     args = parser.parse_args()
-    if not 200 <= args.users <= 10000 or args.users % 20:
-        parser.error('invalid scale')
+    validate_scale(parser, args)
     private = (args.app_host, args.ssh_pid)
     if (args.role == 'load' and not all(private)) or (args.role == 'service' and any(private)):
         parser.error('load host requires all three private arguments')
@@ -232,5 +271,7 @@ def main():
 
 if __name__ == '__main__':
     if sys.argv[1:2] == ['--leased-driver']:
-        sys.exit(leased([sys.executable, '-B', '-u', HERE / 'capacity.py', *sys.argv[2:]]))
+        if sys.argv[2:3] and sys.argv[2] in SCENARIOS:
+            sys.exit(leased(driver_command(sys.argv[2], sys.argv[3:])))
+        sys.exit('invalid-scenario')
     sys.exit(main())

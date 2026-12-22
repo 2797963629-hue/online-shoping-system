@@ -271,6 +271,23 @@ test('follow-ups depend on the actual first order, including broadcasts on non-b
     assert.deepEqual(reads.totals([10120,70120,130120]),[2,1,1]);
 });
 
+test('the two precise audiences cover each required global index once even when pages differ',()=>{
+    const {catalogAudience} = require(modulePath);
+    const fixture = {users:10000,ids:Array.from({length:1002},(_,i)=>i+1),
+        triggerId:802,productId:1002};
+    const total = catalogAudience(fixture);
+    const parts = [0,1].map(rank=>catalogAudience(fixture,rank,2));
+    assert.deepEqual(parts.map(p=>[p.initial.size,p.followup.size]),[[121,120],[118,118]]);
+    assert.deepEqual([total.initial.size,total.followup.size],[239,238]);
+    for (const key of ['initial','followup']) {
+        assert.deepEqual(new Set(parts.flatMap(p=>[...p[key]])),total[key]);
+        assert.equal(parts[0][key].size+parts[1][key].size,total[key].size);
+    }
+    assert.deepEqual([...total.initial].slice(0,4),[0,33,75,117]);
+    assert.deepEqual([...total.followup].slice(0,4),[41,83,125,167]);
+    assert.deepEqual(catalogAudience({...fixture,productId:801}).followup,total.initial);
+});
+
 async function runDriver(t,handler,{workers=2,options={},change=()=>{},warm='0'}={}) {
     const server = http.createServer(handler);
     server.listen(0,'127.0.0.1');

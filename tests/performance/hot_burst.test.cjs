@@ -64,6 +64,27 @@ test('rejects malformed or non-isolated input before connecting and never echoes
     assert.doesNotMatch(child.stderr+child.stdout,/private|broken/);
 });
 
+test('private mode sends to the given RFC 1918 origin only, without leaking it',async t=>{
+    const env = transport(t,[[302,'private'],[500,'private'],[500,'private']]);
+    for (const appHost of ['10.0.1.2','172.31.2.3','192.168.1.2']) {
+        const result = await run({...input(1),appHost},env.connect);
+        assert.equal(env.targets.at(-1).host,appHost);
+        assert.ok(env.writes.at(-1).data.includes('\r\nHost: '+appHost+':18213\r\n'));
+        assert.ok(!JSON.stringify(result).includes(appHost));
+    }
+    assert.equal(env.writes.length,3);
+});
+
+test('invalid private targets fail before opening any sockets',async ()=>{
+    let attempts = 0;
+    for (const appHost of [null,0,{},'', 'localhost','127.0.0.1','10.0.1.2:8081','10.0.00.1',
+        '172.15.0.1','172.32.1.2','192.169.1.2','::1','http://10.1.2.3','8.8.8.8']) {
+        await assert.rejects(run({...input(1),appHost},()=>{attempts++; throw new Error();}));
+    }
+    await assert.rejects(run({...input(1),port:3306},()=>{attempts++; throw new Error();}));
+    assert.equal(attempts,0);
+});
+
 test('releases only after preconnecting, sends once, retains customer order and filters private fields',async t=>{
     const receipt = {orderId:3,groupId:2,quantity:1,productId:42,salePrice:2.5,orderAmount:2.5,payStatus:'UNPAID'};
     const detail = '热点测试abc123 库存不足，请调整数量。';

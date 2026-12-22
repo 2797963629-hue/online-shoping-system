@@ -1,9 +1,10 @@
-"""GG-022/037 本机隔离库单品争抢。每人只发一笔订单，核账后另行模拟付款。"""
+"""GG-022/037/051 本机或双机隔离库单品争抢。每人只发一笔订单，核账后另行模拟付款。"""
 import argparse
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing, contextmanager, ExitStack, redirect_stdout
+from heapq import heappop, heappush
 from http.client import HTTPConnection
 from io import StringIO
 import json
@@ -13,14 +14,17 @@ from queue import SimpleQueue
 import shutil
 import subprocess
 import sys
-from threading import Barrier, local
+from threading import Barrier, Lock, local
 from time import perf_counter
 from typing import NamedTuple
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import catalog_probe
 import restore_probe
+import split_preflight
+from catalog_probe import sql as guarded_sql
+from hot_evidence import assess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'integration'))
 from helpers import product, store
@@ -51,6 +55,9 @@ class Sample(NamedTuple):
 
 
 def sql(args, query):
+    if getattr(args, 'app_host', None) is not None:
+        # 每批造数、清理及核验均在实际连接内先复核 UUID 和端口。
+        return guarded_sql(args, query)
     cmd = [args.mysql, '--defaults-file=' + str(args.client_config.resolve()), '--no-login-paths',
            '--protocol=TCP', '--host=127.0.0.1', '--batch', '--raw', '-N',
            '--default-character-set=utf8mb4', 'shopping_lab']
@@ -60,7 +67,7 @@ def sql(args, query):
 
 
 @contextmanager
-def connections(port, count):
+def connections(port, count, *, app_host='127.0.0.1'):
     # 初始化时只创建客户端。每条工作线程独占一个客户端，认证只来自当前请求。
     clients = SimpleQueue()
 
@@ -69,12 +76,12 @@ def connections(port, count):
 
     with ExitStack() as stack:
         for _ in range(count):
-            clients.put(stack.enter_context(closing(HTTPConnection('127.0.0.1', port, timeout=30))))
+            clients.put(stack.enter_context(closing(HTTPConnection(app_host, port, timeout=30))))
         with ThreadPoolExecutor(count, initializer=bind) as pool:
             yield pool
 
 
-def request(port, method, path, payload=None, cookie=''):
+def request(port, method, path, payload=None, cookie='', *, app_host='127.0.0.1'):
     def send(conn):
         conn.request(method, path, None if payload is None else json.dumps(payload).encode(),
                      {'Content-Type': 'application/json', 'Cookie': cookie})
@@ -85,7 +92,7 @@ def request(port, method, path, payload=None, cookie=''):
 
     conn = getattr(worker, 'connection', None)
     if conn is None:
-        with closing(HTTPConnection('127.0.0.1', port, timeout=30)) as one:
+        with closing(HTTPConnection(app_host, port, timeout=30)) as one:
             return send(one)
     try:
         return send(conn)
@@ -98,17 +105,24 @@ def verify_instance(args):
     # 仅向已指定的隔离库临时写入样本。应用先只读搜索，清理成功后才能注册。
     # 沿用本脚本捕获 mysql 错误的调用方式，同时隐藏 fixture 的标记及清理输出。
     with redirect_stdout(StringIO()), patch.object(catalog_probe, 'sql', sql), catalog_probe.fixture(args, 1) as tag:
-        status, rows, _ = request(args.port, 'GET', '/products?keyword=' + tag)
+        host = getattr(args, 'app_host', None)
+        status, rows, _ = request(args.port, 'GET', '/products?keyword=' + tag, app_host=host or '127.0.0.1')
         if (status != 200 or not isinstance(rows, list) or len(rows) != 1
                 or not rows[0]['productName'].startswith(tag + ' ') or rows[0]['stockQty'] != 0
                 or type(rows[0]['productId']) is not int or rows[0]['productId'] <= 0):
             raise ValueError
+        if host:
+            if not tag.isascii() or not tag.isalnum():
+                raise ValueError
+            marker = sql(args, f"SELECT product_id FROM v_active_product WHERE product_name LIKE '{tag} %'")
+            if marker != str(rows[0]['productId']):
+                raise ValueError
 
 
-def register(port):
+def register(port, *, app_host='127.0.0.1'):
     login = 'hot_' + uuid4().hex
     status, profile, cookie = request(port, 'POST', '/api/accounts',
-                                      dict(loginName=login, password=str(uuid4())))
+                                      dict(loginName=login, password=str(uuid4())), app_host=app_host)
     if (status != 201 or not cookie or profile['loginName'] != login or profile['roleCode'] != 'customer'
             or type(profile['userId']) is not int or profile['userId'] < 1):
         raise ValueError
@@ -126,6 +140,75 @@ def prepare(port, buyer, pid):
     return json.dumps(dict(expectedUserId=buyer.uid, requestId=buyer.token,
                            addressId=addresses[0]['addressId'], revision=addresses[0]['revision'],
                            productId=pid, quantity=1, confirmedPrice=PRICE)).encode()
+
+
+def prepare_split(args, first, pid, report, deadline):
+    """六路注册并建立地址，至多另两路保活。保活完成后才能启动预连接。"""
+    buyers, payloads, idle = [], [], []
+    seen = [{value} for value in first]
+    identity_lock = Lock()
+    report.update(prepared_buyers=0, keep_alive_profiles=0)
+
+    def create(index):
+        if perf_counter() >= deadline:
+            raise TimeoutError
+        buyer = first if index == 0 else register(args.port)
+        if perf_counter() >= deadline:
+            raise TimeoutError
+        if index:
+            with identity_lock:
+                for column, value in zip(seen, buyer, strict=True):
+                    if value in column:
+                        raise ValueError
+                    column.add(value)
+        return buyer, prepare(args.port, buyer, pid)
+
+    def refresh(buyer):
+        code, profile, _ = request(args.port, 'GET', '/api/me', cookie=buyer.cookie)
+        if (code != 200 or type(profile['userId']) is not int or profile['userId'] != buyer.uid
+                or profile['loginName'] != buyer.login):
+            raise ValueError
+        return buyer
+
+    jobs, checks = set(), set()
+    cursor = 0
+    first_due = perf_counter() + 600
+    next_read = 0
+    with connections(args.port, 8, app_host=args.app_host) as pool:
+        while cursor < args.users or jobs or checks:
+            now = perf_counter()
+            if now >= deadline:
+                raise TimeoutError
+            while cursor < args.users and len(jobs) < 6:
+                jobs.add(pool.submit(create, cursor))
+                cursor += 1
+            wake = deadline
+            if jobs and idle and len(checks) < 2:
+                due = max(idle[0][0], next_read)
+                if now >= due:
+                    checks.add(pool.submit(refresh, heappop(idle)[1]))
+                    # 相当于混合负载两个分片各间隔 85 ms 的上限。
+                    next_read = now + 0.043
+                if idle and len(checks) < 2:
+                    wake = min(deadline, max(idle[0][0], next_read))
+            ready, _ = wait(jobs | checks, timeout=wake - now, return_when=FIRST_COMPLETED)
+            for task in ready:
+                if task in jobs:
+                    jobs.remove(task)
+                    buyer, payload = task.result()
+                    buyers.append(buyer)
+                    payloads.append(payload)
+                    report['prepared_buyers'] += 1
+                    due = first_due if buyer is first else perf_counter() + 600
+                else:
+                    checks.remove(task)
+                    buyer = task.result()
+                    report['keep_alive_profiles'] += 1
+                    due = perf_counter() + 600
+                heappush(idle, (due, buyer))
+    if perf_counter() >= deadline:
+        raise TimeoutError
+    return buyers, payloads
 
 
 def classify(status, body, pid, name):
@@ -199,12 +282,15 @@ def summary(samples):
                 send_p99_ms=percentile(offsets, .99), p95_ms=percentile(ms, .95), p99_ms=percentile(ms, .99))
 
 
-def preconnect(port, pid, name, buyers, payloads):
+def preconnect(port, pid, name, buyers, payloads, *, app_host=None):
     # Cookie 和每笔回执只通过匿名管道传递，命令行与报告仅保留聚合值。
     customers = [dict(cookie=b.cookie, payload=p.decode('utf-8'))
                  for b, p in zip(buyers, payloads, strict=True)]
+    config = dict(isolated=True, port=port, customers=customers)
+    if app_host is not None:
+        config['appHost'] = app_host
     process = subprocess.run(['node', str(Path(__file__).with_name('hot_burst.cjs'))],
-                             input=json.dumps(dict(isolated=True, port=port, customers=customers)),
+                             input=json.dumps(config),
                              capture_output=True, encoding='utf-8', timeout=110, check=True)
     data = json.loads(process.stdout)
 
@@ -262,8 +348,9 @@ def preconnect(port, pid, name, buyers, payloads):
 
 
 def locks(args):
-    rows = sql(args, """SELECT LOWER(variable_name), variable_value FROM performance_schema.global_status
-                        WHERE variable_name IN ('Innodb_row_lock_waits','Innodb_row_lock_time')""")
+    # 与服务端监控采用同一状态命令，无需额外授权读取 performance_schema.global_status。
+    rows = sql(args, """SHOW GLOBAL STATUS WHERE Variable_name IN
+                        ('Innodb_row_lock_waits','Innodb_row_lock_time')""")
     counters = {key.lower(): int(value) for key, value in (row.split() for row in rows.splitlines())}
     return counters['innodb_row_lock_waits'], counters['innodb_row_lock_time']
 
@@ -316,7 +403,7 @@ def reconcile(pid, stock, sales, rows, paid):
                 inventory_match=inventory, passed=unique and orders_match and ledger_match and inventory)
 
 
-def pay(port, buyers, sales):
+def pay(port, buyers, sales, *, app_host='127.0.0.1'):
     cookies = {b.uid: b.cookie for b in buyers}
 
     def settle(sale):
@@ -330,29 +417,41 @@ def pay(port, buyers, sales):
         except Exception:
             return 'error'
 
-    with connections(port, 8) as pool:
+    with connections(port, 8, app_host=app_host) as pool:
         counts = Counter(success=0, timeout=0, error=0)
         counts.update(pool.map(settle, sales))
     return counts
 
 
-def run(args, first, report):
-    report['phase'] = 'prepare'
-    start = perf_counter()
-    owner = store(args.port)
+def setup(args, first, report, target, deadline):
+    owner = store(args.port, **target)
     pid = int(product(owner, '热点测试', PRICE, args.stock))
     item = owner.check(f'/products/{pid}')
     if item['productId'] != pid or item['stockQty'] != args.stock or item['unitPrice'] != PRICE:
         raise ValueError
-    with connections(args.port, 5) as pool:
-        buyers = [first, *pool.map(lambda _: register(args.port), range(args.users - 1))]
-        if any(len(set(column)) != args.users for column in zip(*buyers)):
-            raise ValueError
-        payloads = list(pool.map(lambda b: prepare(args.port, b, pid), buyers))
-    report.update(phase='orders', prepare_ms=round((perf_counter() - start) * 1000, 2))
+    if target:
+        buyers, payloads = prepare_split(args, first, pid, report, deadline)
+    else:
+        with connections(args.port, 5) as pool:
+            buyers = [first, *pool.map(lambda _: register(args.port), range(args.users - 1))]
+            if any(len(set(column)) != args.users for column in zip(*buyers)):
+                raise ValueError
+            payloads = list(pool.map(lambda b: prepare(args.port, b, pid), buyers))
+    return pid, item, buyers, payloads
+
+
+def run(args, first, report):
+    report['phase'] = 'prepare'
+    start = perf_counter()
+    target = dict(app_host=args.app_host) if getattr(args, 'app_host', None) else {}
+    try:
+        pid, item, buyers, payloads = setup(args, first, report, target, start + 3600)
+    finally:
+        report['prepare_ms'] = round((perf_counter() - start) * 1000, 2)
+    report['phase'] = 'orders'
     waits, ms = locks(args)
     if args.preconnect:
-        samples, metrics = preconnect(args.port, pid, item['productName'], buyers, payloads)
+        samples, metrics = preconnect(args.port, pid, item['productName'], buyers, payloads, **target)
         report.update(metrics)
     else:
         samples = burst(args.port, pid, item['productName'], buyers, payloads)
@@ -364,7 +463,7 @@ def run(args, first, report):
     if not report['reserved']['passed']:
         return
     report['phase'] = 'payment'
-    payments = pay(args.port, buyers, sales)
+    payments = pay(args.port, buyers, sales, **target)
     report['payment_counts'] = payments
     report['final'] = reconcile(pid, args.stock, sales, snapshot(args, pid, buyers), paid=True)
     expected = min(args.users, args.stock)
@@ -385,6 +484,9 @@ class Arguments(argparse.ArgumentParser):
 def options(argv):
     parser = Arguments(allow_abbrev=False, description=__doc__)
     parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--app-host', help='双机万人预连接专用，须为 SSH 对端的私网 IPv4')
+    parser.add_argument('--server-uuid', type=UUID)
+    parser.add_argument('--ssh-pid', type=int)
     parser.add_argument('--mysql', default=shutil.which('mysql'))
     parser.add_argument('--client-config', type=Path, required=True)
     parser.add_argument('--isolated-test-db', action='store_true')
@@ -402,15 +504,27 @@ def options(argv):
             raise ValueError
     elif not (1 <= args.users <= 500 and 1 <= args.stock <= 10000):
         raise ValueError
+    if args.app_host is not None:
+        if not (args.preconnect and args.users == 10000 and args.server_uuid
+                and args.ssh_pid and args.ssh_pid > 0 and split_preflight.private_ipv4(args.app_host)):
+            raise ValueError
+    elif args.ssh_pid is not None or args.server_uuid is not None:
+        raise ValueError
     return args
 
 
 def main(argv=None):
     report = dict(phase='arguments', passed=False)
+    args = None
     try:
         args = options(argv)
         report.update(phase='database', users=args.users, stock=args.stock)
-        if args.preconnect:
+        if args.app_host is not None:
+            report['phase'] = 'preflight'
+            args.verified_db = split_preflight.preflight(args)
+            expected_port = args.verified_db.port
+            report.update(private_preflight=True, phase='database')
+        elif args.preconnect:
             expected_port, _ = restore_probe.client(args.client_config)
             if expected_port == args.port:
                 raise ValueError
@@ -418,15 +532,21 @@ def main(argv=None):
         port = int(sql(args, 'SELECT @@port'))
         if not 1024 <= port <= 65535 or port == 3306 or (args.preconnect and port != expected_port):
             raise ValueError
+        if args.app_host is not None:
+            locks(args)
         report['phase'] = 'identity'
         verify_instance(args)
-        first = register(args.port)
+        first = register(args.port, app_host=args.app_host or '127.0.0.1')
         if sql(args, f'SELECT login_name FROM user_account WHERE user_id={first.uid}') != first.login:
             raise ValueError
         run(args, first, report)
     except Exception as error:
         report.update(passed=False, error=type(error).__name__)
-    print(json.dumps(report))
+        if isinstance(error, split_preflight.PreflightError):
+            report['preflight_stage'] = str(error)
+    if args and args.app_host:
+        report = assess(report)
+    print(json.dumps(report, allow_nan=False))
     return 0 if report['passed'] else 1
 
 

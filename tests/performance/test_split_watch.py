@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import split_watch as watch
@@ -155,6 +156,58 @@ class WatchTest(unittest.TestCase):
         self.assertIn('--leased-driver', spawn.call_args.args[0])
         self.assertEqual(spawn.call_args.kwargs['stdin'], subprocess.PIPE)
         self.assertIs(spawn.call_args.kwargs['start_new_session'], True)
+
+    def test_load_watch_selects_only_the_intended_driver_and_keeps_the_lease(self):
+        for scenario in ('legacy', 'precise', 'full', 'hot'):
+            with self.subTest(scenario=scenario):
+                output = self.run / scenario
+                args = SimpleNamespace(role='load', scenario=scenario, output=output, port=18211,
+                                       client_config='load.cnf', users=10000, seconds=180,
+                                       app_host='10.1.2.3', server_uuid='test-id', ssh_pid=42)
+                guard = Mock()
+                guard.poll.return_value = None
+                guard.wait.return_value = 0
+                driver = Mock()
+                driver.poll.return_value = 0
+
+                def spawn(command, **kw):
+                    if 'split_guard.py' in str(command[3]):
+                        (output / 'ready').touch()
+                        self.assertIn('--ssh-pid', command)
+                        return guard
+                    return driver
+
+                with patch.object(watch.subprocess, 'Popen', side_effect=spawn) as start, \
+                        patch.object(watch, 'exchange', return_value=b'ok\n'):
+                    watch.run(args)
+                guard.terminate.assert_called_once()
+                driver.stdin.close.assert_called_once()
+                cmd = start.call_args.args[0]
+                self.assertEqual(cmd[4], '--leased-driver')
+                self.assertTrue(start.call_args.kwargs['start_new_session'])
+                self.assertEqual(start.call_args.kwargs['stdin'], subprocess.PIPE)
+                for flag, expected in (('--port', '18211'), ('--users', '10000'), ('--client-config', 'load.cnf'),
+                                       ('--app-host', '10.1.2.3'), ('--server-uuid', 'test-id'), ('--ssh-pid', '42')):
+                    self.assertEqual(cmd[cmd.index(flag)+1], expected)
+                self.assertIn('--isolated-test-db', cmd)
+                self.assertEqual('--precise' in cmd, scenario == 'precise')
+                self.assertEqual('--isolate' in cmd, scenario in ('precise', 'full'))
+                if scenario in ('precise', 'full'):
+                    self.assertEqual(start.call_args.kwargs['env']['GOUGO_DIAGNOSTICS'], str(output))
+                if scenario == 'hot':
+                    self.assertIn('--preconnect', cmd)
+                    self.assertEqual(cmd[cmd.index('--stock')+1], '1000')
+                for flag in ('--customers', '--streams', '--storefront', '--stagger', '--seconds', '--rps'):
+                    self.assertEqual(flag in cmd, scenario != 'hot')
+
+    def test_leased_runner_cannot_choose_an_arbitrary_script(self):
+        for scenario in ('legacy', 'precise', 'full', 'hot'):
+            with self.subTest(scenario=scenario):
+                expected = 'hot_product.py' if scenario == 'hot' else 'capacity.py'
+                self.assertEqual(watch.driver_command(scenario, ['--users', '10000']),
+                                 [sys.executable, '-B', '-u', watch.HERE / expected, '--users', '10000'])
+        with self.assertRaises(watch.Abort):
+            watch.driver_command('../other-script', [])
 
 
 if __name__ == '__main__':

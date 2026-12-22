@@ -19,7 +19,8 @@ class ProtocolTest(unittest.TestCase):
                 ctl.resources(data, 180, 200)
 
     def test_service_must_check_database_identity(self):
-        args = Mock(server_uuid='private-id', users=200, seconds=60, run='trial', app_host='10.1.2.3')
+        args = Mock(server_uuid='private-id', users=200, seconds=60, run='trial', app_host='10.1.2.3',
+                    scenario='legacy')
         command = ctl.watch_command(args, 'service', ['--client-config', 'service.cnf'])
         self.assertIn('--server-uuid private-id', command)
         self.assertNotIn('--ssh-pid', command)
@@ -82,6 +83,19 @@ class ProtocolTest(unittest.TestCase):
                 '--users', '10000', '--seconds', '180', '--isolated-test-db',
                 '--commit', '5' * 40, '--output', 'test.json']
         self.assertEqual(ctl.parse(args).users, 10000)
+        self.assertEqual(ctl.parse(args).scenario, 'legacy')
+        for scenario in ('precise', 'full', 'hot'):
+            with self.subTest(scenario=scenario):
+                self.assertEqual(ctl.parse([*args, '--scenario', scenario]).scenario, scenario)
+                invalid = [*args, '--scenario', scenario]
+                invalid[args.index('--users')+1] = '200'
+                with patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+                    ctl.parse(invalid)
+        for seconds in ('60', '900', '1800'):
+            invalid = [*args, '--scenario', 'hot']
+            invalid[args.index('--seconds')+1] = seconds
+            with patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+                ctl.parse(invalid)
         for key, value in (('--service', 'beta'), ('--load', '-A'), ('--work-dir', '/tmp/a;id'),
                            ('--work-dir', '/tmp/../root'), ('--run', '..'),
                            ('--app-host', '1.2.3.4'), ('--users', '4001')):

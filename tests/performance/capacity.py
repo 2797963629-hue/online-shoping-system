@@ -88,6 +88,31 @@ class SellerSetup:
             self.reads += 1
 
 
+def audience(users, ids, trigger, item):
+    """Derive the two denominators from the fixture before any SSE events."""
+    pages = (len(ids) + 23) // 24
+    initial = ids.index(trigger) // 24
+    followup = ids.index(item) // 24
+    # User zero always watches the restock page, even when it is not page one.
+    def count(target):
+        return int(initial == target) + sum(i % pages == target for i in range(1, users))
+    return dict(initialRequired=count(initial), followupRequired=count(followup))
+
+
+def final_catalog(args, tag, ids, item, trigger, stock):
+    """After the timed run compare the public page with reconciled stock."""
+    for index in sorted({ids.index(item) // 24, ids.index(trigger) // 24}):
+        path = f'/products/page?keyword={tag}&page={index+1}&includeCategories=true'
+        page = fetch(args.port, path, app_host=args.app_host)[0]
+        rows = page['items']
+        expected = {trigger: 2, item: stock}
+        if (page['page'] != index + 1 or page['total'] != len(ids)
+                or [r['productId'] for r in rows] != ids[index*24:(index+1)*24]
+                or any(r['stockQty'] != expected[r['productId']] for r in rows if r['productId'] in expected)):
+            return False
+    return True
+
+
 def run(args, tag):
     # 先验证两个端口指向同一测试数据，再通过 HTTP 新建可补货的店铺。
     if not tag.isascii() or not tag.isalnum():
@@ -100,14 +125,16 @@ def run(args, tag):
     if (len(fixture_ids) != 1000 or len(full) != 1000 or {p['productId'] for p in full} != fixture_ids
             or not all(p['productName'].startswith(tag + ' ') for p in full)):
         raise ValueError('应用与测试库中的本批商品不一致，已停止 HTTP 写入')
+    precise = getattr(args, 'precise', False)
     if args.customers:
         owner = store(args.port, **target)
-        item = product(owner, "混合负载测试", 1, initial_stock(args))
+        name = tag + ' 混合负载测试' if precise else '混合负载测试'
+        item = product(owner, name, 1, initial_stock(args))
     if args.storefront:
         # 单独的补货商品也在关键词结果中。1 → 2 不改变有货优先的顺序。
         trigger = product(owner, tag + ' 容量测试补货', 1, 1)
         full = fetch(args.port, '/products?keyword=' + tag, **target)[0]
-        assert len(full) == 1001 and any(p['productId'] == trigger and p['stockQty'] == 1 for p in full)
+        assert len(full) == (1002 if precise else 1001) and any(p['productId'] == trigger and p['stockQty'] == 1 for p in full)
     elif args.streams and not args.customers:
         owner = store(args.port)
         trigger = product(owner, '容量测试补货', 1, 1)
@@ -121,6 +148,12 @@ def run(args, tag):
     config = dict(port=args.port, users=args.users, seconds=args.seconds, rps=args.rps,
                   keyword=tag, ids=ids, streams=args.streams, burst=args.burst, combined=args.combined,
                   storefront=args.storefront, categoryIds=[c['categoryId'] for c in categories])
+    if getattr(args, 'isolate', False):
+        config['isolate'] = True
+    if precise:
+        assert ids[800:802] == [item, trigger] and len(set(ids)) == len(ids)
+        required = audience(args.users, ids, trigger, item)
+        config['precise'] = True
     if args.customers:
         config['productId'] = item
         if target:
@@ -146,6 +179,8 @@ def run(args, tag):
                     seller_setup.observe(event)
                 if 'receiptProofs' in event:
                     receipt_proofs = event.pop('receiptProofs')
+                if precise and event.get('phase') == 'change':
+                    event.update(required)
                 print(json.dumps(event), flush=True)
                 if event.get('phase') == 'change':
                     changes += 1
@@ -164,6 +199,9 @@ def run(args, tag):
     passed = ok and child.returncode == 0 and (not args.storefront or changes == 1)
     if args.customers:
         result = reconcile(args, item, receipt_proofs)
+        if precise:
+            result['finalCatalog'] = final_catalog(args, tag, ids, item, trigger, result['actual'][3])
+            passed = passed and result['finalCatalog']
         passed = passed and result['reconciled']
         print(json.dumps(dict(result, passed=passed)), flush=True)
     return passed
@@ -189,7 +227,13 @@ def main():
                         help='配合 --customers --streams，单连接接收私有通知及目录变更，支持 60、180、900 或 1800 秒')
     parser.add_argument('--stagger', choices=('legacy', 'candidate'),
                         help='组合场景目录回查错峰，legacy 为 120–2919 ms，默认 candidate 为 120–599 ms')
+    parser.add_argument('--isolate', action='store_true', help='私网万人场分离基础与回查名额')
+    parser.add_argument('--precise', action='store_true', help='私网万人场按当前页筛选库存通知')
     args = parser.parse_args()
+    if (args.precise or args.isolate) and not (args.isolate and args.app_host and args.users == 10000
+                                              and args.storefront and args.stagger != 'legacy'
+                                              and args.seconds in (180, 900, 1800)):
+        parser.error('精准或隔离模式仅用于启用隔离的私网万人组合场。')
     if args.storefront and not (args.customers and args.streams):
         parser.error('--storefront 需要同时指定 --customers 和 --streams。')
     if args.storefront:

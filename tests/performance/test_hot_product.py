@@ -2,13 +2,20 @@
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import os
 from copy import deepcopy
 from pathlib import Path
+from subprocess import CompletedProcess
+from threading import Barrier, Event
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import catalog_probe
 import hot_product as hot
+import split_preflight as probe
+from test_split_preflight import CONFIG, DB_SOCKET, HOST, PEER, UUID
+from test_hot_evidence import sample
 
 
 @contextmanager
@@ -173,6 +180,145 @@ class Isolation(unittest.TestCase):
         self.assertIn('--users', json.loads(out.getvalue())['help'])
 
 
+class SplitIsolation(unittest.TestCase):
+    base = ['--port', '18211', '--isolated-test-db', '--mysql', 'mysql', '--client-config', 'fake.cnf',
+            '--users', '10000', '--stock', '1000', '--preconnect']
+    private = ['--app-host', HOST, '--server-uuid', UUID, '--ssh-pid', '70']
+
+    def test_cli_exports_a_single_sanitized_sample_and_rechecks_counts(self):
+        for lost in (0, 1):
+            def finish(args, first, report):
+                report.update(sample(), private='sensitive')
+                report['counts'].update(timeout=lost, sold_out=9000-lost)
+
+            out = StringIO()
+            with patch.object(Path, 'is_file', return_value=True), patch.object(hot.shutil, 'which', return_value='node'), \
+                    patch.object(probe, 'preflight', return_value=SimpleNamespace(port=13411)), \
+                    patch.object(hot, 'verify_instance'), patch.object(hot, 'locks', return_value=(1, 2)), \
+                    patch.object(hot, 'register', return_value=hot.Buyer(1, 'buyer', 'id=1', 'token1')), \
+                    patch.object(hot, 'sql', side_effect=['13411', 'buyer']), patch.object(hot, 'run', finish), \
+                    redirect_stdout(out), redirect_stderr(out):
+                code = hot.main(self.base + self.private)
+            self.assertEqual(code, lost)
+            self.assertEqual(len(out.getvalue().splitlines()), 1)
+            self.assertNotIn('sensitive', out.getvalue())
+            self.assertEqual(json.loads(out.getvalue())['counts']['timeout'], lost)
+            self.assertIs(json.loads(out.getvalue())['passed'], not lost)
+
+    def test_partial_private_flags_or_wrong_tier_cannot_fall_back_to_local(self):
+        with patch.object(Path, 'is_file', return_value=True), patch.object(hot.shutil, 'which', return_value='node'):
+            for argv in (self.base + self.private[:4], self.base + self.private[2:],
+                         self.base + self.private[:2] + self.private[4:],
+                         self.base + self.private + ['--app-host', '127.0.0.1'],
+                         self.base + self.private + ['--app-host', '8.8.8.8'],
+                         self.base + self.private + ['--ssh-pid', '0'],
+                         self.base + self.private + ['--users', '300', '--stock', '30'],
+                         self.base[:-1] + self.private + ['--users', '20', '--stock', '5']):
+                with self.subTest(argv=argv), self.assertRaises(ValueError):
+                    hot.options(argv)
+            self.assertEqual(hot.options(self.base + self.private).app_host, HOST)
+
+    def simulate(self, *, peer=PEER, uuid=UUID, db_port=13411, lock_access=True, marker_id=17):
+        batches, calls = [], []
+
+        def execute(command, *, input=None, **kwargs):
+            if command[0] == 'ss':
+                return CompletedProcess(command, 0, stdout=peer)
+            query = input.decode()
+            batches.append(query)
+            self.assertIn('--host=127.0.0.1', command)
+            self.assertIn('--port=13411', command)
+            self.assertIn('--skip-reconnect', command)
+            self.assertIn(f"@@server_uuid='{UUID}'", query)
+            self.assertIn('@@port=13411', query)
+            self.assertIn('PREPARE ', query)
+            if 'SELECT @@port' in query:
+                reply = str(db_port)
+            elif 'SHOW GLOBAL STATUS' in query:
+                reply = 'Innodb_row_lock_waits\t3\nInnodb_row_lock_time\t7' if lock_access else ''
+            elif 'INSERT INTO product' in query:
+                reply = '4\t1234'
+            elif 'DELETE FROM product' in query:
+                reply = '0'
+            elif 'SELECT product_id FROM v_active_product' in query:
+                reply = str(marker_id)
+            elif 'SELECT login_name' in query:
+                reply = 'sensitive'
+            else:
+                self.fail('unexpected query')
+            return CompletedProcess(command, 0, stdout=reply.encode())
+
+        class Connection:
+            def __init__(self, host, port, timeout):
+                if (host, port) != (HOST, 18211):
+                    raise ValueError
+
+            def request(self, method, path, data, headers):
+                calls.append((method, path))
+                if method == 'GET':
+                    self.status = 200
+                    self.body = [dict(productId=17, stockQty=0, productName=path.split('=')[1] + ' 收纳盒 0000')]
+                else:
+                    self.status = 201
+                    self.body = dict(userId=7, roleCode='customer', loginName=json.loads(data)['loginName'])
+
+            def getresponse(self):
+                return self
+
+            def read(self):
+                return json.dumps(self.body)
+
+            def getheader(self, *_):
+                return 'id=sensitive'
+
+            def close(self):
+                pass
+        output = StringIO()
+        with patch.object(Path, 'stat', return_value=os.stat_result([0o100600] + [0] * 9)), \
+                patch.object(Path, 'read_text', return_value=CONFIG), \
+                patch.object(hot.shutil, 'which', return_value='cli'), \
+                patch.object(probe, 'listeners', return_value=DB_SOCKET), \
+                patch.object(hot.subprocess, 'run', side_effect=execute), \
+                patch.object(probe.Instance, 'query', side_effect=[[f'13411\t8.4.1\t{uuid}\t1\t1'], ['1\t1', '8\t3']]), \
+                patch.object(probe.Instance, 'verify'), patch.object(probe, 'HTTPConnection') as catalog, \
+                patch.object(hot, 'HTTPConnection', Connection), redirect_stderr(output), redirect_stdout(output):
+            page = catalog.return_value.getresponse.return_value
+            page.status = 200
+            page.read.return_value = b'{"total":1,"items":[{"productId":8,"stockQty":3}]}'
+            # 故意返回错误的首位顾客身份，断言只注册一人。
+            code = hot.main(self.base + self.private)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(output.getvalue().splitlines()), 1)
+        result = json.loads(output.getvalue())
+        self.assertFalse(result['passed'])
+        if peer != PEER or uuid != UUID:
+            self.assertEqual(result['preflight_stage'], 'listeners' if peer != PEER else 'instance')
+        for private in ('sensitive', 'qa71', 'abcd', UUID, HOST, 'fake.cnf'):
+            self.assertNotIn(private, output.getvalue())
+        return calls, batches
+
+    def test_uuid_or_tunnel_or_lock_probe_failure_blocks_both_db_and_http_writes(self):
+        for change in (dict(uuid='00000000-bbbb-cccc-dddd-eeeeeeeeeeee'), dict(peer=PEER.replace(HOST, '10.0.0.1')),
+                       dict(db_port=3306), dict(lock_access=False)):
+            with self.subTest(change=change):
+                calls, batches = self.simulate(**change)
+                self.assertEqual(calls, [])
+                self.assertFalse(any('INSERT' in q or 'DELETE' in q for q in batches))
+
+    def test_private_fixture_and_cleanup_are_guarded_before_first_registration(self):
+        calls, batches = self.simulate()
+        self.assertEqual([method for method, _ in calls], ['GET', 'POST'])
+        self.assertEqual(calls[-1][1], '/api/accounts')
+        self.assertTrue(any('INSERT INTO product' in q for q in batches))
+        self.assertTrue(any('DELETE FROM product' in q for q in batches))
+        self.assertIn('SELECT login_name', batches[-1])
+
+    def test_wrong_product_id_is_cleaned_up_without_registering_any_customer(self):
+        calls, batches = self.simulate(marker_id=18)
+        self.assertEqual([method for method, _ in calls], ['GET'])
+        self.assertIn('DELETE FROM product', batches[-1])
+
+
 class Preconnect(unittest.TestCase):
     def options(self, users, stock, *flags):
         args = ['--port', '18213', '--isolated-test-db', '--mysql', 'mysql', '--client-config', __file__,
@@ -244,6 +390,15 @@ class Preconnect(unittest.TestCase):
         self.assertEqual(report['end_to_end_p95_ms'], 21)
         self.assertEqual(report['end_to_end_p99_ms'], 21)
 
+    def test_private_origin_goes_to_node_only_in_the_pipe(self):
+        with patch.object(hot.subprocess, 'run') as driver:
+            driver.return_value.stdout = json.dumps(self.data)
+            _, report = hot.preconnect(18211, 13, '样品', self.buyers, [b'{}', b'{}'], app_host=HOST)
+            command, params = driver.call_args
+            self.assertEqual(json.loads(params['input'])['appHost'], HOST)
+            self.assertNotIn(HOST, str(command))
+            self.assertNotIn(HOST, json.dumps(report))
+
     def test_connection_failure_is_not_a_send_and_does_not_drop_other_sales(self):
         self.data.update(preconnected=1, peakInFlight=1, launchSpanMs=0, sendSpanMs=0)
         self.data['results'][1] = dict(status=408, startMs=None, sentMs=None, ms=None, body=None)
@@ -260,6 +415,157 @@ class Preconnect(unittest.TestCase):
             (data if field in data else data['results'][0])[field] = value
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 self.simulate(data)
+
+
+class SplitSetup(unittest.TestCase):
+    def setUp(self):
+        self.first = hot.Buyer(1, 'first', 'id=1', 'token1')
+        self.args = SimpleNamespace(app_host=HOST, port=18211, users=2, stock=1, preconnect=True)
+        self.report = dict(passed=False)
+
+    def test_six_bounded_workers_can_prepare_before_any_profile_reads(self):
+        self.args.users = 7
+        barrier = Barrier(6, timeout=2)
+
+        def register(port):
+            index = barrier.wait() + 2
+            return hot.Buyer(index, str(index), f'id={index}', f'token{index}')
+
+        with patch.object(hot, 'register', register), patch.object(hot, 'request', side_effect=AssertionError), \
+                patch.object(hot, 'prepare', side_effect=lambda port, b, pid: str(b.uid).encode()):
+            buyers, payloads = hot.prepare_split(self.args, self.first, 13, self.report, hot.perf_counter() + 30)
+        self.assertEqual({b.uid for b in buyers}, set(range(1, 8)))
+        self.assertEqual(payloads, [str(b.uid).encode() for b in buyers])
+        self.assertEqual(self.report['keep_alive_profiles'], 0)
+
+    def slow_setup(self, *, invalid_profile=False):
+        clock, seen = [0], []
+        first_ready, checked = Event(), Event()
+
+        def prepare(port, buyer, pid):
+            if buyer == self.first:
+                first_ready.set()
+            elif buyer.uid == 2:
+                if not first_ready.wait(2):
+                    raise AssertionError
+                # 第三人仍在注册，先前已经就绪的首位顾客需保活。
+                clock[0] = 601
+            else:
+                if not checked.wait(2):
+                    raise AssertionError
+            return str(buyer.uid).encode()
+
+        def profile(port, method, path, *, cookie):
+            seen.append((method, path, cookie))
+            checked.set()
+            return 200, dict(userId=2 if invalid_profile else 1, loginName='first'), ''
+
+        self.args.users = 3
+        later = [hot.Buyer(i, str(i), f'id={i}', f'token{i}') for i in (2, 3)]
+        with patch.object(hot, 'perf_counter', side_effect=lambda: clock[0]), \
+                patch.object(hot, 'register', side_effect=later), patch.object(hot, 'prepare', prepare), \
+                patch.object(hot, 'request', profile):
+            hot.prepare_split(self.args, self.first, 13, self.report, 3600)
+        return seen
+
+    def test_oldest_customer_is_kept_alive_and_checked_before_the_burst(self):
+        self.assertEqual(self.slow_setup(), [('GET', '/api/me', 'id=1')])
+        self.assertEqual(self.report['keep_alive_profiles'], 1)
+        with self.assertRaises(ValueError):
+            self.slow_setup(invalid_profile=True)
+
+    def test_expired_budget_stops_before_registration(self):
+        with patch.object(hot, 'request', side_effect=AssertionError), self.assertRaises(TimeoutError):
+            hot.prepare_split(self.args, self.first, 13, self.report, hot.perf_counter() - 1)
+
+    def test_late_registration_cannot_start_new_address_writes(self):
+        clock = [0]
+        first_ready = Event()
+        addresses = []
+
+        def register(port):
+            if not first_ready.wait(2):
+                raise AssertionError
+            clock[0] = 3601
+            return hot.Buyer(2, 'second', 'id=2', 'token2')
+
+        def prepare(port, buyer, pid):
+            addresses.append(buyer.uid)
+            first_ready.set()
+            return b'{}'
+
+        with patch.object(hot, 'perf_counter', side_effect=lambda: clock[0]), \
+                patch.object(hot, 'register', register), patch.object(hot, 'prepare', prepare), \
+                self.assertRaises(TimeoutError):
+            hot.prepare_split(self.args, self.first, 13, self.report, 3600)
+        self.assertEqual(addresses, [1])
+
+    def test_failed_setup_retains_elapsed_time_without_submitting_orders(self):
+        with patch.object(hot, 'store') as store, patch.object(hot, 'product', return_value=13), \
+                patch.object(hot, 'perf_counter', side_effect=[0, 3601]), \
+                patch.object(hot, 'prepare_split', side_effect=TimeoutError), \
+                patch.object(hot, 'preconnect', side_effect=AssertionError):
+            store.return_value.check.return_value = dict(productId=13, productName='样品', stockQty=1, unitPrice=2.5)
+            with self.assertRaises(TimeoutError):
+                hot.run(self.args, self.first, self.report)
+        self.assertEqual(self.report['phase'], 'prepare')
+        self.assertEqual(self.report['prepare_ms'], 3601000)
+
+    def test_duplicate_identity_cannot_write_a_second_address(self):
+        for key in ('uid', 'cookie', 'login', 'token'):
+            later = hot.Buyer(2, 'other', 'id=2', 'token2')._replace(**{key: getattr(self.first, key)})
+            with self.subTest(key=key), patch.object(hot, 'register', return_value=later), \
+                    patch.object(hot, 'prepare', return_value=b'{}') as prepare:
+                with self.assertRaises(ValueError):
+                    hot.prepare_split(self.args, self.first, 13, self.report, hot.perf_counter() + 30)
+                self.assertEqual([call.args[1] for call in prepare.call_args_list], [self.first])
+
+    def test_store_registration_addresses_orders_and_payment_share_verified_origin(self):
+        destinations, paid = [], []
+
+        class Connection:
+            def __init__(self, host, port, timeout):
+                destinations.append((host, port))
+
+            def close(self):
+                pass
+
+            def request(self, method, path, data, headers):
+                self.result, self.status = {}, 201
+                if path == '/api/accounts':
+                    self.result = dict(loginName=json.loads(data)['loginName'], userId=2, roleCode='customer')
+                elif path == '/api/me/addresses' and method == 'GET':
+                    self.result, self.status = [dict(addressId=22, revision=1)], 200
+                elif method == 'PUT':
+                    paid.append((path, headers['Cookie']))
+                    self.status = 204
+
+            def getresponse(self):
+                return self
+
+            def read(self):
+                return json.dumps(self.result)
+
+            def getheader(self, *_):
+                return 'id=2'
+
+        def send(port, pid, name, buyers, payloads, *, app_host):
+            self.assertEqual((app_host, port), (HOST, 18211))
+            self.assertEqual({json.loads(p)['expectedUserId'] for p in payloads}, {1, 2})
+            return [hot.Sample('success', sale=hot.Sale(1, 'token1', 5, 9)), hot.Sample('sold_out')], \
+                dict(counts=dict(success=1, sold_out=1, error=0, timeout=0, conflict=0))
+
+        with patch.object(hot, 'HTTPConnection', Connection), patch.object(hot, 'store') as store, \
+                patch.object(hot, 'product', return_value=13), patch.object(hot, 'locks', return_value=(1, 2)), \
+                patch.object(hot, 'preconnect', send), patch.object(hot, 'snapshot'), \
+                patch.object(hot, 'reconcile', return_value={'passed': True}):
+            store.return_value.check.return_value = dict(productId=13, productName='样品', stockQty=1, unitPrice=2.5)
+            hot.run(self.args, self.first, self.report)
+            store.assert_called_once_with(18211, app_host=HOST)
+        self.assertEqual(set(destinations), {(HOST, 18211)})
+        self.assertEqual(paid, [('/api/me/groups/9/pay', 'id=1')])
+        self.assertEqual(self.report['payment_counts']['success'], 1)
+        self.assertEqual(self.report['prepared_buyers'], 2)
 
 
 class Burst(unittest.TestCase):

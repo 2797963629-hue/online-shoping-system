@@ -20,6 +20,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class EventStreams implements HttpSessionListener {
@@ -28,6 +29,8 @@ public class EventStreams implements HttpSessionListener {
     private final AtomicInteger sequence = new AtomicInteger();
     private final AtomicInteger catalogSequence = new AtomicInteger();
     private final CatalogUpdates updates = new CatalogUpdates();
+    private final JsonMapper json;
+    private final Frame fullCatalog;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CatalogPacing pacing;
     private static final int GROUPS_PER_TICK = 8;
@@ -37,6 +40,15 @@ public class EventStreams implements HttpSessionListener {
             .<Set<Connection>>mapToObj(i -> ConcurrentHashMap.newKeySet()).toList();
     private int nextCatalog, nextHeartbeat;
     private ClusterEvents cluster;
+
+    public EventStreams() {
+        this(JsonMapper.builder().build());
+    }
+
+    EventStreams(JsonMapper json) {
+        this.json = json;
+        fullCatalog = new Frame(Set.of("catalog"), Set.of(), 0, json);
+    }
 
     @Autowired(required = false)
     void connect(ClusterStore store) {
@@ -67,17 +79,27 @@ public class EventStreams implements HttpSessionListener {
     // 同一批连接直接共享不可变帧。仅当慢连接仍有消息待发时，才创建合并后的帧。
     private static final class Frame {
         static final Frame HEARTBEAT = new Frame(Set.of(), Set.of(), 0);
-        static final Frame FULL = new Frame(Set.of("catalog"), Set.of(), 0);
         final Set<String> topics;
         final Set<Long> stockIds;
         final long version;
-        final Map<String, ?> payload;
+        private final Object payload;
 
         Frame(Set<String> topics, Set<Long> stockIds, long version) {
+            this(topics, stockIds, version, null);
+        }
+
+        // 仅预编码分组广播的公共帧。私有及慢连接合并帧仍交给 MVC 按原路径写出。
+        Frame(Set<String> topics, Set<Long> stockIds, long version, JsonMapper encoder) {
             this.topics = topics;
             this.stockIds = stockIds;
             this.version = version;
-            payload = stockIds.isEmpty() ? Map.of("topics", topics) : Map.of("topics", topics, "stockIds", stockIds);
+            var data = stockIds.isEmpty() ? Map.of("topics", topics) : Map.of("topics", topics, "stockIds", stockIds);
+            payload = encoder == null ? data : encoder.writeValueAsBytes(data);
+        }
+
+        Object data() {
+            // 不向任一连接暴露共享数组，避免写出组件改动后影响后续订阅者。
+            return payload instanceof byte[] bytes ? bytes.clone() : payload;
         }
 
         Frame merge(Frame next) {
@@ -209,7 +231,7 @@ public class EventStreams implements HttpSessionListener {
             if (since != from) {
                 from = since;
                 var ids = updates.since(from, version);
-                frame = ids.isEmpty() ? Frame.FULL : new Frame(Frame.FULL.topics, ids, version);
+                frame = ids.isEmpty() ? fullCatalog : new Frame(fullCatalog.topics, ids, version, json);
             }
             client.enqueue(frame);
         }
@@ -317,8 +339,12 @@ public class EventStreams implements HttpSessionListener {
                         emitter.send(SseEmitter.event().comment("keepalive"));
                     } else {
                         // 等待发送期间可能已发生下架或监管变更。
-                        var data = !frame.stockIds.isEmpty() && updates.superseded(frame.version)
-                                ? Map.of("topics", frame.topics) : frame.payload;
+                        Object data;
+                        if (!frame.stockIds.isEmpty() && updates.superseded(frame.version)) {
+                            data = frame.topics.equals(fullCatalog.topics) ? fullCatalog.data() : Map.of("topics", frame.topics);
+                        } else {
+                            data = frame.data();
+                        }
                         emitter.send(SseEmitter.event().name("change").data(data, MediaType.APPLICATION_JSON));
                     }
                     synchronized (this) {

@@ -6,10 +6,14 @@ const net = require('node:net');
 const {performance} = require('node:perf_hooks');
 const {setImmediate:yieldIO, setTimeout:sleep} = require('node:timers/promises');
 const now = ()=>performance.now();
-const host = '127.0.0.1';
 
-function validate({isolated,port,customers}) {
-    if (isolated!==true || !Number.isInteger(port) || port<1024 || port>65535 || port===8080 ||
+function validate({isolated,port,customers,appHost}) {
+    if (appHost!==undefined) {
+        if (typeof appHost!=='string' || !net.isIPv4(appHost)) throw new Error();
+        const [a,b] = appHost.split('.').map(Number);
+        if (!(a===10 || (a===172 && b>=16 && b<=31) || (a===192 && b===168))) throw new Error();
+    }
+    if (isolated!==true || !Number.isInteger(port) || port<1024 || port>65535 || port===8080 || port===3306 ||
         !Array.isArray(customers) || !customers.length || customers.length>10000) throw new Error();
     const seen = new Set();
     for (const {cookie,payload} of customers) {
@@ -22,7 +26,7 @@ function validate({isolated,port,customers}) {
     }
 }
 
-function open(connect,port,deadline) {
+function open(connect,host,port,deadline) {
     return new Promise(resolve=>{
         let socket;
         try { socket = connect({host,port,noDelay:true}); }
@@ -62,7 +66,7 @@ function filtered(status,raw) {
     return receipt;
 }
 
-function order(port,{cookie,payload},{socket,failure},gate,meters,timeout) {
+function order(host,port,{cookie,payload},{socket,failure},gate,meters,timeout) {
     if (!socket || socket.destroyed || !socket.writable || !socket.readable) {
         return {status:failure,body:null,startMs:null,sentMs:null,ms:null};
     }
@@ -121,7 +125,7 @@ function span(results,key) {
 
 async function run(config,connect=net.createConnection,timeout=30000) {
     validate(config);
-    const {port,customers} = config;
+    const {port,customers,appHost:host='127.0.0.1'} = config;
     const deadline = now()+20000;
     const opening = [];
     const meters = {active:0,peak:0};
@@ -133,7 +137,7 @@ async function run(config,connect=net.createConnection,timeout=30000) {
                 while (opening.length<customers.length) opening.push({failure:408});
                 break;
             }
-            opening.push(open(connect,port,deadline));
+            opening.push(open(connect,host,port,deadline));
         }
         const ready = await Promise.all(opening);
         const preconnected = ready.filter(({socket:s})=>s && !s.destroyed && s.writable && s.readable).length;
@@ -141,7 +145,7 @@ async function run(config,connect=net.createConnection,timeout=30000) {
         for (let i=0;i<customers.length;i++) {
             // Service incoming responses during launch so a blocked JS loop cannot inflate concurrency.
             if (i && i%128===0) await yieldIO();
-            requests.push(order(port,customers[i],ready[i],gate,meters,timeout));
+            requests.push(order(host,port,customers[i],ready[i],gate,meters,timeout));
         }
         const results = await Promise.all(requests);
         return {preconnected,peakInFlight:meters.peak,sendSpanMs:span(results,'sentMs'),

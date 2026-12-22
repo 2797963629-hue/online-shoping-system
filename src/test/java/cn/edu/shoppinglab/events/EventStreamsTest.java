@@ -5,6 +5,7 @@ import cn.edu.shoppinglab.common.security.SessionAccess;
 import cn.edu.shoppinglab.product.CatalogCache;
 import jakarta.servlet.http.HttpSessionEvent;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.ParameterNameDiscoverer;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
@@ -27,6 +29,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -35,6 +38,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class EventStreamsTest {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private record Change(Set<String> topics, Set<Long> stockIds) {}
+
+    static Map<?, ?> decode(Object message) {
+        if (message instanceof Map<?, ?> map) return map;
+        var change = JSON.readValue(assertInstanceOf(byte[].class, message), Change.class);
+        return change.stockIds() == null ? Map.of("topics", change.topics())
+                : Map.of("topics", change.topics(), "stockIds", change.stockIds());
+    }
+
     private static final Map<Audience, Set<String>> CHANGE = Map.of(Audience.CATALOG, Set.of("catalog"));
     private final EventStreams streams = new EventStreams() {
         @Override SseEmitter newEmitter() { return new RecordingEmitter(); }
@@ -48,7 +61,7 @@ class EventStreamsTest {
 
         @Override public void send(SseEventBuilder builder) throws IOException {
             for (var data : builder.build()) {
-                if (data.getData() instanceof Map<?, ?> payload) {
+                if (MediaType.APPLICATION_JSON.equals(data.getMediaType())) {
                     started.countDown();
                     try {
                         if (release != null && !release.await(3, TimeUnit.SECONDS))
@@ -57,7 +70,7 @@ class EventStreamsTest {
                         Thread.currentThread().interrupt();
                         throw new IOException(e);
                     }
-                    received.add(payload);
+                    received.add(data.getData());
                 } else if (data.getData().toString().contains(":keepalive")) received.add("keepalive");
             }
         }
@@ -66,11 +79,11 @@ class EventStreamsTest {
 
         Object next() throws InterruptedException {
             var message = received.poll(3, TimeUnit.SECONDS);
-            return message instanceof Map<?, ?> payload ? payload.get("topics") : message;
+            return message == null || "keepalive".equals(message) ? message : decode(message).get("topics");
         }
 
         Map<?, ?> frame() throws InterruptedException {
-            return assertInstanceOf(Map.class, received.poll(3, TimeUnit.SECONDS));
+            return decode(received.poll(3, TimeUnit.SECONDS));
         }
     }
 
@@ -138,13 +151,87 @@ class EventStreamsTest {
     }
 
     @Test
-    void sameCatalogGroupSharesOnePayload() throws Exception {
+    void catalogEncodesOncePerGroupAndReusesTheFullNotification() throws Exception {
+        var mapper = spy(JSON);
+        var source = new EventStreams(mapper) {
+            @Override SseEmitter newEmitter() { return new RecordingEmitter(); }
+        };
+        var first = (RecordingEmitter) source.open(Audience.CATALOG, null, 0);
+        for (int i = 1; i < 64; i++) source.open(Audience.CATALOG, null, 0);
+        var sameGroup = (RecordingEmitter) source.open(Audience.CATALOG, null, 0);
+        source.publish(CHANGE, Set.of(11L), 0);
+        source.broadcastCatalog();
+        assertEquals(first.frame(), sameGroup.frame());
+        // 首轮只派发 8 组，第一组有两个连接。全量通知在实例内只编码一次。
+        verify(mapper, times(8)).writeValueAsBytes(Map.of("topics", Set.of("catalog"), "stockIds", Set.of(11L)));
+        source.publish(CHANGE);
+        for (int i = 0; i < 8; i++) source.broadcastCatalog();
+        assertEquals(first.frame(), sameGroup.frame());
+        verify(mapper).writeValueAsBytes(Map.of("topics", Set.of("catalog")));
+    }
+
+    @Test
+    void mvcWritesOneUtf8JsonObjectPerChange() throws Exception {
+        var sent = new LinkedBlockingQueue<Boolean>();
+        var source = new EventStreams() {
+            @Override SseEmitter newEmitter() {
+                return new SseEmitter() {
+                    @Override public void send(SseEventBuilder event) throws IOException {
+                        super.send(event);
+                        sent.add(true);
+                    }
+                };
+            }
+        };
+        var accounts = mock(AccountMapper.class);
+        when(accounts.profile(7)).thenReturn(Optional.of(new AccountMapper.Profile(7, "buyer", "customer")));
+        when(accounts.hasRole(7, "customer")).thenReturn(true);
+        var mvc = MockMvcBuilders.standaloneSetup(new EventController(new SessionAccess(accounts), null, source)).build();
+        var result = mvc.perform(get("/api/events").param("scope", "storefront")
+                        .param("expectedUserId", "7").sessionAttr(SessionAccess.USER_ID, 7L))
+                .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();
+        try {
+            assertEquals(true, sent.poll(3, TimeUnit.SECONDS));
+            source.publish(CHANGE, Set.of(11L), 0);
+            source.broadcastCatalog();
+            assertEquals(true, sent.poll(3, TimeUnit.SECONDS));
+            source.publish(CHANGE);
+            for (int i = 0; i < 8; i++) source.broadcastCatalog();
+            assertEquals(true, sent.poll(3, TimeUnit.SECONDS));
+            var special = Set.of("购go \"退货\"\\申请\r\n下一行");
+            source.publish(Map.of(Audience.customer(7), special));
+            assertEquals(true, sent.poll(3, TimeUnit.SECONDS));
+            var expected = "event:ready\ndata: {}\n\n";
+            for (var body : List.of(Map.of("topics", Set.of("catalog"), "stockIds", Set.of(11L)),
+                    Map.of("topics", Set.of("catalog")), Map.of("topics", special))) {
+                expected += "event:change\ndata: " + JSON.writeValueAsString(body) + "\n\n";
+            }
+            assertArrayEquals(expected.getBytes(StandardCharsets.UTF_8), result.getResponse().getContentAsByteArray());
+        } finally {
+            result.getRequest().getAsyncContext().complete();
+        }
+    }
+
+    @Test
+    void sameCatalogGroupGetsEncodedJsonWithIsolatedWriteBuffers() throws Exception {
         var first = open(Audience.CATALOG, null);
         for (int i = 1; i < 64; i++) open(Audience.CATALOG, null);
         var sameGroup = open(Audience.CATALOG, null);
         streams.publish(CHANGE, Set.of(11L), 0);
         catalogRound();
-        assertSame(first.frame(), sameGroup.frame());
+        var a = assertInstanceOf(byte[].class, first.received.poll(3, TimeUnit.SECONDS));
+        var b = assertInstanceOf(byte[].class, sameGroup.received.poll(3, TimeUnit.SECONDS));
+        assertArrayEquals(a, b);
+        a[0] = 0;
+        assertEquals(Map.of("topics", Set.of("catalog"), "stockIds", Set.of(11L)), decode(b));
+        streams.publish(CHANGE);
+        catalogRound();
+        var full = assertInstanceOf(byte[].class, first.received.poll(3, TimeUnit.SECONDS));
+        full[0] = 0;
+        assertEquals(Map.of("topics", Set.of("catalog")), sameGroup.frame());
+        streams.publish(CHANGE);
+        catalogRound();
+        assertEquals(Map.of("topics", Set.of("catalog")), first.frame());
     }
 
     @Test
@@ -181,7 +268,7 @@ class EventStreamsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"overflow", "full", "queued"})
+    @ValueSource(strings = {"overflow", "full", "queued", "queuedPublic"})
     void slowWriterCannotLeakPartialOrOutdatedStockIds(String reason) throws Exception {
         var client = storefront(new MockHttpSession(), "7");
         client.release = new CountDownLatch(1);
@@ -194,17 +281,18 @@ class EventStreamsTest {
             if (reason.equals("overflow")) streams.publish(CHANGE, Set.of(65L), streams.catalogVersion());
             else streams.publish(CHANGE);
             // queued 模拟下架已提交，但该组尚未轮到第二次派发。
-            if (!reason.equals("queued")) {
+            if (!reason.startsWith("queued")) {
                 catalogRound();
                 streams.publish(CHANGE, Set.of(66L), streams.catalogVersion());
                 catalogRound();
             }
-            streams.publish(Map.of(Audience.customer(7), Set.of("profile")));
+            if (!reason.equals("queuedPublic")) streams.publish(Map.of(Audience.customer(7), Set.of("profile")));
         } finally {
             client.release.countDown();
         }
         assertEquals(Map.of("topics", Set.of("cart")), client.frame());
-        assertEquals(Map.of("topics", Set.of("catalog", "profile")), client.frame());
+        var topics = reason.equals("queuedPublic") ? Set.of("catalog") : Set.of("catalog", "profile");
+        assertEquals(Map.of("topics", topics), client.frame());
     }
 
     @Test

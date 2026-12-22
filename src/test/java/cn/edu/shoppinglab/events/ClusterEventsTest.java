@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronizationUtils;
@@ -27,7 +28,7 @@ class ClusterEventsTest {
 
         @Override public void send(SseEventBuilder builder) {
             for (var part : builder.build()) {
-                if (part.getData() instanceof Map<?, ?> data) events.add(data);
+                if (MediaType.APPLICATION_JSON.equals(part.getMediaType())) events.add(EventStreamsTest.decode(part.getData()));
                 else if (part.getData().toString().contains(":keepalive")) events.add("heartbeat");
             }
         }

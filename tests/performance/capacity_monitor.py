@@ -157,7 +157,7 @@ class Aggregate:
         self.burst_streams = StreamWindow()
 
     def observe(self, elapsed, app, db, host):
-        free = host[2]
+        self.available = free = host[2]
         self.min_available = free if self.min_available is None else min(free, self.min_available)
         if free < self.minimum_mib or (self.server_uuid is not None and db['uuid'] != self.server_uuid):
             raise ValueError
@@ -202,6 +202,11 @@ class Aggregate:
                 if burst:
                     self.burst_peaks[key] = max(self.burst_peaks[key] or 0, data[key])
 
+    def point(self):
+        # Explicit numeric fields only. Never serialize raw SQL or admin responses.
+        keys = ('sampledAt', 'total', 'busy', *MYSQL, *POOL, *PEAKS)
+        return dict({k: self.last[k] for k in keys}, availableMiB=self.available)
+
     def in_burst(self, elapsed):
         return self.ready is not None and elapsed - self.ready < 10000
 
@@ -236,7 +241,7 @@ def update_pulse(path, identity):
     return identity
 
 
-def watch(read, stopped, users=DEFAULT_USERS, fault_file=None, server_uuid=None):
+def watch(read, stopped, users=DEFAULT_USERS, fault_file=None, server_uuid=None, samples=None):
     start = monotonic()
     agg = Aggregate(users, minimum_mib=320 if fault_file is not None else 0, server_uuid=server_uuid)
     pulse = pulse_path(fault_file) if fault_file is not None else None
@@ -247,6 +252,8 @@ def watch(read, stopped, users=DEFAULT_USERS, fault_file=None, server_uuid=None)
         elapsed = round((before - start) * 1000)
         try:
             agg.observe(elapsed, *read())
+            if samples is not None:
+                print(json.dumps(agg.point(), allow_nan=False), file=samples, flush=True)
             if pulse is not None:
                 identity = update_pulse(pulse, identity)
         except Exception:
@@ -316,7 +323,11 @@ def main(argv=None):
                 if (marker.is_symlink() or marker.exists() or not marker.parent.is_dir()
                         or marker.resolve() in (args.client_config.resolve(), args.output.resolve())):
                     raise ValueError
-        result = watch(make_reader(args), stopped, args.users, fault, args.server_uuid)
+        if fault is None:
+            result = watch(make_reader(args), stopped, args.users, fault, args.server_uuid)
+        else:
+            with (args.output.parent / (fault.name + '.samples.jsonl')).open('x', encoding='ascii') as samples:
+                result = watch(make_reader(args), stopped, args.users, fault, args.server_uuid, samples)
         write_report(args.output, result)
         return 0 if result['ok'] else 1
     except Exception:

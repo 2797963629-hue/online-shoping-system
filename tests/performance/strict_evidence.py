@@ -119,7 +119,8 @@ def operation_counts(users, repeats):
     return {name: count * repeats for name, count in counts.items()}
 
 
-def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_reads=False):
+def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_reads=False,
+           precise=False, isolate=False):
     checks, issues = {}, []
 
     def check(path, valid):
@@ -139,6 +140,15 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
         return stat
 
     rows = records(lines, check)
+    isolate = isolate or precise
+    required = 'initialRequired followupRequired'
+    for stage, row in rows.items():
+        if 'precise' in row and not (precise and stage == 'load'):
+            check('precise.unexpected', False)
+        if 'isolated' in row and not (isolate and stage == 'load'):
+            check('driver.unexpectedIsolation', False)
+        if any(k in row for k in required.split()) and not (precise and stage == 'change'):
+            check('precise.unexpected', False)
     n = seconds // 60
     buyers, adds = users // 20, users // 5
     payments, planned = buyers * n, users * 6 * n
@@ -158,14 +168,14 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
     setup = fields(rows.get('setup'), 'accounts setup_seconds', ('setup_seconds',))
     # Additional session checks only run before the original measurement clock.
     extra = ('keepAliveProfiles', 'sellerKeepAliveProfiles')
-    if any(key in rows.get('setup', {}) for key in extra):
+    if precise or any(key in rows.get('setup', {}) for key in extra):
         setup.update(fields(rows.get('setup'), ' '.join(extra)))
         for key in extra:
-            check('registration.' + key, setup[key] is not None)
+            check('registration.' + key, setup[key] is not None and (not precise or setup[key] < 2**53))
     result['setup'] = setup
     check('registration.accounts', setup['accounts'] == users)
     check('registration.setup_seconds', setup['setup_seconds'])
-    if warm_reads:
+    if warm_reads or precise:
         # Preparatory reads are never credited to the timed operation counts.
         setup.update(fields(rows.get('setup'), 'warmProfiles warmPages warmSeconds', ('warmSeconds',)))
         for key in ('warmProfiles', 'warmPages'):
@@ -191,6 +201,9 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
     check('catalog.change_at_ms', change is not None and 0 < change < 10000)
 
     load = rows.get('load', {})
+    if isolate:
+        result['isolated'] = flag(load, 'isolated')
+        check('driver.isolated', result['isolated'] is True)
     result.update(fields(load, 'accounts planned peak errors confirmed elapsed_seconds', ('elapsed_seconds',)))
     result['driver_passed'] = flag(load, 'passed')
     result['stagger'] = load.get('stagger') if load.get('stagger') in ('candidate', 'legacy') else None
@@ -230,30 +243,61 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
                      'events covered initial followup batches pending tail tailDue stockChecks')
     result['catalog'] = catalog
     batches = catalog['batches'] or 0
-    check('catalog.batches', batches >= users * (n + 1))
+    initial = followup = users
+    if precise:
+        # In the 1,002-product fixture both changed products occupy page 34
+        # of 42. Customer zero is pinned to that page in addition to 33, 75, ...
+        initial = followup = (users - 1 - 33) // 42 + 2
+        change_counts = fields(rows.get('change'), required)
+        raw = load.get('precise')
+        raw = raw if isinstance(raw, dict) else {}
+        counts = fields(raw, required + ' restockRecipients finalStockReaders received skipped fallbacks')
+        result['precise'] = counts
+        for key in change_counts:
+            check('precise.' + key, change_counts[key] == counts[key] == initial)
+        check('precise.restockRecipients', counts['restockRecipients'] == users)
+        check('precise.finalStockReaders', counts['finalStockReaders'] == followup)
+        events = catalog['events'] or 0
+        received, skipped, fallbacks = counts['received'], counts['skipped'], counts['fallbacks']
+        check('precise.skipped', (skipped or 0) > 0)
+        check('precise.received', skipped is not None and received == events + skipped
+              and users <= received < 2**53)
+        check('precise.fallbacks', fallbacks is not None and fallbacks <= events)
+        # Includes the intentional coalescing window. Only the timed refresh
+        # itself is subject to the HTTP latency thresholds.
+        counts['updateMs'] = metric('precise.updateMs', raw.get('updateMs'), batches)
+        check('precise.stockChecks', (catalog['stockChecks'] or 0) >= initial + followup * n)
+    check('catalog.batches', batches >= initial + followup * n)
     check('catalog.events', (catalog['events'] or 0) >= batches and catalog['events'] == catalog['covered'])
-    check('catalog.initial', catalog['initial'] == users)
-    check('catalog.followup', catalog['followup'] == users * n)
+    check('catalog.initial', catalog['initial'] == initial)
+    check('catalog.followup', catalog['followup'] == followup * n)
     check('catalog.pending', catalog['pending'] == 0)
     check('catalog.tail', None not in (catalog['tailDue'], catalog['tail'])
           and catalog['tailDue'] <= catalog['tail'] <= batches)
     check('catalog.stockChecks', 0 < (catalog['stockChecks'] or 0) <= batches)
     result['refresh'] = metric('refresh', load.get('refresh'), batches, timed=True)
     for key in ('push', 'pushToStart', 'startToRead', 'restockToRead', 'initialRefresh'):
-        result[key] = metric('catalog.' + key, load.get(key), users)
+        result[key] = metric('catalog.' + key, load.get(key), initial)
     # Current workers share the coordinator's actual change timestamp. Historical
     # logs may measure from the planned 2 s mark. Both fields round to 0.01 ms.
     read = result['restockToRead']['p99']
-    window = round(10000 - change, 2) if workers is not None and change is not None else 8000
+    window = round(10000 - change, 2) if (precise or workers is not None) and change is not None else 8000
     check('catalog.initialWindow', read is not None and read <= window)
-    result['laterRefresh'] = metric('catalog.laterRefresh', load.get('laterRefresh'), batches - users)
-    stock = metric('catalog.restockToStock', load.get('restockToStock'))
+    result['laterRefresh'] = metric('catalog.laterRefresh', load.get('laterRefresh'), batches - initial)
+    stock = metric('catalog.restockToStock', load.get('restockToStock'), initial if precise else None)
     result['restockToStock'] = stock
-    check('catalog.stock', (stock['count'] or 0) <= min(users, catalog['stockChecks'] or 0))
+    check('catalog.stock', (stock['count'] or 0) <= min(initial, catalog['stockChecks'] or 0))
+    if precise:
+        # Every successful first read verified stock on the same page, using
+        # the same completion timestamp. Updates include the refresh itself.
+        check('precise.stockLatency', stock == result['restockToRead'])
+        for rank in ('p50', 'p95', 'p99'):
+            update, refresh = counts['updateMs'][rank], result['refresh'][rank]
+            check('precise.updateMs.' + rank, None not in (update, refresh) and update >= refresh)
     starts = fields(load.get('refreshStarts'), 'all initial later')
     peaks = fields(load.get('refreshPeak1s'), 'all initial later')
     result.update(refreshStarts=starts, refreshPeak1s=peaks)
-    for key, expected in (('all', batches), ('initial', users), ('later', batches - users)):
+    for key, expected in (('all', batches), ('initial', initial), ('later', batches - initial)):
         check('refreshStarts.' + key, starts[key] == expected)
         check('refreshPeak1s.' + key, 0 < (peaks[key] or 0) <= min(expected, peaks['all'] or 0))
 
@@ -269,14 +313,14 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
         minute['passed'] = flag(period, 'passed')
         check(prefix + 'passed', minute['passed'] is True)
         for key, expected in (('minute', i), ('confirmed', buyers), ('added', adds),
-                              ('notifications', 6 * buyers), ('followup', users)):
+                              ('notifications', 6 * buyers), ('followup', followup)):
             check(prefix + key, minute[key] == expected)
         minute['base'] = metric(prefix + 'base', period.get('base'), users * 6, timed=True)
         minute['refresh'] = metric(prefix + 'refresh', period.get('refresh'),
                                    minute['batches'] or 0, timed=True)
         # Every initial read completed before second 10 is also due in minute 1.
         if i == 1:
-            check(prefix + 'initial', (minute['batches'] or 0) >= users)
+            check(prefix + 'initial', (minute['batches'] or 0) >= initial)
         minute['evidence_passed'] = len(issues) == previous
         result['minutes'].append(minute)
     check('minutes.batches', sum(m['batches'] or 0 for m in result['minutes']) == batches)
@@ -299,7 +343,8 @@ def assess(lines, users, seconds, limit=384, workers=None, sockets=None, warm_re
     # still have matching transactions, so retain both independent outcomes.
     receipt['passed'] = flag(audit, 'passed')
     check('driver.audit_passed', receipt['passed'] is True)
-    for key in ('receipts_match', 'reconciled'):
+    flags = ('receipts_match', 'reconciled') + (('finalCatalog',) if precise else ())
+    for key in flags:
         receipt[key] = flag(audit, key)
         check('reconciliation.' + key, receipt[key] is True)
     initial_stock = users * 2 if seconds == 1800 else users
@@ -323,6 +368,10 @@ def main():
     parser.add_argument('--sockets', type=int, help='total HTTP socket budget over all workers')
     parser.add_argument('--warm-reads', action='store_true',
                         help='require one preparatory profile and page read per customer')
+    parser.add_argument('--precise', action='store_true',
+                        help='verify precise storefront coverage for the affected page, implies --isolate')
+    parser.add_argument('--isolate', action='store_true',
+                        help='require separate budgets for base requests and refreshes')
     args = parser.parse_args()
     if not 200 <= args.users <= 10000 or args.users % 20:
         parser.error('users must be a multiple of 20 between 200 and 10000')
@@ -333,7 +382,7 @@ def main():
     if args.workers is not None and not (args.workers <= args.sockets <= 65535 and args.workers <= args.limit):
         parser.error('budgets must cover each worker and be at most 65535')
     result = assess(sys.stdin.buffer, args.users, args.seconds, args.limit, args.workers, args.sockets,
-                    warm_reads=args.warm_reads)
+                    warm_reads=args.warm_reads, precise=args.precise, isolate=args.isolate)
     print(json.dumps(result, allow_nan=False, separators=(',', ':')))
     return 0 if result['passed'] else 1
 

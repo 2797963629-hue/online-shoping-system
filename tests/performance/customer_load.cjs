@@ -9,7 +9,8 @@ function readConfig() {
     try { return JSON.parse(require('node:fs').readFileSync(0,'utf8')) || {}; }
     catch { return {}; } // Do not echo a malformed input, which can include the fixture keyword.
 }
-const worker = process.send && require('./customer_workers.cjs').worker;
+const driver = require('./customer_workers.cjs');
+const worker = process.send && driver.worker;
 const config = worker ? worker.config : readConfig();
 const {port, users, productId, keyword, ids, rps, seconds=60, streams, storefront,
     categoryIds, triggerId, stagger='candidate',appHost:host='127.0.0.1'} = config;
@@ -30,15 +31,29 @@ function allowedHost(host) {
     const [a,b] = host.split('.').map(Number);
     return a===10 || (a===172 && b>=16 && b<=31) || (a===192 && b===168);
 }
-const pool = workers>1 && require('./customer_workers.cjs');
+const pool = workers>1 && driver;
 const budget = total => worker ? pool.share(total,worker.rank,workers) : total;
-const maxSockets = budget(sockets), inFlightLimit = budget(limit);
-const agent = new http.Agent({keepAlive:true,maxSockets,maxFreeSockets:Math.ceil(maxSockets/2)});
+function httpPool(totalSockets,totalLimit) {
+    const maxSockets = budget(totalSockets);
+    const agent = new http.Agent({keepAlive:true,maxSockets,maxFreeSockets:Math.ceil(maxSockets/2)});
+    return {agent,maxSockets,limit:budget(totalLimit),active:0};
+}
+// Split the global budgets before apportioning each pool across shards.
+const isolate = config.isolate===true;
+const baseSockets = isolate ? Math.floor(sockets/3) : sockets;
+const baseLimit = isolate ? Math.floor(limit/4) : limit;
+const basePool = httpPool(baseSockets,baseLimit);
+const refreshPool = isolate ? httpPool(sockets-baseSockets,limit-baseLimit) : basePool;
 const report = obj => console.log(JSON.stringify(obj));
 const now = pool ? pool.now : () => performance.now();
 const trace = worker && pool.recorder();
 const orderTimes = [];
-let followups;
+let followups, audience, journal, samples;
+const precise = config.precise===true;
+const changes = {received:0,skipped:0,fallbacks:0,restockRecipients:0,finalStockReaders:0};
+const updates = histogram(), finalReaders = new Set();
+// capacity.py doubles the starting stock only for the half-hour workload.
+const expectedStock = users*(seconds===1800 ? 2 : 1) - users/20*(seconds/60);
 const members = [], groups = new Set(), orderIds = new Set(), receiptProofs = [];
 const subscriptions = new http.Agent({keepAlive:true,maxSockets:users,maxFreeSockets:1});
 const freeMiB = () => Math.floor(require('node:os').freemem()/1048576);
@@ -75,6 +90,24 @@ function startCounter(scope) {
 function resources() {
     minFree = Math.min(minFree, freeMiB());
     if (minFree<320) throw new Error('free-memory-under-320-MiB');
+    if (journal?.errored) throw new Error('diagnostics-failed');
+}
+
+async function openJournal(directory) {
+    const file = require('node:path').join(directory,'worker-'+(worker?.rank??0)+'.jsonl');
+    journal = require('node:fs').createWriteStream(file,{flags:'wx',mode:0o600});
+    // Fail before registering if the private output cannot be opened. During
+    // the run the stream writes asynchronously, outside the request schedule.
+    journal.on('error',()=>{}); // Check .errored at probes and on close. Never log the path.
+    try { await require('node:events').once(journal,'open'); }
+    catch { throw new Error('diagnostics-failed'); }
+    samples = driver.queueSamples(row=>journal.write(JSON.stringify(row)+'\n'));
+}
+
+async function closeJournal() {
+    if (!journal || journal.writableEnded || journal.destroyed) return;
+    samples?.flush();
+    await new Promise(resolve=>journal.end(resolve));
 }
 
 function subscribe(member,onReady) {
@@ -130,12 +163,19 @@ function subscribe(member,onReady) {
                 }
                 if (event!=='change') continue;
                 try {
-                    const {topics} = JSON.parse(data);
+                    const change = JSON.parse(data), {topics} = change;
                     check(opened && Array.isArray(topics) && topics.length>0);
+                    // The storefront treats stray stock IDs as an unscoped
+                    // catalog frame. Count one broadcast even for duplicate topics.
+                    if (precise && (change.stockIds!==undefined || topics.includes('catalog'))) {
+                        check(changeStart!==undefined);
+                        onCatalog(member,change);
+                    }
                     for (const topic of topics) {
                         if (topic==='catalog' && storefront) {
+                            if (precise) continue;
                             check(changeStart!==undefined);
-                            onCatalog(member);
+                            onCatalog(member,change);
                         } else {
                             check(topic==='cart' || topic==='orders');
                             member[topic]++;
@@ -208,7 +248,7 @@ function reason(e) {
         (e?.message?.startsWith('sse-') && streamCodes.has(e.message.slice(4)))) return e.message;
     if (['ECONNRESET','ECONNREFUSED','ETIMEDOUT','EPIPE','EADDRINUSE','EMFILE'].includes(e?.code))
         return e.code;
-    if (/^(HTTP-\d{3}|invalid-response|invalid-json|timeout|worker-exit|worker-timeout|free-memory-under-320-MiB)$/.test(e?.message))
+    if (/^(HTTP-\d{3}|invalid-response|invalid-json|timeout|worker-exit|worker-timeout|diagnostics-failed|free-memory-under-320-MiB)$/.test(e?.message))
         return e.message;
     return 'unexpected-error';
 }
@@ -234,7 +274,7 @@ function parseResponse(text, path, method) {
     return value;
 }
 
-function api(member, path, method='GET', payload, onSent) {
+function api(member, path, method='GET', payload, onSent, agent=basePool.agent) {
     const headers = {'Content-Type':'application/json'};
     if (member.cookie) {
         headers.Cookie = member.cookie;
@@ -334,7 +374,7 @@ async function warmReads() {
             warmPages++;
         }
     }
-    const parallel = Math.min(budget(16),maxSockets,inFlightLimit);
+    const parallel = Math.min(budget(16),basePool.maxSockets,basePool.limit);
     try {
         await Promise.all(Array.from({length:parallel},read));
     } catch (e) {
@@ -354,7 +394,7 @@ function action(m, cycle, i) {
     return (i+cycle)%2 ? 'page' : 'detail';
 }
 
-async function operate(m, i, name, period, onSent) {
+async function operate(m, i, name, period, onSent, stockOnly=false) {
     switch (name) {
         case 'profile': {
             const me = await api(m,'/api/me');
@@ -364,23 +404,31 @@ async function operate(m, i, name, period, onSent) {
         case 'page':
         case 'warm-page':
         case 'refresh': {
-            // Include the restock page even in a 20-user smoke test.
-            const refresh = name!=='page';
-            const page = refresh && !i ? Math.floor(ids.indexOf(triggerId)/24)+1 :
-                i%Math.ceil(ids.length/24)+1;
+            const refresh = name!=='page', categories = refresh && !stockOnly;
+            const page = refresh ? audience.page(i) : i%Math.ceil(ids.length/24)+1;
             const data = await api(m,'/products/page?keyword='+keyword+'&page='+page+
-                (refresh ? '&includeCategories=true' : ''),'GET',undefined,onSent);
+                (categories ? '&includeCategories=true' : ''),'GET',undefined,onSent,
+                name==='refresh' ? refreshPool.agent : basePool.agent);
             check(data.page===page && data.pageSize===24 && data.total===ids.length &&
                 data.items.length===Math.min(24,ids.length-(page-1)*24) &&
                 data.items.every((p,j)=>p.productId===ids[(page-1)*24+j]));
             if (refresh) {
-                check(data.categories?.length===categoryIds.length &&
+                if (categories) check(data.categories?.length===categoryIds.length &&
                     data.categories.every((c,j)=>c.categoryId===categoryIds[j]));
                 const trigger = data.items.find(p=>p.productId===triggerId);
-                if (trigger) {
-                    check(trigger.stockQty===(name==='warm-page' ? 1 : 2));
-                    if (name==='refresh') catalog.stockChecks++;
+                if (trigger) check(trigger.stockQty===(name==='warm-page' ? 1 : 2));
+                if (precise && audience.followup.has(i)) {
+                    const item = data.items.find(p=>p.productId===productId);
+                    check(validId(item?.stockQty));
+                    if (name==='refresh') {
+                        samples?.stock(now()-begin,item.stockQty);
+                        // Reads are serialized for each member. A stale later
+                        // response must undo credit for an earlier correct one.
+                        if (item.stockQty===expectedStock) finalReaders.add(i);
+                        else finalReaders.delete(i);
+                    }
                 }
+                if (trigger && name==='refresh') catalog.stockChecks++;
                 return Boolean(trigger);
             }
             break;
@@ -431,11 +479,17 @@ async function operate(m, i, name, period, onSent) {
     }
 }
 
-// Keep the open-loop base schedule independent of the additional reads. Both
-// use the same HTTP pool and bound on outstanding work. A dropped slot fails.
-async function issue(member, name, due, minute, onSent) {
-    if (active>=inFlightLimit) { fail(name,'dropped'); return; }
+// The two schedules share a pool by default. Isolated reads may never
+// consume a base slot, and a dropped slot in either pool still fails.
+async function issue(member, name, due, minute, onSent, stockOnly=false) {
+    const target = name==='refresh' ? refreshPool : basePool;
+    if (target.active>=target.limit) {
+        samples?.request(now()-begin,name,target,true);
+        fail(name,'dropped');
+        return;
+    }
     if (trace) trace.enter();
+    target.active++;
     active++;
     peak = Math.max(active,peak);
     try {
@@ -443,7 +497,9 @@ async function issue(member, name, due, minute, onSent) {
             if (member.waiting) fail('stream','missing-private');
             member.waiting = {topic:name==='add'?'cart':'orders',minute};
         }
-        const stock = await operate(member,member.index,name,minute,onSent);
+        const operation = operate(member,member.index,name,minute,onSent,stockOnly);
+        samples?.request(now()-begin,name,target);
+        const stock = await operation;
         const finished = now();
         if (name!=='refresh') {
             if (!timings.has(name)) timings.set(name,histogram());
@@ -451,18 +507,47 @@ async function issue(member, name, due, minute, onSent) {
         }
         return {finished,stock};
     } catch (e) { fail(name,reason(e)); }
-    finally { active--; if (trace) trace.leave(); }
+    finally { target.active--; active--; if (trace) trace.leave(); }
 }
 
-function onCatalog(member) {
+// Match the browser's stockScope. A mixed or future frame cannot narrow a read.
+function stockScope(change) {
+    const {topics,stockIds} = change;
+    if (topics.length===1 && topics[0]==='catalog' && Array.isArray(stockIds) &&
+        stockIds.length && stockIds.length<=64 && stockIds.every(validId) &&
+        Object.keys(change).length===2) return stockIds;
+}
+
+function onCatalog(member,change) {
     const received = now();
+    let initial = true, followup = true;
+    if (precise) {
+        changes.received++;
+        const scope = stockScope(change), i = member.index;
+        // Count the unique stream before filtering its page, even when a
+        // repeated restock notification is merged into the same read.
+        if (received<begin+10000 && !member.gotRestock && scope?.includes(triggerId)) {
+            member.gotRestock = true;
+            changes.restockRecipients++;
+        }
+        if (!scope) {
+            changes.fallbacks++;
+            member.fullRead = true;
+        } else if (!scope.some(id=>audience.pages.get(id)===audience.page(i))) {
+            changes.skipped++;
+            return;
+        }
+        initial = audience.initial.has(i) && (!scope || scope.includes(triggerId));
+        followup = audience.followup.has(i) && (!scope || scope.includes(productId));
+        if (!member.dirty) member.firstChange = received;
+    }
     catalog.events++;
-    if (received<begin+10000 && member.initialPush===undefined) {
+    if (initial && received<begin+10000 && member.initialPush===undefined) {
         member.initialPush = received;
         member.restockPending = true;
         record(received-changeStart,pushes);
     }
-    member.followupPush = worker ? received : orderMinute;
+    if (followup) member.followupPush = worker ? received : orderMinute;
     member.dirty++;
     if (!member.timer) schedule(member);
 }
@@ -480,6 +565,9 @@ function schedule(member) {
     if (due>=deadline) catalog.tailDue++;
     member.timer = setTimeout(async () => {
         const events = member.dirty, afterOrder = member.followupPush, restock = member.restockPending;
+        const firstChange = member.firstChange, stockOnly = precise && !member.fullRead;
+        member.fullRead = false;
+        member.followupPush = undefined;
         member.dirty = 0;
         member.restockPending = false;
         let started;
@@ -491,11 +579,12 @@ function schedule(member) {
                 countInitial(started);
                 record(started-member.initialPush,pushToStart);
             } else countLater(started);
-        });
+        },stockOnly);
         if (result) {
             const {finished,stock} = result;
             const latency = Math.max(0,finished-due);
             record(latency,refreshTimes,minute.refresh,restock ? firstReads : laterReads);
+            if (precise) record(finished-firstChange,updates);
             catalog.covered += events;
             if (finished>=deadline) catalog.tail++;
             if (restock) {
@@ -505,8 +594,9 @@ function schedule(member) {
                 record(finished-changeStart,restockToRead);
                 if (stock) record(finished-changeStart,restockToStock);
             }
-            if (worker) followups.mark(member.index,afterOrder);
-            else if (afterOrder && member.followup!==afterOrder) {
+            if (worker) {
+                if (afterOrder!==undefined) followups.mark(member.index,afterOrder);
+            } else if (afterOrder && member.followup!==afterOrder) {
                 member.followup = afterOrder;
                 afterOrder.followup++;
                 catalog.followup++;
@@ -561,16 +651,17 @@ function withinLimits(metric) {
 
 function summarize(period) {
     const base = stats(period.base), refresh = stats(period.refresh);
+    const required = precise ? audience.followup.size : users;
     const passed = base.count===users*6 && withinLimits(base) &&
         period.confirmed===users/20 && period.added===users/5 &&
         (!streams || period.notifications===users*.3) &&
-        (!storefront || (period.followup===users && refresh.count===period.batches && withinLimits(refresh)));
+        (!storefront || (period.followup===required && refresh.count===period.batches && withinLimits(refresh)));
     if (!passed) fail('minute-'+period.minute,'target');
     return {...period,base,refresh,passed};
 }
 
 const series = {baseTimes,refreshTimes,firstReads,laterReads,pushes,pushToStart,startToRead,
-    restockToRead,restockToStock};
+    restockToRead,restockToStock,updates};
 async function coordinate() {
     const {mergeHistogram} = pool;
     const load = await pool.coordinate({config,n:workers,warm,splitSetup,resources,
@@ -594,6 +685,7 @@ async function coordinate() {
             mergeHistogram(timings.get(name),times);
         }
         for (const key of Object.keys(catalog)) catalog[key] += part.catalog[key];
+        if (precise) for (const key of Object.keys(changes)) changes[key] += part.changes[key];
         for (const [key,count] of Object.entries(part.failures)) failures[key] = (failures[key]||0)+count;
         part.minutes.forEach((minute,index)=>{
             const total = minutes[index];
@@ -624,7 +716,9 @@ async function coordinate() {
 }
 
 async function run() {
-    check(allowedHost(host) && [1,2,4].includes(workers) && sockets>=workers && limit>=workers &&
+    check(allowedHost(host) && [1,2,4].includes(workers) && baseSockets>=workers && baseLimit>=workers &&
+        (config.isolate===undefined || typeof config.isolate==='boolean') &&
+        (!isolate || (storefront && host!=='127.0.0.1')) &&
         (warmMode==='0' || (warm && storefront && workers===2)) &&
         (splitMode==='0' || (splitSetup && host!=='127.0.0.1' && storefront && workers===2)) &&
         Number.isInteger(port) && port>=1024 && port<=65535 && port!==8080 &&
@@ -632,10 +726,13 @@ async function run() {
         typeof streams==='boolean' && typeof storefront==='boolean' &&
         validId(productId) && typeof keyword==='string' && keyword.length>0 &&
         Array.isArray(ids) && ids.length>=100 && ids.every(validId) &&
+        (config.precise===undefined || typeof config.precise==='boolean') &&
+        (!precise || (storefront && ids.length===1002 && new Set(ids).size===ids.length && ids.includes(productId))) &&
         (seconds===60 || (storefront && [180,900,1800].includes(seconds))) &&
         (stagger==='legacy' || stagger==='candidate') &&
         (!storefront || (streams && ids.includes(triggerId) && triggerId!==productId &&
             Array.isArray(categoryIds) && categoryIds.every(validId))));
+    if (storefront) audience = driver.catalogAudience(config,worker?.rank,workers);
     const repeats = seconds/60;
     for (let minute=1;minute<=repeats;minute++) {
         orderTimes.push(Infinity);
@@ -643,6 +740,7 @@ async function run() {
             confirmed:0,added:0,notifications:0,followup:0});
     }
     if (pool && !worker) return coordinate();
+    if (isolate && process.env?.GOUGO_DIAGNOSTICS) await openJournal(process.env.GOUGO_DIAGNOSTICS);
     const start = now();
     const release = await prepare();
     if (!worker) report({accounts,setup_seconds:+((now()-start)/1000).toFixed(2)});
@@ -697,7 +795,8 @@ async function run() {
                     catalog.followup += count;
                 });
             }
-            return catalog.followup<members.length*repeats;
+            return catalog.followup<(precise ? audience.followup.size : members.length)*repeats ||
+                (precise && finalReaders.size<audience.followup.size);
         }
         while ((missing() || notifications<expected || catalog.pending)
                && now()<limit) {
@@ -710,9 +809,14 @@ async function run() {
         if (pulse!==members.length || disconnected || mismatches) errors++;
     }
     const elapsed = (now()-begin)/1000;
+    if (precise) changes.finalStockReaders = finalReaders.size;
+    if (journal) {
+        await closeJournal();
+        if (journal.errored) throw new Error('diagnostics-failed');
+    }
     if (worker) {
         trace.flush();
-        return worker.done({type:'result',result:{elapsed,series,timings,catalog,minutes,groups,orderIds,
+        return worker.done({type:'result',result:{elapsed,series,timings,catalog,changes,minutes,groups,orderIds,
             errors,failures,confirmed,receiptProofs,ready,pulse,disconnected,firstStreamFailure,
             notifications,mismatches,minFree}});
     }
@@ -721,15 +825,24 @@ async function run() {
 
 function finish(elapsed) {
     const repeats = seconds/60, planned = users*6*repeats;
-    const extra = {};
+    const extra = isolate ? {isolated:true} : {};
     if (storefront) {
         const refresh = stats(refreshTimes);
         Object.assign(extra,{stagger,catalog,push:stats(pushes),refresh,
             pushToStart:stats(pushToStart),startToRead:stats(startToRead),refreshStarts,refreshPeak1s,
             restockToRead:stats(restockToRead),restockToStock:stats(restockToStock),
             initialRefresh:stats(firstReads),laterRefresh:stats(laterReads)});
-        if (pushes.count!==users || catalog.initial!==users || catalog.followup!==users*repeats ||
-            pushToStart.count!==users || startToRead.count!==users || refreshStarts.all!==catalog.batches ||
+        const initialRequired = precise ? audience.initial.size : users;
+        const followupRequired = precise ? audience.followup.size : users;
+        if (precise) {
+            extra.precise = {initialRequired,followupRequired,...changes,updateMs:stats(updates)};
+            if (!changes.skipped || !followupRequired || restockToStock.count!==initialRequired ||
+                changes.restockRecipients!==users || changes.finalStockReaders!==followupRequired ||
+                changes.received!==changes.skipped+catalog.events || updates.count!==refresh.count) errors++;
+        }
+        if (pushes.count!==initialRequired || catalog.initial!==initialRequired ||
+            catalog.followup!==followupRequired*repeats || pushToStart.count!==initialRequired ||
+            startToRead.count!==initialRequired || refreshStarts.all!==catalog.batches ||
             !restockToStock.count || catalog.pending || catalog.covered!==catalog.events ||
             refresh.count!==catalog.batches || !withinLimits(refresh)) errors++;
     }
@@ -760,5 +873,7 @@ run().catch(e=>{
 }).finally(()=>{
     if (storefront) for (const m of members) clearTimeout(m?.timer);
     subscriptions.destroy();
-    agent.destroy();
+    basePool.agent.destroy();
+    if (isolate) refreshPool.agent.destroy();
+    return closeJournal();
 });
