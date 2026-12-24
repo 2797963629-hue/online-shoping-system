@@ -2,21 +2,11 @@
 
 ## 系统边界
 
-```mermaid
-flowchart LR
-    C[顾客商城] --> Web[Spring MVC 与会话校验]
-    M[商家工作台] --> Web
-    A[平台管理端] --> Web
-    Web --> S[交易、库存、售后与会话服务]
-    S --> Q[MyBatis]
-    Q --> DB[(MySQL 8.4 InnoDB)]
-    S --> E[事务提交后合并事件]
-    E -->|SSE 变更提示| C
-    E -->|按店铺授权| M
-    E -->|按角色授权| A
-```
+![三端访问同一应用，交易经 MyBatis 写入 MySQL，商品读取可启用分层缓存，提交后通过 SSE 通知](../images/architecture.svg)
 
-三个页面由同一 Spring Boot 应用提供。SSE 只发送变化主题，浏览器通过授权接口重取状态。断线后重新校准，成交和库存以数据库记录为准。
+三个页面由同一 Spring Boot 应用提供。提交后，[变更处理](../../src/main/java/cn/edu/shoppinglab/events/ChangeEvents.java)先使相关商品缓存失效，再发布变化主题。公开库存提示可带受影响的商品编号，浏览器用当前页和详情判断是否需要回查。涉及排序、可见性或提示范围不明确时重新获取列表，断线重连后也会重新校准。页面通过授权接口读取最新状态，成交和库存以数据库为准。
+
+图下方是[第 19 轮的压测部署](../performance.md)。施压机不接收业务请求。另有一套[双应用故障演练](../../deploy/cluster.md)，使用 Nginx、Redis 共享会话和跨节点通知，关闭商品缓存。两种配置的测试结论分别记录。
 
 登录顾客的商城、购物车和结算页按可见标签订阅 `GET /api/events?scope=storefront&expectedUserId=<顾客编号>`。服务端先核对当前会话的顾客角色，编号只用于识别换号，不能指定消息接收人。该连接同时登记在目录分组和本人索引中，使用同一发送队列、心跳和会话清理逻辑。目录和个人主题可以合帧。前端将公开回读错峰，个人消息单独处理。访客仍使用 `catalog`，原有 `customer`、`merchant` 和 `admin` 订阅保留。
 

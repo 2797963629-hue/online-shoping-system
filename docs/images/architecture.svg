@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 630" width="1040" height="630" role="img" aria-labelledby="title desc">
+  <title id="title">购go 系统架构与第 19 轮压测部署</title>
+  <desc id="desc">商城、商家和平台通过 HTTP 访问一个 Spring Boot 应用。交易经 MyBatis 读写 MySQL。目录可用 JVM 和 Redis 缓存，未命中再读库。提交后通过 SSE 通知页面回查。压测由第二台主机发起。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#53687c"/>
+    </marker>
+    <marker id="push" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#087668"/>
+    </marker>
+    <style>
+      text { font: 18px 'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif; fill:#41546b }
+      .title { font-size:22px; font-weight:700; fill:#152c43 }
+      .small { font-size:17px }
+      .accent { fill:#b93708; font-weight:700 }
+      .light { fill:#fff; font-weight:600; font-size:20px }
+      .label { fill:#dbe7f1; font-size:17px }
+      .card { fill:#fff; stroke:#cdd9e4; stroke-width:1.5 }
+      .flow { fill:none; stroke:#53687c; stroke-width:2.2; marker-end:url(#arrow) }
+      .icon { fill:none; stroke:#ec490f; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round }
+    </style>
+  </defs>
+  <rect width="1040" height="630" rx="20" fill="#f5f8fb"/>
+  <g text-anchor="middle">
+    <rect class="card" x="24" y="22" width="992" height="70" rx="14"/>
+    <path d="M351 39V75M686 39V75" stroke="#dae2ea" stroke-width="2"/>
+    <g class="icon">
+      <path d="M106 47h24l3 24h-30zM112 51v-7a6 6 0 0 1 12 0v7"/>
+      <path d="M426 52l5-10h24l5 10q-1 8-9 3-8 6-16 0-8 5-9-3M430 59v12h26V59M440 70v-8h7v8"/>
+      <path d="M757 43l14-5 14 5v11q0 10-14 18-14-8-14-18zM765 54l4 4 8-9"/>
+    </g>
+    <text class="title" x="200" y="65">顾客商城</text>
+    <text class="title" x="532" y="65">商家工作台</text>
+    <text class="title" x="863" y="65">平台管理端</text>
+    <path class="flow" d="M180 93V145"/>
+    <text x="282" y="126">HTTP 请求与回查</text>
+    <path d="M858 149V97" fill="none" stroke="#087668" stroke-width="2.2" marker-end="url(#push)"/>
+    <text x="753" y="126" style="fill:#087668">SSE 变更通知</text>
+
+    <rect x="24" y="150" width="992" height="174" rx="14" fill="#18334b"/>
+    <text class="light" x="50" y="186" text-anchor="start">Spring Boot 单应用</text>
+    <text class="label" x="990" y="185" text-anchor="end">Java 21　 /　 Spring MVC　 /　 会话与角色校验</text>
+    <rect x="44" y="204" width="270" height="100" rx="9" fill="#fff3eb"/>
+    <text class="title" x="179" y="245">商品目录</text>
+    <text x="179" y="278">分页查询 · 详情读取</text>
+    <rect x="330" y="204" width="369" height="100" rx="9" fill="#fff"/>
+    <text class="title" x="514" y="245">交易与售后</text>
+    <text x="514" y="278">跨店拆单 · 预占库存 · 模拟支付</text>
+    <rect x="715" y="204" width="281" height="100" rx="9" fill="#e2f6ef"/>
+    <text class="title" x="855" y="245">提交后处理</text>
+    <text x="855" y="278">缓存失效 · 分组推送</text>
+
+    <path class="flow" d="M180 325V379"/>
+    <text x="249" y="361">目录读取</text>
+    <path class="flow" d="M514 325V379"/>
+    <text x="621" y="361">MyBatis · 事务读写</text>
+    <rect class="card" x="24" y="384" width="308" height="97" rx="12"/>
+    <text class="title" x="178" y="423">两级缓存<tspan class="small accent">　可选</tspan></text>
+    <text x="178" y="455">L1 JVM　→　L2 Redis</text>
+    <path class="flow" d="M333 443H466"/>
+    <text class="small" x="401" y="424">未命中读库</text>
+    <rect class="card" x="471" y="384" width="545" height="97" rx="12"/>
+    <g fill="none" stroke="#356696" stroke-width="2.5">
+      <ellipse cx="547" cy="417" rx="22" ry="8"/>
+      <path d="M525 417v30a22 8 0 0 0 44 0v-30M525 432a22 8 0 0 0 44 0"/>
+    </g>
+    <text class="title" x="786" y="423">MySQL 8.4 · InnoDB</text>
+    <text x="786" y="455">价格与库存校验 · 订单 · 支付记录 · 流水</text>
+
+    <path d="M24 505H1016" stroke="#bbc9d8" stroke-dasharray="5 5"/>
+    <rect x="24" y="524" width="992" height="86" rx="12" fill="#e6edf5"/>
+    <text class="accent" x="122" y="558">第 19 轮压测</text>
+    <text class="small" x="122" y="586">双机 · 单应用</text>
+    <path d="M216 538V596" stroke="#bfcede" stroke-width="2"/>
+    <text class="title" x="380" y="558">独立施压机</text>
+    <text class="small" x="380" y="586">Node.js 双进程 · Python 核验</text>
+    <path class="flow" d="M527 575H643"/>
+    <text class="small" x="585" y="559">私网</text>
+    <text class="title" x="828" y="558">服务机</text>
+    <text class="small" x="828" y="586">HAProxy · Java · MySQL · Redis</text>
+  </g>
+</svg>
